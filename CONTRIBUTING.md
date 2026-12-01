@@ -185,14 +185,16 @@ pytest --cov=src
 
 ### Test Categories
 
-Tests are organized with markers:
+The only marker is `integration`, for tests that need external resources.
+Register any new marker under `[tool.pytest.ini_options] markers` in
+`pyproject.toml`: `--strict-markers` makes an unregistered marker an error.
 
 ```bash
-# CLI-specific tests
-pytest -m cli
+# Unit tests only (fast)
+pytest -m "not integration"
 
-# Installation tests
-pytest -m installation
+# Integration tests only
+pytest -m integration
 ```
 
 ## Submitting Changes
@@ -214,11 +216,14 @@ pytest -m installation
 
 ### PR Review Process
 
-When submitting PRs, the automated CI will run:
-- Pylint checks (must pass)
-- Full test suite (must pass)
-- Mypy type checking (must pass)
-- Code formatting validation
+CI (`.github/workflows/ci.yml`) runs these checks, and all must pass:
+
+- **Code:** ruff format, ruff, pylint, mypy (strict)
+- **Tests:** unit and integration tests. Coverage, with diff coverage on PRs, is reported in the job summary, not enforced
+- **Architecture and dependencies:** import-linter, tach, vulture, deptry
+- **Repo hygiene:** file size, no URL dependencies, no forbidden folders (such as `pr_info/` or `.scratch/`) in PRs
+
+`ci.yml` is the source of truth for the exact commands.
 
 ## Development Tools
 
