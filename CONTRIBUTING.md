@@ -199,25 +199,10 @@ pytest -m installation
 
 ### Before Submitting
 
-1. **Run the complete quality pipeline:**
-   ```bash
-   # Step 1: Pylint
-   python -m pylint src tests --fail-under=9.0
-   
-   # Step 2: Pytest  
-   pytest tests/
-   
-   # Step 3: Mypy
-   python -m mypy src tests
-   ```
+1. **Run the checks** in [Quality Assurance Process](#quality-assurance-process).
+   All must pass.
 
-2. **All checks must pass** before submitting PR
-
-3. **Format code:**
-   ```bash
-   ruff check --select I --fix src tests tools   # Import sorting
-   ruff format src tests tools                   # Code formatting
-   ```
+2. **Format the code** as in [Code Formatting](#code-formatting).
 
 ### Pull Request Guidelines
 
