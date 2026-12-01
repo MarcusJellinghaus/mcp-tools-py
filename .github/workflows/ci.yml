@@ -89,8 +89,8 @@ jobs:
           - {name: "mypy", cmd: "mypy --version && mypy --strict src tests"}
           - {name: "file-size", cmd: "mcp-coder check file-size --max-lines 750 --allowlist-file .large-files-allowlist"}
           - {name: "no-url-deps", cmd: "python tools/check_no_url_deps.py"}
-          - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && ./tools/lint_imports.sh"}
-          - {name: "vulture", cmd: "vulture --version && ./tools/vulture_check.sh"}
+          - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && lint-imports"}
+          - {name: "vulture", cmd: "vulture --version && vulture src tests vulture_whitelist.py --min-confidence 60"}
     name: ${{ matrix.check.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,8 +129,8 @@ jobs:
       matrix:
         check:
           - {name: "pylint", cmd: "pylint --version && pylint ./src ./tests"}  # configuration via pyproject.toml
-          - {name: "tach", cmd: "tach --version && ./tools/tach_check.sh"}
-          - {name: "deptry", cmd: "deptry --version && ./tools/deptry_check.sh"}
+          - {name: "tach", cmd: "tach --version && tach check"}
+          - {name: "deptry", cmd: "deptry --version && deptry src"}
     name: ${{ matrix.check.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

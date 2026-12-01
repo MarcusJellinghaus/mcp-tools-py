@@ -82,7 +82,7 @@ After completing changes, **always** run the complete quality check pipeline:
 
 1. **Run pylint checks:**
    ```bash
-   tools\pylint_check_for_errors.bat
+   pylint ./src ./tests
    ```
 
 2. **Run pytest checks:**
@@ -92,14 +92,10 @@ After completing changes, **always** run the complete quality check pipeline:
 
 3. **Run mypy checks:**
    ```bash
-   tools\mypy.bat
+   mypy --strict src tests
    ```
 
-**Alternative: Use the integrated checker script:**
-```bash
-tools\checks2clipboard.bat
-```
-This runs all checks in sequence and copies any issues to clipboard for easy analysis.
+From Claude Code, use the MCP tools instead: `run_pylint_check`, `run_pytest_check`, `run_mypy_check`.
 
 ### Code Formatting
 
@@ -189,43 +185,26 @@ pytest --cov=src
 
 ### Test Categories
 
-Tests are organized with markers:
+The only marker is `integration`, for tests that need external resources.
+Register any new marker under `[tool.pytest.ini_options] markers` in
+`pyproject.toml`: `--strict-markers` makes an unregistered marker an error.
 
 ```bash
-# CLI-specific tests
-pytest -m cli
+# Unit tests only (fast)
+pytest -m "not integration"
 
-# Installation tests
-pytest -m installation
+# Integration tests only
+pytest -m integration
 ```
 
 ## Submitting Changes
 
 ### Before Submitting
 
-1. **Run the complete quality pipeline:**
-   ```bash
-   # Method 1: Use integrated script
-   tools\checks2clipboard.bat
-   
-   # Method 2: Run individually
-   # Step 1: Pylint
-   python -m pylint src tests --fail-under=9.0
-   
-   # Step 2: Pytest  
-   pytest tests/
-   
-   # Step 3: Mypy
-   python -m mypy src tests
-   ```
+1. **Run the checks** in [Quality Assurance Process](#quality-assurance-process).
+   All must pass.
 
-2. **All checks must pass** before submitting PR
-
-3. **Format code:**
-   ```bash
-   ruff check --select I --fix src tests tools   # Import sorting
-   ruff format src tests tools                   # Code formatting
-   ```
+2. **Format the code** as in [Code Formatting](#code-formatting).
 
 ### Pull Request Guidelines
 
@@ -237,52 +216,31 @@ pytest -m installation
 
 ### PR Review Process
 
-When submitting PRs, the automated CI will run:
-- Pylint checks (must pass)
-- Full test suite (must pass)
-- Mypy type checking (must pass)
-- Code formatting validation
+CI (`.github/workflows/ci.yml`) runs these checks, and all must pass:
+
+- **Code:** ruff format, ruff, pylint, mypy (strict)
+- **Tests:** unit and integration tests. Coverage, with diff coverage on PRs, is reported in the job summary, not enforced
+- **Architecture and dependencies:** import-linter, tach, vulture, deptry
+- **Repo hygiene:** file size, no URL dependencies, no forbidden folders (such as `pr_info/` or `.scratch/`) in PRs
+
+`ci.yml` is the source of truth for the exact commands.
 
 ## Development Tools
 
-The `tools/` directory contains helpful scripts for development:
+Code-quality checks have no wrapper scripts: run the tool directly (see
+[Quality Assurance Process](#quality-assurance-process)) or, from Claude Code,
+use the matching `mcp-tools-py` MCP tool.
 
-### Code Quality Tools
+The `tools/` directory holds the scripts that have no MCP equivalent. Each has
+a `.sh` and a `.bat` version; run them from the project root.
 
-- `checks2clipboard.bat` - Run all checks and copy results to clipboard
-- `pylint_check_for_errors.bat` - Run pylint with error-level checking
-- `mypy.bat` - Run mypy type checking
-- `ruff_check.bat` / `ruff_check.sh` - Lint with ruff
+- `reinstall_local` - Reinstall the package in editable mode (see above)
+- `tach_docs` - Regenerate `docs/architecture/dependencies/dependency_graph.html`
+- `pydeps_graph` - Generate the pydeps dependency graph (`.dot`, plus `.svg` if GraphViz is installed)
 
-### Development Utilities
-
-- `reinstall_local.bat` - Reinstall package in development mode (uses local .venv)
-- `git_status.bat` - Check git status
-- `commit_summary.bat` - Generate commit summaries
-- `pr_review.bat` - Generate PR review information
-
-### Testing Tools
-
-- `test_cli_installation.bat` - Test CLI command installation
-
-### Using Development Tools
-
-All tools should be run from the project root:
-
-```bash
-# Check code quality
-tools\checks2clipboard.bat
-
-# Format code
-ruff check --select I --fix src tests tools
-ruff format src tests tools
-
-# Reinstall after pyproject.toml changes
-call tools\reinstall_local.bat
-
-# Check git status
-tools\git_status.bat
-```
+Plus `get_time.sh` / `get_duration.sh` for timing manual tests, and Python
+scripts used by CI (`read_github_deps.py`, `check_no_url_deps.py`,
+`ci_coverage_summary.py`).
 
 ## Advanced Development
 

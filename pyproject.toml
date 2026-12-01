@@ -140,7 +140,6 @@ ignore = [
 # These call git by name on purpose (resolved via PATH).
 "src/mcp_tools_py/refactoring/rope_tools.py" = ["S607"]
 "tests/test_refactoring/test_integration.py" = ["S607"]
-"tools/check_file_size.py" = ["S607"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
