@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,6 +17,7 @@ def _run_main(project_dir: Path, *extra_args: str) -> None:
         patch("sys.argv", argv),
         patch("mcp_tools_py.main.setup_logging"),
         patch("mcp_tools_py.main.create_server"),
+        patch("mcp_tools_py.main.log_environment"),
     ):
         main()
 
@@ -129,6 +130,7 @@ class TestStartupLine:
             patch("sys.argv", argv),
             patch("mcp_tools_py.main.setup_logging"),
             patch("mcp_tools_py.main.create_server"),
+            patch("mcp_tools_py.main.log_environment"),
         ):
             main()
 
@@ -154,12 +156,37 @@ class TestStartupLine:
             patch("sys.argv", argv),
             patch("mcp_tools_py.main.setup_logging"),
             patch("mcp_tools_py.main.create_server"),
+            patch("mcp_tools_py.main.log_environment"),
         ):
             main()
 
         record = _startup_record(caplog)
         assert record.__dict__["log_file"] == log_path
         assert record.__dict__["effective_log_file"] == log_path
+
+
+class TestEnvironmentLine:
+    """Test that the environment line is logged before the server runs."""
+
+    def test_log_environment_called_before_run(self, tmp_path: Path) -> None:
+        server = MagicMock()
+
+        def check_not_running(_context: object) -> None:
+            server.run.assert_not_called()
+
+        argv = ["mcp-tools-py", "--project-dir", str(tmp_path), "--console-only"]
+        with (
+            patch("sys.argv", argv),
+            patch("mcp_tools_py.main.setup_logging"),
+            patch("mcp_tools_py.main.create_server", return_value=server),
+            patch(
+                "mcp_tools_py.main.log_environment", side_effect=check_not_running
+            ) as mock_log_environment,
+        ):
+            main()
+
+        mock_log_environment.assert_called_once_with(server.context)
+        server.run.assert_called_once()
 
 
 class TestMissingInterpreter:

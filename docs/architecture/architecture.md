@@ -164,8 +164,8 @@ registrar modules: `code_checker_ruff` backs two of them, `ruff_check_tool.py` a
 
 ### Module Overview
 
-- **`main.py`** — CLI entry point: argument parsing (`argparse`), logging setup, server creation
-- **`server.py`** — `ToolServer`: creates the FastMCP instance, wraps it in `GuardedMCP`, builds the one `ToolContext`, and delegates registration to six registrars that each take it — `CheckerTools`, `FormatterTools`, `RefactoringTools`, `UtilityTools`, `InspectTools`, `LibrarySearchTools`. Exposes 19 tools total (10 checker + 1 formatter + 5 refactoring + 1 utility + 1 inspection + 1 library search)
+- **`main.py`** — CLI entry point: argument parsing (`argparse`), logging setup, the startup line with every parameter, server creation, the environment line
+- **`server.py`** — `ToolServer`: creates the FastMCP instance, wraps it in `GuardedMCP`, builds the one `ToolContext`, and delegates registration to six registrars that each take it — `CheckerTools`, `FormatterTools`, `RefactoringTools`, `UtilityTools`, `InspectTools`, `LibrarySearchTools`. Exposes 19 tools total (10 checker + 1 formatter + 5 refactoring + 1 utility + 1 inspection + 1 library search). `log_environment(context)` logs, once at startup and outside `ToolServer`, the resolved interpreters and how each was found, their Python versions (own interpreter → `pyvenv.cfg` → 2 s `-I` subprocess), and the test folders in effect
 - **`checker_tools/`** — `CheckerTools`: registers the 10 checker MCP tools, one `<tool>_tool.py` module each
 - **`formatter/`** — `FormatterTools`: registers `run_format_code`; `black_runner.py`, `isort_runner.py` and `ruff_runner.py` (`ruff_format`, `ruff_imports`) sequenced by `runner.py`, which also resolves the default steps; shared binary lookup, output and version helpers in `common.py`
 - **`refactoring/`** — `RefactoringTools`: registers 5 refactoring MCP tools (`list_symbols`, `find_references`, `move_symbol`, `rename_symbol`, `move_module`) powered by jedi and rope

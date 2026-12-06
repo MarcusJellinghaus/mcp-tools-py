@@ -37,9 +37,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 3: Environment line (`log_environment`) wired into `main.main` — [step_3.md](./steps/step_3.md)
 
-- [ ] Implementation (tests + production code): `log_environment`/`_python_version`/`_pyvenv_version` in `server.py`, call in `main.main`, `tests/test_server.py`, `log_environment` patches + call-order test in `tests/test_main_args.py`, architecture doc entries
-- [ ] Quality checks (pylint, mypy, pytest `not integration`, lint-imports, tach, startup-time integration test, format) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code): `log_environment`/`_python_version`/`_pyvenv_version` in `server.py`, call in `main.main`, `tests/test_server.py`, `log_environment` patches + call-order test in `tests/test_main_args.py`, architecture doc entries
+- [x] Quality checks (pylint, mypy, pytest `not integration`, lint-imports, tach, startup-time integration test, format) — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
