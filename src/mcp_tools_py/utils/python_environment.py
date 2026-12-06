@@ -3,7 +3,7 @@
 import os
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Whether the interpreter layout is the Windows one: `Scripts/python.exe` and
@@ -20,9 +20,18 @@ class PythonEnvironment:
 
     Attributes:
         interpreter: Path to the Python interpreter of the environment.
+        source: Where the interpreter came from: `"--venv-path"`,
+            `"--python-executable"` or `"sys.executable"`; None when the
+            environment was constructed directly rather than resolved.
+        via_path: True when the interpreter was found by a PATH lookup
+            because the given name did not exist as a path.
+
+    Equality and hashing use only `interpreter`.
     """
 
     interpreter: Path
+    source: str | None = field(default=None, compare=False)
+    via_path: bool = field(default=False, compare=False)
 
     @classmethod
     def resolve(
@@ -66,8 +75,8 @@ class PythonEnvironment:
                 raise FileNotFoundError(
                     f"Python interpreter not found: {python} (from {source})"
                 )
-            return cls(Path(on_path))
-        return cls(python)
+            return cls(Path(on_path), source=source, via_path=True)
+        return cls(python, source=source)
 
     @property
     def bin_dir(self) -> Path:

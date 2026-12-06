@@ -78,6 +78,63 @@ class TestResolve:
         assert env.interpreter == Path(sys.executable)
 
 
+class TestSource:
+    """Test how PythonEnvironment records where its interpreter came from."""
+
+    def test_venv_path_source(self, tmp_path: Path) -> None:
+        """--venv-path is recorded as the source, not found via PATH."""
+        _make_venv(tmp_path, os.name == "nt")
+
+        env = PythonEnvironment.resolve(venv_path=str(tmp_path))
+
+        assert env.source == "--venv-path"
+        assert env.via_path is False
+
+    def test_python_executable_source(self, tmp_path: Path) -> None:
+        """An existing --python-executable path is recorded as given."""
+        interpreter = tmp_path / "python"
+        interpreter.write_text("")
+
+        env = PythonEnvironment.resolve(python_executable=str(interpreter))
+
+        assert env.source == "--python-executable"
+        assert env.via_path is False
+
+    def test_bare_name_found_via_path(self) -> None:
+        """A bare name found by shutil.which is marked as found via PATH."""
+        with patch(
+            "mcp_tools_py.utils.python_environment.shutil.which",
+            return_value="/usr/bin/python3",
+        ):
+            env = PythonEnvironment.resolve(python_executable="python3")
+
+        assert env.source == "--python-executable"
+        assert env.via_path is True
+
+    def test_sys_executable_source(self) -> None:
+        """With neither argument set, sys.executable is the source."""
+        env = PythonEnvironment.resolve()
+
+        assert env.source == "sys.executable"
+        assert env.via_path is False
+
+    def test_equality_ignores_source_and_via_path(self) -> None:
+        """Equality and hashing use only the interpreter."""
+        path = Path("/some/env/bin/python")
+        plain = PythonEnvironment(path)
+        annotated = PythonEnvironment(path, source="x", via_path=True)
+
+        assert plain == annotated
+        assert hash(plain) == hash(annotated)
+
+    def test_positional_construction_defaults(self) -> None:
+        """Direct construction leaves source unset and via_path False."""
+        env = PythonEnvironment(Path("/some/env/bin/python"))
+
+        assert env.source is None
+        assert env.via_path is False
+
+
 class TestBinDir:
     """Test PythonEnvironment.bin_dir."""
 

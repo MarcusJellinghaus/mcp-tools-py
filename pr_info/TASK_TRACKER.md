@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: `PythonEnvironment.source` and `via_path` — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation (tests + production code): `source`/`via_path` fields set in `resolve`, tests in `tests/test_python_environment.py`, architecture doc entry
-- [ ] Quality checks (pylint, mypy, pytest `not integration`, format) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code): `source`/`via_path` fields set in `resolve`, tests in `tests/test_python_environment.py`, architecture doc entry
+- [x] Quality checks (pylint, mypy, pytest `not integration`, format) — fix all issues
+- [x] Commit message prepared
 
 ### Step 2: Startup line with every parameter — [step_2.md](./steps/step_2.md)
 
