@@ -31,9 +31,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 2: Startup line with every parameter — [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation (tests + production code): `extra={**vars(args), effective_project_dir, effective_log_file}` in `main.main`, `TestStartupLine` in `tests/test_main_args.py`
-- [ ] Quality checks (pylint, mypy, pytest `not integration`, format) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code): `extra={**vars(args), effective_project_dir, effective_log_file}` in `main.main`, `TestStartupLine` in `tests/test_main_args.py`
+- [x] Quality checks (pylint, mypy, pytest `not integration`, format) — fix all issues
+- [x] Commit message prepared
 
 ### Step 3: Environment line (`log_environment`) wired into `main.main` — [step_3.md](./steps/step_3.md)
 

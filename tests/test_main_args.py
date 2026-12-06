@@ -84,6 +84,84 @@ class TestTestFolder:
         assert args.test_folder == "checks"
 
 
+def _startup_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
+    """Return the single "Starting MCP Tools Py server" record."""
+    records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "Starting MCP Tools Py server"
+    ]
+    assert len(records) == 1
+    return records[0]
+
+
+class TestStartupLine:
+    """Test that the startup line carries every CLI parameter."""
+
+    def test_all_parameters_logged(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        argv = [
+            "mcp-tools-py",
+            "--project-dir",
+            str(tmp_path),
+            "--console-only",
+            "--test-folder",
+            "checks",
+        ]
+        expected = vars(_build_parser().parse_args(argv[1:]))
+
+        with caplog.at_level(logging.INFO, logger="mcp_tools_py.main"):
+            _run_main(tmp_path, "--test-folder", "checks")
+
+        record = _startup_record(caplog)
+        for key, value in expected.items():
+            assert getattr(record, key) == value, key
+        assert record.__dict__["effective_project_dir"] == str(tmp_path.absolute())
+        assert record.__dict__["effective_log_file"] is None
+
+    def test_default_log_file(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        argv = ["mcp-tools-py", "--project-dir", str(tmp_path)]
+        with (
+            caplog.at_level(logging.INFO, logger="mcp_tools_py.main"),
+            patch("sys.argv", argv),
+            patch("mcp_tools_py.main.setup_logging"),
+            patch("mcp_tools_py.main.create_server"),
+        ):
+            main()
+
+        record = _startup_record(caplog)
+        assert record.__dict__["log_file"] is None
+        effective = Path(record.__dict__["effective_log_file"])
+        assert effective.parent == tmp_path.absolute() / "logs"
+        assert effective.match("mcp_tools_py_*.log")
+
+    def test_explicit_log_file(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        log_path = str(tmp_path / "custom.log")
+        argv = [
+            "mcp-tools-py",
+            "--project-dir",
+            str(tmp_path),
+            "--log-file",
+            log_path,
+        ]
+        with (
+            caplog.at_level(logging.INFO, logger="mcp_tools_py.main"),
+            patch("sys.argv", argv),
+            patch("mcp_tools_py.main.setup_logging"),
+            patch("mcp_tools_py.main.create_server"),
+        ):
+            main()
+
+        record = _startup_record(caplog)
+        assert record.__dict__["log_file"] == log_path
+        assert record.__dict__["effective_log_file"] == log_path
+
+
 class TestMissingInterpreter:
     """Test the startup failure for an unresolvable --python-executable."""
 

@@ -188,12 +188,15 @@ def main() -> None:
     # Add debug logging after logger is initialized
     logger.debug("Logger initialized", extra={"log_level": args.log_level})
 
+    # vars(args) keys go straight into the LogRecord: an option whose dest
+    # matches a LogRecord attribute (name, args, message, ...) raises KeyError.
+    # A parameter that ever carries a secret must be redacted here.
     logger.info(
         "Starting MCP Tools Py server",
         extra={
-            "project_dir": str(project_dir),
-            "log_level": args.log_level,
-            "log_file": log_file,
+            **vars(args),
+            "effective_project_dir": str(project_dir),
+            "effective_log_file": log_file,
         },
     )
 
