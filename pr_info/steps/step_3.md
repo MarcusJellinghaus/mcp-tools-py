@@ -17,8 +17,8 @@
 
 - `src/mcp_tools_py/server.py`: new module-level functions
 - `src/mcp_tools_py/main.py`: import and call `log_environment`
-- `tests/test_startup_environment_log.py` (new)
-- `tests/test_main_args.py`: `_run_main` patch and a call-order test
+- `tests/test_server.py` (new; mirrors `server.py`)
+- `tests/test_main_args.py`: `log_environment` patch in every `main()` call past `create_server`, and a call-order test
 - `docs/architecture/architecture.md`: `main.py` and `server.py` entries
 
 ## WHAT (`server.py`)
@@ -101,7 +101,7 @@ None of these keys collides with a `LogRecord` attribute.
 
 ## Tests (write first)
 
-### `tests/test_startup_environment_log.py`
+### `tests/test_server.py`
 
 Build a real `ToolContext(project_dir=tmp_path, environment=..., tool_environment=PythonEnvironment(Path(sys.executable)))`.
 Capture with `caplog.at_level(logging.INFO, logger="mcp_tools_py.server")`.
@@ -131,7 +131,10 @@ Version lookup:
   `python_version_source` are `None`, and `log_environment` returns normally
   (the server keeps starting).
 
-Interpreter source:
+Interpreter source (patch `mcp_tools_py.server.execute_command` and assert it
+is not called; `p = tmp_path/"venv"/"Scripts"/"python.exe"` with
+`tmp_path/"venv"/"pyvenv.cfg"` containing `version = 3.13.0`, the same layout
+as the `pyvenv.cfg` tests, so no subprocess starts and no warning is logged):
 - `environment=PythonEnvironment(p, source="--python-executable", via_path=True)`
   → `python_source == "--python-executable"`, `python_via_path is True`;
   `tool_env == str(Path(sys.executable))`;
@@ -152,8 +155,13 @@ Field set: one test asserts the record has all nine keys in the DATA table.
 
 ### `tests/test_main_args.py`
 
-- `_run_main` also patches `mcp_tools_py.main.log_environment`, so the existing
-  tests run no real lookups.
+- Patch `mcp_tools_py.main.log_environment` in every test that calls `main()`
+  and gets past `create_server`.  That covers `_run_main` and the two step-2
+  "default log file" / "explicit log file" tests that build their argv inline.
+  Without the patch, the real `log_environment` runs on the `MagicMock` server
+  context, and `_pyvenv_version` raises `TypeError` from `re.search` on a
+  `MagicMock`.  `TestMissingInterpreter` exits before `log_environment` and
+  needs no patch.
 - New test: patch `create_server` (a `MagicMock` server) and `log_environment`.
   Give the patched `log_environment` a `side_effect` that asserts
   `server.run` has not been called yet.  After `main()`:

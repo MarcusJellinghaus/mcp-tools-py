@@ -65,8 +65,8 @@ No layering changes: `server` already depends on `utils` in both
 | `src/mcp_tools_py/server.py` | modify: add `log_environment`, `_python_version`, `_pyvenv_version` |
 | `docs/architecture/architecture.md` | modify: `PythonEnvironment`, `main.py`, `server.py` entries |
 | `tests/test_python_environment.py` | modify: tests for `source` / `via_path` |
-| `tests/test_main_args.py` | modify: startup-line tests; `_run_main` patches `log_environment`; call-order test |
-| `tests/test_startup_environment_log.py` | create: tests for `log_environment` and the version lookup |
+| `tests/test_main_args.py` | modify: startup-line tests; every `main()` call past `create_server` patches `log_environment`; call-order test |
+| `tests/test_server.py` | create: tests for `log_environment` and the version lookup (mirrors `server.py`) |
 
 No new folders or modules besides the one test file.
 
