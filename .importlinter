@@ -49,6 +49,7 @@ ignore_imports =
     mcp_tools_py.utils.user_app_data -> mcp_coder_utils
     mcp_tools_py.toolkit -> mcp_coder_utils
     mcp_tools_py.toolkit_checks -> mcp_coder_utils
+    mcp_tools_py.toolkit_pytest -> mcp_coder_utils
 
 [importlinter:contract:target-scripts-stdlib-only]
 name = target_scripts import nothing from the project
