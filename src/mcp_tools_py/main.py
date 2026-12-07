@@ -8,7 +8,7 @@ from pathlib import Path
 
 from mcp_tools_py import __version__  # pylint: disable=no-name-in-module
 from mcp_tools_py.log_utils import setup_logging
-from mcp_tools_py.server import create_server
+from mcp_tools_py.server import create_server, log_environment
 
 # Create logger
 logger = logging.getLogger(__name__)
@@ -188,12 +188,15 @@ def main() -> None:
     # Add debug logging after logger is initialized
     logger.debug("Logger initialized", extra={"log_level": args.log_level})
 
+    # vars(args) keys go straight into the LogRecord: an option whose dest
+    # matches a LogRecord attribute (name, args, message, ...) raises KeyError.
+    # A parameter that ever carries a secret must be redacted here.
     logger.info(
         "Starting MCP Tools Py server",
         extra={
-            "project_dir": str(project_dir),
-            "log_level": args.log_level,
-            "log_file": log_file,
+            **vars(args),
+            "effective_project_dir": str(project_dir),
+            "effective_log_file": log_file,
         },
     )
 
@@ -219,6 +222,8 @@ def main() -> None:
     except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
+
+    log_environment(server.context)
 
     logger.info("Starting MCP server")
     logger.debug("About to call server.run()", extra={"project_dir": str(project_dir)})
