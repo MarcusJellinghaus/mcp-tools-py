@@ -32,9 +32,10 @@ Every invocation keeps `-o strict_markers=false`. `test@quick`, `test@standard`,
   unchanged (test nodeid, collector nodeid, `pytest|collection|xdist`). `fix_text` is
   built once from the union via `_result_from_findings`.
 - Summary: test-paths note once, then one line per group —
-  `<name>: <N> tests, <outcome>, <seconds> s[, <workers note>]` (tests count omitted when
-  the group has no report and was not skipped, e.g. a timeout; outcome `timed out` for a
-  timed-out group) — then `Not run: …`, then the failed group's error text.
+  `<name>: <N> tests, <outcome>[, <collectors failed count>], <seconds> s[, <workers note>]`
+  (tests count omitted when the group has no report and was not skipped, e.g. a timeout;
+  outcome from the verdict: `timed out` for a timed-out group, `ok (not verified)` for a
+  SUSPICIOUS one, else the status) — then `Not run: …`, then the failed group's error text.
 - Logging (INFO, logger `mcp_tools_py.toolkit_pytest`): the group plan once at the start,
   then each group's line as it finishes.
 - `check_code_with_pytest` returns a new key `timed_out` (present on every return); the

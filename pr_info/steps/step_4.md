@@ -91,16 +91,30 @@ return _result_from_findings(error=summary if failure is not None else None,
 `_result_from_findings` yields `error` > `findings` > `ok`, which is the required
 worst-status-wins order once the all-skipped case is handled.
 
-`_group_line`:
+`_group_line` — the outcome comes from the group's verdict, not `status` alone, so the
+signals today's single-run summary carries (`format_suspicious_text`'s "Not verified",
+the `collectors_failed_line` count) survive in the merged summary:
 
 ```
 report = result.get("test_results")
+verdict = result["verdict"]
 tests = selected_count(report.summary) if report else (0 if status == "skipped" else None)
-outcome = "timed out" if result.get("timed_out") else status
-parts = [f"{tests} tests" if tests is not None else None, outcome, f"{elapsed:.1f} s",
-         result.get("workers_note")]
+if result.get("timed_out"):
+    outcome = "timed out"
+elif verdict.status is RunStatus.SUSPICIOUS:
+    outcome = f"{status} (not verified)"          # "ok (not verified)"
+else:
+    outcome = status
+collectors = collectors_failed_line(report) if report else ""
+parts = [f"{tests} tests" if tests is not None else None, outcome, collectors or None,
+         f"{elapsed:.1f} s", result.get("workers_note")]
 return f"{name}: " + ", ".join(p for p in parts if p)
 ```
+
+`collectors_failed_line` returns `""` when no collector failed, so the count appears only
+for groups with failed collectors (in practice `findings` groups); it travels in the group
+line, which the merged summary (above) keeps — no per-group summary text is joined in.
+`toolkit_pytest.py` already imports `collectors_failed_line` and `RunStatus` (step 2).
 
 ## DATA
 
@@ -151,6 +165,10 @@ helper (as in `tests/test_toolkit_test.py`).
 - second of three groups returns `timed_out=True` with an ERROR verdict → `error`; third
   group not called; summary has the first group's line, `timed out`, `Not run: <third>`
   and the error text (`Subprocess timed out`, `Command:`); first group's findings kept
+- one group returns a SUSPICIOUS verdict (report with `collected=2`, no outcomes),
+  another passes → `ok`; the SUSPICIOUS group's line reads `2 tests, ok (not verified)`
+- a group whose report has a failed collector → `findings`; its line carries
+  `collectors_failed_line`'s count (`1 collector failed`)
 - findings in one group, ok in another → `findings`; `fix_text` names the failing test
 - the same xdist finding (`pytest|collection|xdist`) in two groups → one finding
 - `_registered_markers` returns a string → `error` with that string, pytest not called
