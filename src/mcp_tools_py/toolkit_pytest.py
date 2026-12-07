@@ -149,3 +149,34 @@ def pytest_action_result(result: dict[str, Any]) -> ActionResult:
         # Node ids for tests and collectors; the xdist finding has no path.
         locations=[f.key if f.path else None for f in findings],
     )
+
+
+def unattended_groups(
+    registered: list[str], excluded: list[str]
+) -> list[tuple[str, list[str]]]:
+    """The pytest groups of `test@unattended`, in run order.
+
+    The unit group comes first and is always present: it excludes every
+    registered `*integration` marker and keeps every `excluded` entry, also
+    those the project doesn't register. Then one group per registered
+    `*integration` marker not in `excluded`, in `registered` order; each also
+    excludes every earlier marker group, so a test with two markers runs once.
+
+    Args:
+        registered: Registered marker names; duplicates are ignored.
+        excluded: Filter entries of the form "not <name>".
+
+    Returns:
+        `(group_name, markers)` pairs; `markers` is passed as `markers=` to
+        `check_code_with_pytest`.
+    """
+    excluded_names = {m.removeprefix("not ") for m in excluded}
+    names = [
+        n
+        for n in dict.fromkeys(registered)
+        if n.endswith("integration") and n not in excluded_names
+    ]
+    groups = [("unit", [*(f"not {n}" for n in names), *excluded])]
+    for i, name in enumerate(names):
+        groups.append((name, [name, *excluded, *(f"not {n}" for n in names[:i])]))
+    return groups
