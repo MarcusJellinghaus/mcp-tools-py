@@ -57,7 +57,11 @@ from mcp_tools_py.toolkit_checks import (
     _result_from_findings,
     _run_check,
 )
-from mcp_tools_py.toolkit_pytest import pytest_action_result
+from mcp_tools_py.toolkit_pytest import (
+    pytest_action_result,
+    run_unattended,
+    unattended_groups,
+)
 from mcp_tools_py.utils.environment_info import TOOL_MODULES
 from mcp_tools_py.utils.project_config import (
     resolve_coverage_source,
@@ -248,15 +252,18 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
 
     `quick` excludes every registered marker whose name ends in
     `integration`, read via `_registered_markers`; with none registered it
-    runs unfiltered. A failed marker read is `error`, never an unfiltered run.
+    runs unfiltered. `unattended` runs one pytest invocation per marker
+    group, see `run_unattended`. A failed marker read is `error`, never an
+    unfiltered run.
 
     Every depth but `quick` defaults the pytest timeout to
-    `_LONG_TEST_TIMEOUT`; `pytest-timeout` and `check-timeout` in
-    `[tool.mcp-tools-py]` still win.
+    `_LONG_TEST_TIMEOUT` (per group at `unattended`); `pytest-timeout` and
+    `check-timeout` in `[tool.mcp-tools-py]` still win.
 
     Returns:
         "error" if pytest, pytest-json-report or (at `full`) pytest-cov
-        is unavailable, or `quick` can't read the registered markers;
+        is unavailable, or `quick`/`unattended` can't read the registered
+        markers; `run_unattended`'s merged result at `unattended`;
         otherwise the `pytest_action_result` mapping of the run, led by
         the workers and test-paths notes.
     """
@@ -272,17 +279,23 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
             )
     if depth != "quick":
         context = replace(context, check_timeout=_LONG_TEST_TIMEOUT)
+    if depth == "unattended":
+        names = _registered_markers(context)
+        if isinstance(names, str):
+            return ActionResult(status="error", summary=names)
+        groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
+        return run_unattended(context, groups, _STRICT_MARKERS_OFF)
 
     project_dir = str(context.project_dir)
     interpreter = str(context.environment.interpreter)
-    markers = list(UNATTENDED_EXCLUDED_MARKERS) if depth == "unattended" else None
+    markers: list[str] | None = None
     if depth == "quick":
         names = _registered_markers(context)
         if isinstance(names, str):
             return ActionResult(status="error", summary=names)
         markers = [f"not {n}" for n in names if n.endswith("integration")] or None
 
-    extra_args = list(_STRICT_MARKERS_OFF) if depth == "unattended" else []
+    extra_args: list[str] = []
     env_vars: dict[str, str] = {}
     fail_under: float | None = None
     temp_dir: str | None = None

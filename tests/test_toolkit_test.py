@@ -27,6 +27,8 @@ from tests._pytest_results import make_pytest_results
 from tests.conftest import make_environment_info
 
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
+_REGISTERED_MARKERS = "mcp_tools_py.toolkit._registered_markers"
+_UNATTENDED_PYTEST = "mcp_tools_py.toolkit_pytest.check_code_with_pytest"
 
 
 def _write_passing_project(project_dir: Path) -> None:
@@ -212,9 +214,10 @@ class TestRunTestUnattended:
             action="test", depth="unattended", project_dir=tmp_path, params={}
         )
 
-        with patch(
-            "mcp_tools_py.toolkit.check_code_with_pytest", return_value=results
-        ) as mock_pytest:
+        with (
+            patch(_REGISTERED_MARKERS, return_value=[]),
+            patch(_UNATTENDED_PYTEST, return_value=results) as mock_pytest,
+        ):
             result = PythonToolkit().run(request)
 
         assert result.status == "ok"
@@ -237,7 +240,8 @@ class TestRunTestUnattended:
             action="test", depth="unattended", project_dir=tmp_path, params={}
         )
 
-        result = PythonToolkit().run(request)
+        with patch(_REGISTERED_MARKERS, return_value=[]):
+            result = PythonToolkit().run(request)
 
         assert result.status == "ok"
 
@@ -252,9 +256,15 @@ def _passed_results() -> dict[str, Any]:
 
 def _pytest_timeout(tmp_path: Path, depth: str) -> int:
     request = ActionRequest(action="test", depth=depth, project_dir=tmp_path, params={})
-    with patch(
-        "mcp_tools_py.toolkit.check_code_with_pytest", return_value=_passed_results()
-    ) as mock_pytest:
+    target = (
+        _UNATTENDED_PYTEST
+        if depth == "unattended"
+        else "mcp_tools_py.toolkit.check_code_with_pytest"
+    )
+    with (
+        patch(_REGISTERED_MARKERS, return_value=[]),
+        patch(target, return_value=_passed_results()) as mock_pytest,
+    ):
         result = PythonToolkit().run(request)
     assert result.status == "ok"
     timeout: int = mock_pytest.call_args.kwargs["timeout_seconds"]

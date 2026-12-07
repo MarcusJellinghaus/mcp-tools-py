@@ -4,6 +4,22 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit test@unattended runs one pytest invocation per marker group (#315)
+
+The toolkit's `test@unattended` no longer runs every test in one pytest
+invocation. It runs a `unit` group (every registered `*integration` marker
+deselected), then one group per registered `*integration` marker that is not
+excluded, in `pytest --markers` order; a test with two markers runs once. Each
+group gets the full pytest timeout. A group that errors or times out stops the
+run: the action is `error`, later groups are listed as `Not run: …`, and
+earlier groups' findings are kept. The summary has one line per group with its
+test count, outcome and duration. `test@quick`, `test@standard`, `test@full`
+and `check_instructions.unattended` are unchanged. See
+[Keys name programs, not MCP tools](pyproject-configuration.md#keys-name-programs-not-mcp-tools)
+for the worst-case time.
+
+---
+
 ## `run_pytest_check` sizes `-n auto` by CPU load on Windows (#298)
 
 On Windows, the default `-n auto` is now load-sized: `[mcp_tools_py]

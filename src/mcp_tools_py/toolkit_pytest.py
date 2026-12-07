@@ -1,9 +1,12 @@
 """The pytest side of PythonToolkit's `test` action.
 
-Maps a `check_code_with_pytest` result onto an `ActionResult`. Sits below
-`mcp_tools_py.toolkit` and never imports it.
+Maps a `check_code_with_pytest` result onto an `ActionResult`, and runs the
+marker groups of `test@unattended`. Sits below `mcp_tools_py.toolkit` and
+never imports it.
 """
 
+import logging
+import time
 from typing import Any
 
 from mcp_coder_utils.toolkit import ActionResult, Finding
@@ -12,7 +15,9 @@ from mcp_tools_py.code_checker_pytest.models import PytestReport, Test
 from mcp_tools_py.code_checker_pytest.reporting import (
     XDIST_MARKER,
     collectors_failed_line,
+    selected_count,
 )
+from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.verdict import (
     XDIST_HINT,
     RunStatus,
@@ -22,6 +27,9 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_suspicious_text,
 )
 from mcp_tools_py.toolkit_checks import _result_from_findings
+from mcp_tools_py.utils.tool_context import ToolContext
+
+logger = logging.getLogger(__name__)
 
 _FAILED_OUTCOMES = ("failed", "error")
 _XDIST_KEY = "pytest|collection|xdist"
@@ -180,3 +188,104 @@ def unattended_groups(
     for i, name in enumerate(names):
         groups.append((name, [name, *excluded, *(f"not {n}" for n in names[:i])]))
     return groups
+
+
+def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) -> str:
+    """One summary/log line for a finished group.
+
+    The outcome comes from the verdict, so a timeout reads "timed out" and a
+    SUSPICIOUS run "ok (not verified)"; the failed-collector count is kept.
+
+    Returns:
+        "<name>: <N> tests, <outcome>[, <collectors>], <seconds> s[, <workers>]";
+        the test count is left out when the group has no report and was not
+        skipped.
+    """
+    report: PytestReport | None = result.get("test_results")
+    verdict: RunVerdict = result["verdict"]
+    if report is not None:
+        tests: int | None = selected_count(report.summary)
+    else:
+        tests = 0 if status == "skipped" else None
+    if result.get("timed_out"):
+        outcome = "timed out"
+    elif verdict.status is RunStatus.SUSPICIOUS:
+        outcome = f"{status} (not verified)"
+    else:
+        outcome = status
+    collectors = collectors_failed_line(report) if report else ""
+    parts = [
+        f"{tests} tests" if tests is not None else None,
+        outcome,
+        collectors or None,
+        f"{elapsed:.1f} s",
+        result.get("workers_note"),
+    ]
+    return f"{name}: " + ", ".join(p for p in parts if p)
+
+
+def run_unattended(
+    context: ToolContext, groups: list[tuple[str, list[str]]], extra_args: list[str]
+) -> ActionResult:
+    """Run each group as its own pytest invocation and merge the outcomes.
+
+    Every group gets the full resolved pytest timeout of `context`. An
+    `error` group (including a timeout) stops the run; later groups are
+    listed as "Not run". Findings are unioned, de-duplicated by key (first
+    wins). Logs the plan, then each group's line as it finishes (INFO).
+
+    Returns:
+        "skipped" when every group was skipped; otherwise "error" > "findings"
+        > "ok". The summary holds the test-paths note once, one line per
+        finished group, "Not run: ..." and the failed group's error text.
+    """
+    logger.info(
+        "test@unattended: %d pytest groups: %s",
+        len(groups),
+        ", ".join(name for name, _ in groups),
+    )
+    lines: list[str] = []
+    statuses: list[str] = []
+    findings: dict[str, Finding] = {}
+    paths_note: str | None = None
+    failure: str | None = None
+    not_run: list[str] = []
+    for i, (name, markers) in enumerate(groups):
+        start = time.monotonic()
+        result = check_code_with_pytest(
+            str(context.project_dir),
+            python_executable=str(context.environment.interpreter),
+            test_folder=context.test_folder,
+            markers=markers,
+            extra_args=list(extra_args),
+            venv_bin=str(context.environment.bin_dir),
+            keep_temp_files=context.keep_temp_files,
+            timeout_seconds=context.resolve_timeout("pytest"),
+        )
+        elapsed = time.monotonic() - start
+        action = pytest_action_result(result)
+        paths_note = paths_note or result.get("test_paths_note")
+        line = _group_line(name, result, action.status, elapsed)
+        lines.append(line)
+        logger.info(line)
+        statuses.append(action.status)
+        for finding in action.findings:
+            findings.setdefault(finding.key, finding)
+        if action.status == "error":
+            failure = action.summary
+            not_run = [later for later, _ in groups[i + 1 :]]
+            break
+
+    if not_run:
+        lines.append(f"Not run: {', '.join(not_run)}")
+    summary = "\n\n".join(filter(None, [paths_note, "\n".join(lines), failure]))
+    if all(status == "skipped" for status in statuses):
+        return ActionResult(status="skipped", summary=summary)
+    merged = list(findings.values())
+    return _result_from_findings(
+        error=summary if failure is not None else None,
+        findings=merged,
+        ok_summary=summary,
+        findings_summary=summary,
+        locations=[f.key if f.path else None for f in merged],
+    )
