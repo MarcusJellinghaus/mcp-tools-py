@@ -158,6 +158,7 @@ class TestRunUnattended:
         assert "Subprocess timed out" in result.summary
         assert "Command:" in result.summary
         assert [f.key for f in result.findings] == ["tests/test_a.py::test_x"]
+        assert "tests/test_a.py::test_x" in result.fix_text
 
     def test_suspicious_group_is_ok_not_verified(self, tmp_path: Path) -> None:
         suspicious = make_pytest_results(

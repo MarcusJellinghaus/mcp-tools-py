@@ -7,6 +7,7 @@ never imports it.
 
 import logging
 import time
+from dataclasses import replace
 from typing import Any
 
 from mcp_coder_utils.toolkit import ActionResult, Finding
@@ -282,10 +283,14 @@ def run_unattended(
     if all(status == "skipped" for status in statuses):
         return ActionResult(status="skipped", summary=summary)
     merged = list(findings.values())
-    return _result_from_findings(
-        error=summary if failure is not None else None,
+    # Built without `error` so fix_text renders the earlier groups' findings.
+    merged_result = _result_from_findings(
+        error=None,
         findings=merged,
         ok_summary=summary,
         findings_summary=summary,
         locations=[f.key if f.path else None for f in merged],
     )
+    if failure is not None:
+        return replace(merged_result, status="error")
+    return merged_result
