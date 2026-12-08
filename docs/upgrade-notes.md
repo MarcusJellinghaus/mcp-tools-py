@@ -4,6 +4,20 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Tools run in parallel; a second call of a busy tool gets a busy reply (#317)
+
+Tool calls no longer queue behind each other: each runs in a worker thread, so
+a quick `run_ruff_check` returns while `run_pytest_check` is still running.
+Calls of the same tool — or of the same group (`project-writes`:
+`run_format_code`, `run_ruff_fix`, `move_symbol`, `move_module`,
+`rename_symbol`; `jedi`: `list_symbols`, `find_references`) — still run one at
+a time. A call that would have queued behind a running one now waits at most
+10 s, then returns `<tool> is already running in this server (started … ago);
+retry when it finishes.` instead of waiting. `get_library_source`,
+`search_library_files` and `sleep` are never locked.
+
+---
+
 ## Toolkit test@unattended runs one pytest invocation per marker group (#315)
 
 The toolkit's `test@unattended` no longer runs every test in one pytest

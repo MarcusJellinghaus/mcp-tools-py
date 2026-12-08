@@ -43,9 +43,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 4: Docstring corrections and documentation — [step_4.md](./steps/step_4.md)
 
-- [ ] Implementation: rope docstrings (`rope_tools.py`, `refactoring/__init__.py`, `rope_cli.py`); `architecture.md`, `upgrade-notes.md`, manual `TEST_PLAN.md`
-- [ ] Quality checks (pylint, mypy, pytest not integration) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: rope docstrings (`rope_tools.py`, `refactoring/__init__.py`, `rope_cli.py`); `architecture.md`, `upgrade-notes.md`, manual `TEST_PLAN.md`
+- [x] Quality checks (pylint, mypy, pytest not integration) — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
