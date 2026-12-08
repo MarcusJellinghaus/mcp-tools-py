@@ -23,6 +23,13 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Raise the tach floor to >=0.33.3 — [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation: change `"tach>=0.15.0"` to `"tach>=0.33.3"` in `pyproject.toml` with reason comment
+- [ ] Quality checks (pylint, pytest, mypy) — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: review all changes against the plan
+- [ ] PR summary prepared
