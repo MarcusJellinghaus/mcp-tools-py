@@ -23,6 +23,31 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Test capture helper (no behaviour change) — [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation: `tests/_tool_capture.py` + `tests/test_tool_capture.py`; migrate capture sites; convert 17 async tests in `test_server_params.py` to plain `def`
+- [ ] Quality checks (pylint, mypy, full pytest incl. integration) — fix all issues
+- [ ] Commit message prepared
+
+### Step 2: Async offload, per-key locks, busy reply, cancellation — [step_2.md](./steps/step_2.md)
+
+- [ ] Implementation: tests in `tests/test_output_guard.py` + new `tests/test_tool_concurrency.py`; `GuardedMCP` async wrapper, `TOOL_LOCK_KEYS`, `_busy_message`, cancellation in `mcp_protocols.py`
+- [ ] Quality checks (pylint, mypy, full pytest) — fix all issues
+- [ ] Commit message prepared
+
+### Step 3: Generated wait-limit line in locked tools' descriptions — [step_3.md](./steps/step_3.md)
+
+- [ ] Implementation: tests in `tests/test_output_guard.py`; `_lock_doc_line` and `_append_paragraph` in `mcp_protocols.py`
+- [ ] Quality checks (pylint, mypy, full pytest) — fix all issues
+- [ ] Commit message prepared
+
+### Step 4: Docstring corrections and documentation — [step_4.md](./steps/step_4.md)
+
+- [ ] Implementation: rope docstrings (`rope_tools.py`, `refactoring/__init__.py`, `rope_cli.py`); `architecture.md`, `upgrade-notes.md`, manual `TEST_PLAN.md`
+- [ ] Quality checks (pylint, mypy, pytest not integration) — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: review full branch diff against `main`, address findings
+- [ ] PR summary prepared
