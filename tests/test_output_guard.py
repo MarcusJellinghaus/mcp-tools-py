@@ -1,14 +1,33 @@
 """Every registered tool's string output passes through the global guard."""
 
+import inspect
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from mcp_tools_py.server import ToolServer
-from mcp_tools_py.utils.mcp_protocols import GUARD_ATTR, GuardedMCP
+from mcp_tools_py.utils.mcp_protocols import (
+    GUARD_ATTR,
+    LOCK_KEY_ATTR,
+    TOOL_LOCK_KEYS,
+    GuardedMCP,
+    _busy_message,
+)
 from mcp_tools_py.utils.report_budget import GUARD_HINT, GUARD_LINES
+from tests._tool_capture import sync_tool
 
 EXPECTED_TOOL_COUNT = 19
+UNLOCKED_TOOLS = {"get_library_source", "search_library_files", "sleep"}
+PROJECT_WRITES = {
+    "run_format_code",
+    "run_ruff_fix",
+    "move_symbol",
+    "move_module",
+    "rename_symbol",
+}
+JEDI = {"list_symbols", "find_references"}
 
 
 def _tools(server: ToolServer) -> list[Any]:
@@ -16,11 +35,30 @@ def _tools(server: ToolServer) -> list[Any]:
 
 
 def test_every_registered_tool_is_guarded(tmp_path: Path) -> None:
-    """All 19 tools registered by ToolServer carry the guard marker."""
+    """All 19 tools are guarded async wrappers with the expected lock keys."""
     tools = _tools(ToolServer(tmp_path))
     assert len(tools) == EXPECTED_TOOL_COUNT
+    names = {tool.name for tool in tools}
+    assert set(TOOL_LOCK_KEYS) <= names
+
+    keys: dict[str, str | None] = {}
     for tool in tools:
         assert getattr(tool.fn, GUARD_ATTR, False), tool.name
+        assert inspect.iscoroutinefunction(tool.fn), tool.name
+        assert hasattr(tool.fn, LOCK_KEY_ATTR), tool.name
+        keys[tool.name] = getattr(tool.fn, LOCK_KEY_ATTR)
+
+    assert {name for name, key in keys.items() if key is None} == UNLOCKED_TOOLS
+    assert {name for name, key in keys.items() if key == "project-writes"} == (
+        PROJECT_WRITES
+    )
+    assert {name for name, key in keys.items() if key == "jedi"} == JEDI
+    for tool in tools:
+        if keys[tool.name] is None:
+            continue
+        assert isinstance(keys[tool.name], str), tool.name
+        signature = inspect.signature(tool.fn, eval_str=True)
+        assert signature.return_annotation is str, tool.name
 
 
 def test_guarded_tool_keeps_its_parameter_schema(tmp_path: Path) -> None:
@@ -57,9 +95,32 @@ def test_guard_bounds_string_results_and_passes_dicts() -> None:
     def data() -> dict[str, int]:
         return {"a": 1}
 
-    result = fake.registered[0]()
+    result = sync_tool(fake.registered[0])()
     assert len(result.splitlines()) <= GUARD_LINES
     assert result.endswith(GUARD_HINT)
-    assert fake.registered[1]() == {"a": 1}
+    assert sync_tool(fake.registered[1])() == {"a": 1}
     assert big.__name__ == "big"
-    assert data() == {"a": 1}
+    assert sync_tool(data)() == {"a": 1}
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "started"),
+    [(42.9, "42 s"), (59.9, "59 s"), (60.0, "1 min"), (200.0, "3 min")],
+)
+def test_busy_message_names_tool_and_floors_elapsed(
+    elapsed: float, started: str
+) -> None:
+    """Elapsed time is floored to seconds below 60 s, to minutes from 60 s."""
+    assert _busy_message("run_pytest_check", elapsed) == (
+        f"run_pytest_check is already running in this server "
+        f"(started {started} ago); retry when it finishes."
+    )
+
+
+def test_busy_message_without_holder_is_generic() -> None:
+    """An empty holder snapshot gives a line without a tool name."""
+    message = _busy_message(None, 0.0)
+    assert message == (
+        "A call sharing this tool's lock is already running in this server; "
+        "retry when it finishes."
+    )

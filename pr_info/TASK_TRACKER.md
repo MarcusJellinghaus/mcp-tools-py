@@ -31,9 +31,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 2: Async offload, per-key locks, busy reply, cancellation — [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation: tests in `tests/test_output_guard.py` + new `tests/test_tool_concurrency.py`; `GuardedMCP` async wrapper, `TOOL_LOCK_KEYS`, `_busy_message`, cancellation in `mcp_protocols.py`
-- [ ] Quality checks (pylint, mypy, full pytest) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: tests in `tests/test_output_guard.py` + new `tests/test_tool_concurrency.py`; `GuardedMCP` async wrapper, `TOOL_LOCK_KEYS`, `_busy_message`, cancellation in `mcp_protocols.py`
+- [x] Quality checks (pylint, mypy, full pytest) — fix all issues
+- [x] Commit message prepared
 
 ### Step 3: Generated wait-limit line in locked tools' descriptions — [step_3.md](./steps/step_3.md)
 
