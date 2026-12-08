@@ -53,7 +53,7 @@ Compared to a general-purpose bash MCP tool, this server offers a more controlle
 See `pyproject.toml` for version constraints.
 
 ### Conventions
-- **Quality Gates**: All three checks (pylint, pytest, mypy) must pass before proceeding
+- **Quality Gates**: mypy, ruff and pytest must pass after every change, run through the MCP tools (the changed modules' tests while working, the full unit suite once before finishing). pylint runs in the `implement_final` gate, in `mcp-coder rebase` and in CI
 - **MCP Tool Usage**: No direct bash commands for code quality (documented in `.claude/CLAUDE.md`)
 - **Architecture Enforcement**: `tach.toml` and `.importlinter` enforce module boundaries
 - **Formatting**: the `run_format_code` MCP tool before commits, which runs ruff's import sort and `ruff format` here because this repo declares `[tool.mcp-tools-py] formatter = "ruff"`

@@ -4,6 +4,19 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## `check_instructions` no longer asks for pylint per change (#321)
+
+The toolkit's `check_instructions` fragment now asks for mypy, ruff and pytest
+after each change: the tests of the changed modules while working (relative
+test-file paths in `extra_args`), the full unit suite once before finishing.
+pylint runs only when a check gate or CI reports a pylint finding, or when the
+issue or the user asks for it. The "at full depth, also run the other
+checkers" sentence is gone; those checkers stay in `check@full`.
+`check_instructions.unattended`, `fix.check`, `fix.test` and `llm_permissions`
+are unchanged.
+
+---
+
 ## Tools run in parallel; a second call of a busy tool gets a busy reply (#317)
 
 Tool calls no longer queue behind each other: each runs in a worker thread, so

@@ -78,11 +78,11 @@ Thank you for your interest in contributing to MCP Tools Py! This document provi
 
 ### Quality Assurance Process
 
-After completing changes, **always** run the complete quality check pipeline:
+After each change, run:
 
-1. **Run pylint checks:**
+1. **Run ruff checks:**
    ```bash
-   pylint ./src ./tests
+   ruff check src tests tools
    ```
 
 2. **Run pytest checks:**
@@ -95,7 +95,7 @@ After completing changes, **always** run the complete quality check pipeline:
    mypy --strict src tests
    ```
 
-From Claude Code, use the MCP tools instead: `run_pylint_check`, `run_pytest_check`, `run_mypy_check`.
+From Claude Code, use the MCP tools instead: `run_ruff_check`, `run_pytest_check`, `run_mypy_check`.
 
 ### Code Formatting
 
@@ -204,7 +204,12 @@ pytest -m integration
 1. **Run the checks** in [Quality Assurance Process](#quality-assurance-process).
    All must pass.
 
-2. **Format the code** as in [Code Formatting](#code-formatting).
+2. **Run pylint** before opening a PR; CI runs it too:
+   ```bash
+   pylint ./src ./tests
+   ```
+
+3. **Format the code** as in [Code Formatting](#code-formatting).
 
 ### Pull Request Guidelines
 
