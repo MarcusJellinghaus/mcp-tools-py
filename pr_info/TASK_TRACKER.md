@@ -27,9 +27,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: New `check_instructions` fragment + test + upgrade note — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation: add `test_check_instructions_rules` (confirm it fails), replace `check_instructions` in `PythonToolkit.prompt_fragments()`, add upgrade-note entry
-- [ ] Quality checks: mypy, ruff, pytest (`tests/test_toolkit.py`, then full unit suite once) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: add `test_check_instructions_rules` (confirm it fails), replace `check_instructions` in `PythonToolkit.prompt_fragments()`, add upgrade-note entry
+- [x] Quality checks: mypy, ruff, pytest (`tests/test_toolkit.py`, then full unit suite once) — fix all issues
+- [x] Commit message prepared
 
 ### Step 2: This repo's check-workflow docs (CLAUDE.md, CONTRIBUTING.md, architecture.md) — [step_2.md](./steps/step_2.md)
 

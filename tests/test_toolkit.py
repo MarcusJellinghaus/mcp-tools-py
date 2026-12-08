@@ -78,6 +78,16 @@ class TestPromptFragments:
         assert fragments["language_context"]
         assert fragments["check_instructions"]
 
+    def test_check_instructions_rules(self) -> None:
+        text = PythonToolkit().prompt_fragments()["check_instructions"].lower()
+
+        for name in ("mypy", "ruff", "pytest"):
+            assert name in text
+        assert "`run_pylint_check` only when" in text
+        for phrase in ("full depth", "deptry", "final gate"):
+            assert phrase not in text
+        assert "\n" not in text
+
     def test_unattended_instructions(self) -> None:
         text = PythonToolkit().prompt_fragments()["check_instructions.unattended"]
 
