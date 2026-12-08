@@ -79,8 +79,15 @@ debugging hint unchanged.
 
 ### 2. `CONTRIBUTING.md`
 
-a) "Quality Assurance Process": replace step 1 (pylint) with ruff; keep
-steps 2 and 3. Old:
+a) "Quality Assurance Process": reword the intro and replace step 1
+(pylint) with ruff; keep steps 2 and 3.
+
+Intro. Old:
+`After completing changes, **always** run the complete quality check pipeline:`
+New:
+`After each change, run:`
+
+Step 1. Old:
 
 ````
 1. **Run pylint checks:**
