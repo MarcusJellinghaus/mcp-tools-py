@@ -19,6 +19,7 @@ from mcp_tools_py.code_checker_pytest.pytest_config import (
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from tests._tool_capture import tools_from_mock
 
 _INI_WAY_OUT = ' — to run without: extra_args=["-o", "addopts="]'
 _UNIT_HINT = "`unit` is not registered in the project config."
@@ -80,8 +81,7 @@ def _tool(project: Path) -> Any:
         ):
             ToolServer(project_dir=project, python_executable=sys.executable)
 
-    tools = {f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]}
-    return tools["run_pytest_check"]
+    return tools_from_mock(mock_tool)["run_pytest_check"]
 
 
 @pytest.mark.integration

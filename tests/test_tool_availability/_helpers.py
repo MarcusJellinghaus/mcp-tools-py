@@ -6,7 +6,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 
 def _create_server(**kwargs: Any) -> Any:
@@ -58,19 +58,3 @@ def _patched_tool_env(tmp_path: Path, *scripts: str) -> Iterator[Path]:
     interpreter = _dummy_python(base, *scripts)
     with patch.object(sys, "executable", interpreter):
         yield Path(interpreter).parent
-
-
-def _capture_tools(mock_fastmcp: MagicMock) -> dict[str, Any]:
-    """Set up tool capture on a mocked FastMCP instance.
-
-    Returns a dict that will be populated with {func_name: func} as tools
-    are registered during server construction.
-    """
-    registered_tools: dict[str, Any] = {}
-
-    def capture_tool(func: Any) -> Any:
-        registered_tools[func.__name__] = func
-        return func
-
-    mock_fastmcp.return_value.tool.return_value = capture_tool
-    return registered_tools

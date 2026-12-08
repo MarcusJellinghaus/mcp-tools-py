@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests._tool_capture import tools_from_mock
+
 _MODULE = """\
 def covered(x):
     return x + 1
@@ -50,8 +52,7 @@ def _run_pytest_check(project_dir: Path) -> Any:
         ):
             ToolServer(project_dir=project_dir, python_executable=sys.executable)
 
-    tools = {f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]}
-    return tools["run_pytest_check"]
+    return tools_from_mock(mock_tool)["run_pytest_check"]
 
 
 def _write_project(project_dir: Path) -> None:

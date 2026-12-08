@@ -22,14 +22,13 @@ from mcp_tools_py.code_checker_pytest.verdict import RunStatus, RunVerdict
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import CONSOLE_SCRIPT_TOOLS
 from tests._pytest_results import make_pytest_results
+from tests._tool_capture import tools_from_mock
 from tests.conftest import make_environment_info
 from tests.test_tool_availability._helpers import _dummy_python, _patched_tool_env
 
 
 def _get_tool(mock_tool: MagicMock, name: str) -> Any:
-    return {f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]}[
-        name
-    ]
+    return tools_from_mock(mock_tool)[name]
 
 
 @pytest.fixture
@@ -38,8 +37,7 @@ def mock_project_dir() -> Path:
     return Path("/fake/project/dir")
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_parameters(
+def test_run_pytest_check_parameters(
     mock_project_dir: Path, all_modules_importable: Any
 ) -> None:
     """Test that run_pytest_check properly uses server parameters and passes parameters correctly."""
@@ -106,8 +104,7 @@ async def test_run_pytest_check_parameters(
         assert "All 5 tests passed successfully" in result
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_collect_only_lists_ids(
+def test_run_pytest_check_collect_only_lists_ids(
     mock_project_dir: Path, all_modules_importable: Any
 ) -> None:
     """A --collect-only call reports the selected count and IDs, not 'Not verified'."""
@@ -159,8 +156,7 @@ async def test_run_pytest_check_collect_only_lists_ids(
     assert "Not verified" not in result
 
 
-@pytest.mark.asyncio
-async def test_run_pylint_check_signature() -> None:
+def test_run_pylint_check_signature() -> None:
     """Test that run_pylint_check has extra_args and no categories or disable_codes."""
     with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
         mock_tool = MagicMock()
@@ -176,10 +172,7 @@ async def test_run_pylint_check_signature() -> None:
             _server = ToolServer(project_dir=Path("/test/project"))
 
         # Look up run_pylint_check by name to avoid fragile index assumptions
-        tools = {
-            f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]
-        }
-        run_pylint_check = tools["run_pylint_check"]
+        run_pylint_check = tools_from_mock(mock_tool)["run_pylint_check"]
         signature = inspect.signature(run_pylint_check)
         params = signature.parameters
 
@@ -265,8 +258,7 @@ def mock_pytest_results_success() -> dict[str, Any]:
 # Parameter Integration Tests
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_with_show_details_true(
+def test_run_pytest_check_with_show_details_true(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that run_pytest_check properly handles show_details=True parameter."""
@@ -299,8 +291,7 @@ async def test_run_pytest_check_with_show_details_true(
         assert "All 3 tests passed successfully" in result
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_with_show_details_false(
+def test_run_pytest_check_with_show_details_false(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that run_pytest_check properly handles show_details=False parameter."""
@@ -329,8 +320,7 @@ async def test_run_pytest_check_with_show_details_false(
         assert "All 5 tests passed successfully" in result
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_backward_compatibility(
+def test_run_pytest_check_backward_compatibility(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that existing function calls work without show_details parameter."""
@@ -358,8 +348,7 @@ async def test_run_pytest_check_backward_compatibility(
 # Output Control Tests
 
 
-@pytest.mark.asyncio
-async def test_show_details_with_focused_test_run(
+def test_show_details_with_focused_test_run(
     mock_server: tuple[Any, MagicMock], mock_pytest_results_few_tests: dict[str, Any]
 ) -> None:
     """Test show_details behavior with focused test run (≤3 tests)."""
@@ -387,8 +376,7 @@ async def test_show_details_with_focused_test_run(
         assert "Detailed failure information..." in result
 
 
-@pytest.mark.asyncio
-async def test_show_details_with_many_failures(
+def test_show_details_with_many_failures(
     mock_server: tuple[Any, MagicMock],
     mock_pytest_results_many_failures: dict[str, Any],
 ) -> None:
@@ -417,8 +405,7 @@ async def test_show_details_with_many_failures(
         assert "Many failures detected..." in result
 
 
-@pytest.mark.asyncio
-async def test_show_details_output_length_limits(
+def test_show_details_output_length_limits(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that output respects length limits and truncation."""
@@ -460,8 +447,7 @@ async def test_show_details_output_length_limits(
 # Integration Tests
 
 
-@pytest.mark.asyncio
-async def test_mcp_tool_decorator_compatibility() -> None:
+def test_mcp_tool_decorator_compatibility() -> None:
     """Test that MCP tool decorator works with current and future parameters."""
     with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
         mock_tool = MagicMock()
@@ -490,8 +476,7 @@ async def test_mcp_tool_decorator_compatibility() -> None:
         assert len(signature.parameters) > 0, "Function should have parameters"
 
 
-@pytest.mark.asyncio
-async def test_enhanced_reporting_integration_preparation(
+def test_enhanced_reporting_integration_preparation(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test preparation for enhanced reporting integration with show_details."""
@@ -637,8 +622,7 @@ class TestServerPylintMaxIssues:
 # Additional Parameter Validation Tests
 
 
-@pytest.mark.asyncio
-async def test_integration_with_existing_server_parameters(
+def test_integration_with_existing_server_parameters(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test integration with server constructor parameters."""
@@ -674,8 +658,7 @@ async def test_integration_with_existing_server_parameters(
 # Tests for simplified signature and defensive error handling
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_simplified_signature(
+def test_run_pytest_check_simplified_signature(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that run_pytest_check has simplified signature without verbosity/show_details."""
@@ -695,8 +678,7 @@ async def test_run_pytest_check_simplified_signature(
     assert "show_details" not in params
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_never_raises(
+def test_run_pytest_check_never_raises(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that run_pytest_check returns a string on error, never raises."""
@@ -718,8 +700,7 @@ async def test_run_pytest_check_never_raises(
         assert "something broke" in result
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_prepends_dedup_notes(
+def test_run_pytest_check_prepends_dedup_notes(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """Test that deduplication notes from sanitize_extra_args are prepended to output."""
@@ -747,8 +728,7 @@ async def test_run_pytest_check_prepends_dedup_notes(
         assert "-m" in result
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_prepends_test_paths_note(
+def test_run_pytest_check_prepends_test_paths_note(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """The test_paths_note of the result leads the reply."""
@@ -769,8 +749,7 @@ async def test_run_pytest_check_prepends_test_paths_note(
     assert result.startswith("NOTE")
 
 
-@pytest.mark.asyncio
-async def test_run_pytest_check_turns_s_into_show_output(
+def test_run_pytest_check_turns_s_into_show_output(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
     """-s is removed before pytest runs, -n is kept, and the reply carries the note."""

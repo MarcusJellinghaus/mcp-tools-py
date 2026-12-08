@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: Test capture helper (no behaviour change) — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation: `tests/_tool_capture.py` + `tests/test_tool_capture.py`; migrate capture sites; convert 17 async tests in `test_server_params.py` to plain `def`
-- [ ] Quality checks (pylint, mypy, full pytest incl. integration) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: `tests/_tool_capture.py` + `tests/test_tool_capture.py`; migrate capture sites; convert 17 async tests in `test_server_params.py` to plain `def`
+- [x] Quality checks (pylint, mypy, full pytest incl. integration) — fix all issues
+- [x] Commit message prepared
 
 ### Step 2: Async offload, per-key locks, busy reply, cancellation — [step_2.md](./steps/step_2.md)
 
