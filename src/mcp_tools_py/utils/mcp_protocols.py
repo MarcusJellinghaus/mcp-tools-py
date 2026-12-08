@@ -54,6 +54,42 @@ def _busy_message(tool: str | None, elapsed: float) -> str:
     )
 
 
+def _lock_doc_line(name: str, key: str) -> str:
+    """The description line telling clients how calls under `key` are serialised.
+
+    Args:
+        name: Tool being registered; listed alone when no other tool maps to `key`.
+        key: The tool's lock key.
+
+    Returns:
+        One line naming every tool sharing `key` and the wait limit.
+    """
+    members = sorted(n for n, k in TOOL_LOCK_KEYS.items() if k == key) or [name]
+    return (
+        f"Calls of {', '.join(members)} run one at a time in this server; "
+        f"a call that waits more than {LOCK_WAIT_SECONDS:g} s for a running one "
+        "returns a busy message instead."
+    )
+
+
+def _append_paragraph(doc: str | None, line: str) -> str:
+    """`doc` with `line` appended as its own paragraph, in the docstring's indentation.
+
+    Args:
+        doc: The raw docstring, or None.
+        line: Text to append.
+
+    Returns:
+        `line` alone when `doc` is empty; otherwise `doc` with `line` as a final
+        paragraph, indented like the whitespace before the closing quotes.
+    """
+    if not doc:
+        return line
+    tail = doc.rsplit("\n", 1)[-1]
+    indent = tail if tail.isspace() else ""
+    return f"{doc.rstrip()}\n\n{indent}{line}\n{indent}"
+
+
 class ToolDecorator(Protocol):
     """Protocol for an MCP tool-registration decorator."""
 
@@ -123,6 +159,11 @@ class GuardedMCP:
                     logger.debug("%s cancelled", name)
                     raise
 
+            # FastMCP reads the raw __doc__ as the description at registration.
+            if key is not None:
+                wrapper.__doc__ = _append_paragraph(
+                    wrapper.__doc__, _lock_doc_line(name, key)
+                )
             setattr(wrapper, GUARD_ATTR, True)
             setattr(wrapper, LOCK_KEY_ATTR, key)
             return register(wrapper)

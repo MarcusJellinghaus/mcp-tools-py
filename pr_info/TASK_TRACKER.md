@@ -37,9 +37,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 3: Generated wait-limit line in locked tools' descriptions — [step_3.md](./steps/step_3.md)
 
-- [ ] Implementation: tests in `tests/test_output_guard.py`; `_lock_doc_line` and `_append_paragraph` in `mcp_protocols.py`
-- [ ] Quality checks (pylint, mypy, full pytest) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: tests in `tests/test_output_guard.py`; `_lock_doc_line` and `_append_paragraph` in `mcp_protocols.py`
+- [x] Quality checks (pylint, mypy, full pytest) — fix all issues
+- [x] Commit message prepared
 
 ### Step 4: Docstring corrections and documentation — [step_4.md](./steps/step_4.md)
 

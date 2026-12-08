@@ -13,6 +13,7 @@ from mcp_tools_py.utils.mcp_protocols import (
     LOCK_KEY_ATTR,
     TOOL_LOCK_KEYS,
     GuardedMCP,
+    _append_paragraph,
     _busy_message,
 )
 from mcp_tools_py.utils.report_budget import GUARD_HINT, GUARD_LINES
@@ -124,3 +125,49 @@ def test_busy_message_without_holder_is_generic() -> None:
         "A call sharing this tool's lock is already running in this server; "
         "retry when it finishes."
     )
+
+
+def test_locked_tools_describe_their_wait_limit(tmp_path: Path) -> None:
+    """Locked tools state the wait limit in their description; unlocked ones don't."""
+    tools = _tools(ToolServer(tmp_path))
+    for tool in tools:
+        locked = getattr(tool.fn, LOCK_KEY_ATTR) is not None
+        assert ("run one at a time in this server" in tool.description) is locked, (
+            tool.name
+        )
+        assert ("more than 10 s" in tool.description) is locked, tool.name
+
+
+def test_lock_line_names_every_tool_sharing_the_key(tmp_path: Path) -> None:
+    """Shared keys list all members; the line is the description's last paragraph."""
+    tools = {tool.name: tool for tool in _tools(ToolServer(tmp_path))}
+    members = ", ".join(sorted(PROJECT_WRITES))
+    ruff_fix = tools["run_ruff_fix"].description
+    assert f"Calls of {members} run one at a time in this server" in ruff_fix
+    assert ruff_fix.rstrip().splitlines()[-1].strip().startswith("Calls of ")
+    assert (
+        "Calls of find_references, list_symbols run one at a time"
+        in tools["list_symbols"].description
+    )
+    assert (
+        "Calls of run_pytest_check run one at a time"
+        in tools["run_pytest_check"].description
+    )
+
+
+def test_append_paragraph_keeps_docstring_indentation() -> None:
+    """The line becomes its own paragraph in the docstring's body indentation."""
+    doc = "Summary.\n\n        Returns:\n            x.\n        "
+    assert _append_paragraph(doc, "LINE") == (
+        "Summary.\n\n        Returns:\n            x.\n\n        LINE\n        "
+    )
+
+
+def test_append_paragraph_without_doc_returns_line() -> None:
+    """A missing docstring becomes just the line."""
+    assert _append_paragraph(None, "LINE") == "LINE"
+
+
+def test_append_paragraph_to_one_line_doc() -> None:
+    """A one-line docstring has no indentation to copy."""
+    assert _append_paragraph("Summary.", "LINE") == "Summary.\n\nLINE\n"
