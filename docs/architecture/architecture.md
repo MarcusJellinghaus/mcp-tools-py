@@ -139,7 +139,7 @@ See `pyproject.toml` for version constraints.
 - `checker_tools` depends on the `code_checker_*` packages, never the reverse; the other registrars (`formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) depend on none of them
 - Checker modules may NOT depend on each other
 - `utils` may NOT depend on anything above it: the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) or `server`
-- `mcp_coder_utils` may only be imported by the four shim modules — `log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py` and `utils/user_app_data.py` — and by `toolkit` and `toolkit_checks`, which import it directly and are exempted in `ignore_imports`; every other module imports it through the shims (`mcp_coder_utils_isolation` contract in `.importlinter`)
+- `mcp_coder_utils` may only be imported by the four shim modules — `log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py` and `utils/user_app_data.py` — and by `toolkit`, `toolkit_checks` and `toolkit_pytest`, which import it directly and are exempted in `ignore_imports`; every other module imports it through the shims (`mcp_coder_utils_isolation` contract in `.importlinter`)
 
 ### Checker Module Pattern
 
@@ -281,7 +281,7 @@ See [dependencies/readme.md](dependencies/readme.md) for tool comparison, curren
 | pylint `R0401` | `pyproject.toml` | Circular import detection (`cyclic-import`) |
 | vulture | `vulture_whitelist.py` | Dead code detection |
 
-`.importlinter` holds four contracts: the layer contract, a forbidden-imports contract keeping `utils` free of imports from the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) and `server`, `mcp_coder_utils_isolation`, which confines `mcp_coder_utils` imports to the four shim modules (`log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py`, `utils/user_app_data.py`), and `target-scripts-stdlib-only`, which keeps `utils/target_scripts/` free of every project import. The `ignore_imports` of `mcp_coder_utils_isolation` exempt the four shims plus `toolkit` and `toolkit_checks`, which import `mcp_coder_utils` directly.
+`.importlinter` holds four contracts: the layer contract, a forbidden-imports contract keeping `utils` free of imports from the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) and `server`, `mcp_coder_utils_isolation`, which confines `mcp_coder_utils` imports to the four shim modules (`log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py`, `utils/user_app_data.py`), and `target-scripts-stdlib-only`, which keeps `utils/target_scripts/` free of every project import. The `ignore_imports` of `mcp_coder_utils_isolation` exempt the four shims plus `toolkit`, `toolkit_checks` and `toolkit_pytest`, which import `mcp_coder_utils` directly.
 
 ### CI Pipeline
 

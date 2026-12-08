@@ -1,0 +1,341 @@
+"""Tests for the `test@unattended` pytest groups of the toolkit."""
+
+import logging
+import re
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from mcp_coder_utils.toolkit import ActionRequest, ActionResult
+
+from mcp_tools_py.code_checker_pytest.models import (
+    Collector,
+    PytestReport,
+    Summary,
+    Test,
+)
+from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
+from mcp_tools_py.toolkit_pytest import unattended_groups
+from tests._pytest_results import make_pytest_results
+
+_REGISTERED_MARKERS = "mcp_tools_py.toolkit._registered_markers"
+_PYTEST = "mcp_tools_py.toolkit_pytest.check_code_with_pytest"
+_NO_TESTS = "No Tests Found: pytest did not collect any tests"
+_GROUP_LINE = re.compile(r"^\w+: .*\d+\.\d s")
+
+
+def _report(
+    collected: int,
+    *,
+    passed: int | None = None,
+    failed: int | None = None,
+    tests: list[Test] | None = None,
+    collectors: list[Collector] | None = None,
+) -> PytestReport:
+    return PytestReport(
+        created=0.0,
+        duration=0.0,
+        exitcode=0,
+        root="",
+        environment={},
+        summary=Summary(
+            collected=collected, total=collected, passed=passed, failed=failed
+        ),
+        collectors=collectors,
+        tests=tests,
+    )
+
+
+def _passed(count: int = 1) -> dict[str, Any]:
+    return make_pytest_results(
+        RunStatus.PASSED,
+        test_results=_report(count, passed=count),
+        summary_text=f"Collected {count} tests in 0.0 seconds",
+    )
+
+
+def _skipped() -> dict[str, Any]:
+    return make_pytest_results(RunStatus.ERROR, [_NO_TESTS])
+
+
+def _timed_out() -> dict[str, Any]:
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [
+            "Subprocess timed out after 1800 seconds.",
+            "Command: python -m pytest",
+        ],
+        timed_out=True,
+    )
+
+
+def _failing(nodeid: str) -> dict[str, Any]:
+    failing = Test(nodeid=nodeid, lineno=1, keywords=[], outcome="failed")
+    return make_pytest_results(
+        RunStatus.FAILED,
+        test_results=_report(1, failed=1, tests=[failing]),
+        summary_text="Collected 1 tests in 0.0 seconds",
+    )
+
+
+def _failed_collectors(collectors: list[Collector]) -> dict[str, Any]:
+    return make_pytest_results(
+        RunStatus.FAILED,
+        ["problem"],
+        test_results=_report(0, collectors=collectors),
+        summary_text="Collected 0 tests in 0.0 seconds",
+    )
+
+
+def _collector(nodeid: str, longrepr: str = "E   ImportError: boom") -> Collector:
+    return Collector(nodeid=nodeid, outcome="failed", result=[], longrepr=longrepr)
+
+
+def _run(
+    tmp_path: Path, registered: list[str] | str, results: list[dict[str, Any]]
+) -> tuple[ActionResult, MagicMock]:
+    request = ActionRequest(
+        action="test", depth="unattended", project_dir=tmp_path, params={}
+    )
+    with (
+        patch(_REGISTERED_MARKERS, return_value=registered),
+        patch(_PYTEST, side_effect=results) as mock_pytest,
+    ):
+        result = PythonToolkit().run(request)
+    return result, mock_pytest
+
+
+def _group_lines(summary: str) -> list[str]:
+    return [line for line in summary.splitlines() if _GROUP_LINE.match(line)]
+
+
+class TestRunUnattended:
+    """`test@unattended` runs one pytest invocation per group and merges them."""
+
+    def test_groups_run_in_plan_order_with_same_args(self, tmp_path: Path) -> None:
+        registered = ["integration", "git_integration"]
+        plan = unattended_groups(registered, UNATTENDED_EXCLUDED_MARKERS)
+
+        result, mock_pytest = _run(tmp_path, registered, [_passed()] * 3)
+
+        assert result.status == "ok"
+        calls = mock_pytest.call_args_list
+        assert [c.kwargs["markers"] for c in calls] == [m for _, m in plan]
+        for call in calls:
+            assert call.kwargs["extra_args"] == ["-o", "strict_markers=false"]
+            assert call.kwargs["timeout_seconds"] == 1800
+
+    def test_one_skipped_group_keeps_run_ok(self, tmp_path: Path) -> None:
+        result, mock_pytest = _run(
+            tmp_path,
+            ["integration", "git_integration"],
+            [_passed(), _skipped(), _passed()],
+        )
+
+        assert result.status == "ok"
+        assert mock_pytest.call_count == 3
+        assert "integration: 0 tests, skipped" in result.summary
+
+    def test_every_group_skipped_is_skipped(self, tmp_path: Path) -> None:
+        result, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
+
+        assert result.status == "skipped"
+
+    def test_timeout_stops_run_and_keeps_earlier_findings(self, tmp_path: Path) -> None:
+        result, mock_pytest = _run(
+            tmp_path,
+            ["integration", "git_integration"],
+            [_failing("tests/test_a.py::test_x"), _timed_out(), _passed()],
+        )
+
+        assert result.status == "error"
+        assert mock_pytest.call_count == 2
+        assert "unit: 1 tests, findings" in result.summary
+        assert "integration: timed out" in result.summary
+        assert "Not run: git_integration" in result.summary
+        assert "Subprocess timed out" in result.summary
+        assert "Command:" in result.summary
+        assert [f.key for f in result.findings] == ["tests/test_a.py::test_x"]
+        assert "tests/test_a.py::test_x" in result.fix_text
+
+    def test_suspicious_group_is_ok_not_verified(self, tmp_path: Path) -> None:
+        suspicious = make_pytest_results(
+            RunStatus.SUSPICIOUS,
+            test_results=_report(2),
+            summary_text="Collected 2 tests in 0.0 seconds",
+        )
+
+        result, _ = _run(tmp_path, ["integration"], [suspicious, _passed()])
+
+        assert result.status == "ok"
+        assert "unit: 2 tests, ok (not verified)" in result.summary
+
+    def test_failed_collector_line_carries_count(self, tmp_path: Path) -> None:
+        results = _failed_collectors([_collector("tests/test_broken.py")])
+
+        result, _ = _run(tmp_path, ["integration"], [_passed(), results])
+
+        assert result.status == "findings"
+        line = next(
+            line
+            for line in result.summary.splitlines()
+            if line.startswith("integration:")
+        )
+        assert "findings" in line
+        assert "1 collector failed" in line
+
+    def test_findings_in_one_group_is_findings(self, tmp_path: Path) -> None:
+        result, _ = _run(
+            tmp_path,
+            ["integration"],
+            [_passed(), _failing("tests/test_b.py::test_y")],
+        )
+
+        assert result.status == "findings"
+        assert "tests/test_b.py::test_y" in result.fix_text
+
+    def test_same_xdist_finding_in_two_groups_is_one(self, tmp_path: Path) -> None:
+        longrepr = "Different tests were collected between gw0 and gw1."
+        xdist = _failed_collectors(
+            [_collector("gw0", longrepr), _collector("gw1", longrepr)]
+        )
+
+        result, _ = _run(tmp_path, ["integration"], [xdist, xdist])
+
+        assert result.status == "findings"
+        assert [f.key for f in result.findings] == ["pytest|collection|xdist"]
+
+    def test_marker_read_failure_is_error_without_pytest(self, tmp_path: Path) -> None:
+        message = "Could not read the registered markers: boom"
+
+        result, mock_pytest = _run(tmp_path, message, [])
+
+        assert result.status == "error"
+        assert result.summary == message
+        mock_pytest.assert_not_called()
+
+    def test_logs_plan_then_one_record_per_group(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.INFO, logger="mcp_tools_py.toolkit_pytest"):
+            _run(tmp_path, ["integration"], [_passed(), _passed(2)])
+
+        messages = [
+            r.getMessage()
+            for r in caplog.records
+            if r.name == "mcp_tools_py.toolkit_pytest"
+        ]
+        assert len(messages) == 3
+        assert "2 pytest groups" in messages[0]
+        assert "unit, integration" in messages[0]
+        assert messages[1].startswith("unit: 1 tests, ok")
+        assert messages[2].startswith("integration: 2 tests, ok")
+
+
+class TestRunUnattendedRealRun:
+    """A real `test@unattended` run with two registered integration markers."""
+
+    def test_two_marker_test_runs_once(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.pytest.ini_options]\n"
+            "markers = [\n"
+            '    "integration: integration tests",\n'
+            '    "git_integration: git tests",\n'
+            "]\n"
+        )
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_x.py").write_text(
+            "import pytest\n\n\n"
+            "def test_plain():\n    assert True\n\n\n"
+            "@pytest.mark.integration\n"
+            "@pytest.mark.git_integration\n"
+            "def test_both():\n    assert True\n\n\n"
+            "@pytest.mark.llm_integration\n"
+            "def test_llm():\n    assert False\n"
+        )
+        request = ActionRequest(
+            action="test", depth="unattended", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "ok", result.summary
+        lines = _group_lines(result.summary)
+        assert lines[0].startswith("unit: 1 tests, ok")
+        assert lines[1].startswith("integration: 1 tests, ok")
+        assert lines[2].startswith("git_integration: 0 tests, skipped")
+
+
+class TestUnattendedGroups:
+    """`unattended_groups` plans one unit group plus one per integration marker."""
+
+    def test_no_registered_markers_gives_only_unit_group(self) -> None:
+        groups = unattended_groups([], UNATTENDED_EXCLUDED_MARKERS)
+
+        assert groups == [("unit", UNATTENDED_EXCLUDED_MARKERS)]
+
+    def test_groups_follow_registered_order_with_unit_first(self) -> None:
+        groups = unattended_groups(
+            ["integration", "git_integration", "llm_integration", "slow"],
+            ["not llm_integration"],
+        )
+
+        assert groups == [
+            (
+                "unit",
+                ["not integration", "not git_integration", "not llm_integration"],
+            ),
+            ("integration", ["integration", "not llm_integration"]),
+            (
+                "git_integration",
+                ["git_integration", "not llm_integration", "not integration"],
+            ),
+        ]
+
+    def test_later_group_excludes_every_earlier_marker_group(self) -> None:
+        groups = unattended_groups(
+            ["a_integration", "b_integration", "c_integration"], []
+        )
+
+        assert groups[1] == ("a_integration", ["a_integration"])
+        assert groups[2] == ("b_integration", ["b_integration", "not a_integration"])
+        assert groups[3] == (
+            "c_integration",
+            ["c_integration", "not a_integration", "not b_integration"],
+        )
+
+    def test_registered_excluded_marker_gets_no_group_and_one_unit_entry(
+        self,
+    ) -> None:
+        groups = unattended_groups(
+            ["llm_integration", "integration"], ["not llm_integration"]
+        )
+
+        assert [name for name, _ in groups] == ["unit", "integration"]
+        unit_markers = groups[0][1]
+        assert unit_markers.count("not llm_integration") == 1
+        assert unit_markers == ["not integration", "not llm_integration"]
+
+    def test_unregistered_excluded_marker_stays_in_every_filter(self) -> None:
+        groups = unattended_groups(
+            ["integration", "git_integration"], ["not jenkins_integration"]
+        )
+
+        assert len(groups) == 3
+        for _, markers in groups:
+            assert "not jenkins_integration" in markers
+
+    def test_duplicate_registered_names_give_one_group(self) -> None:
+        groups = unattended_groups(["integration", "integration"], [])
+
+        assert groups == [
+            ("unit", ["not integration"]),
+            ("integration", ["integration"]),
+        ]
+
+    def test_non_integration_markers_give_no_group_or_unit_entry(self) -> None:
+        groups = unattended_groups(["slow", "skip"], ["not llm_integration"])
+
+        assert groups == [("unit", ["not llm_integration"])]

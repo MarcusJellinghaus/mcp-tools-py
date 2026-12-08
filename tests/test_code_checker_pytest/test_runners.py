@@ -196,6 +196,7 @@ class TestExitCodeTransport:
         assert result["exit_code"] is None
         assert result["marker_error"] is None
         assert result["verdict"].status is RunStatus.ERROR
+        assert result["timed_out"] is True
 
     @patch(_EXECUTE)
     def test_execution_error(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -208,6 +209,7 @@ class TestExitCodeTransport:
 
         assert result["exit_code"] is None
         assert result["marker_error"] is None
+        assert result["timed_out"] is False
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_success_path(self, mock_run_tests: MagicMock, tmp_path: Path) -> None:
@@ -227,6 +229,7 @@ class TestExitCodeTransport:
         assert result["exit_code"] == result["verdict"].exit_code
         assert result["marker_error"] is None
         assert result["skip_report"] is None
+        assert result["timed_out"] is False
 
 
 def _exit5_report(root: Path) -> PytestReport:

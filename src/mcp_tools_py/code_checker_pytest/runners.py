@@ -490,6 +490,7 @@ def check_code_with_pytest(
         - skip_report: The parsed PytestReport of an exit-5 run (no tests collected), when its report file was readable, else None; present on every return
         - workers_note: The `workers: ...` line for -n auto sizing, or None; present on every return
         - workers_serial: True when the resolved or pre-set -n auto worker count is 0; present on every return
+        - timed_out: True when pytest hit timeout_seconds, else False; present on every return
     """
     logger.debug(
         "Starting pytest code check",
@@ -561,6 +562,7 @@ def check_code_with_pytest(
             "skip_report": None,
             "workers_note": plan.note,
             "workers_serial": plan.serial,
+            "timed_out": False,
         }
 
     except Exception as e:
@@ -585,4 +587,5 @@ def check_code_with_pytest(
             "skip_report": getattr(e, _SKIP_REPORT_ATTR, None),
             "workers_note": plan.note,
             "workers_serial": plan.serial,
+            "timed_out": isinstance(e, TimeoutError),
         }
