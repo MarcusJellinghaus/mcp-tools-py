@@ -142,8 +142,17 @@ behaviour the event loop itself blocks). Set every event in `finally` (Python
    `with anyio.fail_after(5): await session.call_tool("fast_tool", {})`; set
    `release`; assert `order == ["fast", "slow"]`.
 2. **Same key → busy:** patch `LOCK_WAIT_SECONDS` to `0.1`. Two calls of
-   `slow_tool`; second result text matches
+   `slow_tool`: start the first in a task group and wait for its `started`
+   event before sending the second; set `release` in `finally` so a failing
+   assertion cannot leave the thread hanging. The second result text matches
    `slow_tool is already running in this server \(started \d+ s ago\); retry when it finishes\.`
+2b. **Shared group → busy names the holder:** patch `LOCK_WAIT_SECONDS` to
+   `0.1`. Fakes registered under `move_symbol` (A: sets `started`, waits on
+   `release`) and `rename_symbol` (B), both in `project-writes`. Start A in a
+   task group, wait for `started`, call B; set `release` in `finally`. B's
+   result matches
+   `move_symbol is already running in this server \(started \d+ s ago\); retry when it finishes\.`
+   and does not contain `rename_symbol is already running`.
 3. **Unlocked overlap:** fake registered under the name `sleep` (unlocked) that
    calls `barrier.wait()` on `threading.Barrier(2, timeout=5)` and returns
    `"ok"`; two concurrent calls both return `"ok"` (neither busy).
@@ -153,7 +162,11 @@ behaviour the event loop itself blocks). Set every event in `finally` (Python
    `started`; `await session.send_notification(types.ClientNotification(types.CancelledNotification(params=types.CancelledNotificationParams(requestId=rid))))`;
    poll caplog for `slow_tool cancelled`; with `LOCK_WAIT_SECONDS` patched to
    `0.1`, a second `call_tool("slow_tool")` returns the busy text; set
-   `release`.
+   `release` (in `finally`) and poll until the first call's worker thread has
+   finished (e.g. a `finished` event the fake sets on exit); a third
+   `call_tool("slow_tool")` (its `release` already set) then runs normally —
+   its result is the fake's return value, not the busy text. This shows the
+   lock is freed when the thread finishes.
 5. **Cancel while waiting:** `LOCK_WAIT_SECONDS` patched to `5`. Call A of
    `slow_tool` holds the lock (counter of runs). Read `rid` as in 4, start call
    B; poll caplog until two `waiting for lock slow_tool` records exist; cancel
