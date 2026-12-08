@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: Raise the tach floor to >=0.33.3 — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation: change `"tach>=0.15.0"` to `"tach>=0.33.3"` in `pyproject.toml` with reason comment
-- [ ] Quality checks (pylint, pytest, mypy) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: change `"tach>=0.15.0"` to `"tach>=0.33.3"` in `pyproject.toml` with reason comment
+- [x] Quality checks (pylint, pytest, mypy) — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
