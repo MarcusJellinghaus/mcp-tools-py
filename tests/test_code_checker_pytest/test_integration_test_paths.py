@@ -12,6 +12,7 @@ from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.toolkit import PythonToolkit
 from tests._coverage_project import _run_pytest_check, _write_project
+from tests._tool_capture import tools_from_mock
 
 NOTE = "testpaths entries not found"
 
@@ -92,8 +93,7 @@ def _tool(project: Path, test_folder: str | None) -> Any:
                 test_folder=test_folder,
             )
 
-    tools = {f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]}
-    return tools["run_pytest_check"]
+    return tools_from_mock(mock_tool)["run_pytest_check"]
 
 
 @pytest.mark.integration

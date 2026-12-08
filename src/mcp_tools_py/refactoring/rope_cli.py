@@ -1,7 +1,8 @@
 """CLI entry point for rope refactoring operations.
 
-Runs rope operations in an isolated subprocess to avoid blocking
-the MCP server's event loop and stdio pipes.
+Runs rope operations in an isolated subprocess, so a timeout can kill
+them (a thread cannot be killed) and rope's project state stays out of
+the MCP server process.
 
 Usage:
     python -m mcp_tools_py.refactoring.rope_cli <operation> <json_args>

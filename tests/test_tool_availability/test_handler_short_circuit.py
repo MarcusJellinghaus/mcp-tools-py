@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 from mcp_tools_py.code_checker_tach.runners import TachResult
 from tests._pytest_results import make_pytest_results
+from tests._tool_capture import capture_tools
 from tests.conftest import make_environment_info
 from tests.test_tool_availability._helpers import (
-    _capture_tools,
     _create_server,
     _dummy_python,
     _patched_tool_env,
@@ -31,7 +31,7 @@ class TestToolHandlerShortCircuit:
             The server and the dict of tools it registered.
         """
         with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
-            registered_tools = _capture_tools(mock_fastmcp)
+            registered_tools = capture_tools(mock_fastmcp.return_value)
             server = _create_server(
                 project_dir=Path("/project"),
                 python_executable=_dummy_python(tmp_path),
@@ -119,7 +119,7 @@ class TestToolHandlerShortCircuit:
                 return_value=True,
             ),
         ):
-            registered_tools = _capture_tools(mock_fastmcp)
+            registered_tools = capture_tools(mock_fastmcp.return_value)
             mock_check.return_value = make_pytest_results(
                 summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
                 test_results=None,
@@ -153,7 +153,7 @@ class TestToolHandlerShortCircuit:
                 return_value=True,
             ),
         ):
-            registered_tools = _capture_tools(mock_fastmcp)
+            registered_tools = capture_tools(mock_fastmcp.return_value)
             mock_check.return_value = make_pytest_results(
                 summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
                 test_results=None,
@@ -174,7 +174,7 @@ class TestToolHandlerShortCircuit:
         """A tool env without the script names that directory, like the others."""
         with _patched_tool_env(tmp_path) as tool_bin_dir:
             with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
-                tools = _capture_tools(mock_fastmcp)
+                tools = capture_tools(mock_fastmcp.return_value)
                 _create_server(
                     project_dir=Path("/project"),
                     python_executable=_dummy_python(tmp_path),
@@ -190,7 +190,7 @@ class TestToolHandlerShortCircuit:
         """lint-imports runs from the tool env even when the project env lacks it."""
         with _patched_tool_env(tmp_path, "lint-imports"):
             with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
-                tools = _capture_tools(mock_fastmcp)
+                tools = capture_tools(mock_fastmcp.return_value)
                 _create_server(
                     project_dir=Path("/project"),
                     python_executable=_dummy_python(tmp_path),
@@ -209,7 +209,7 @@ class TestToolHandlerShortCircuit:
         """tach runs from the tool env even when the project env lacks it."""
         with _patched_tool_env(tmp_path, "tach"):
             with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
-                tools = _capture_tools(mock_fastmcp)
+                tools = capture_tools(mock_fastmcp.return_value)
                 _create_server(
                     project_dir=Path("/project"),
                     python_executable=_dummy_python(tmp_path),

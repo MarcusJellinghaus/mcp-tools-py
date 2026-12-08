@@ -10,6 +10,7 @@ from mcp_tools_py.formatter.models import FormatterResult
 from mcp_tools_py.utils.mcp_protocols import GuardedMCP
 from mcp_tools_py.utils.report_budget import GUARD_HINT, GUARD_LINES
 from mcp_tools_py.utils.tool_context import ToolContext
+from tests._tool_capture import capture_tools
 
 
 @pytest.fixture(autouse=True)
@@ -25,14 +26,8 @@ def _capture_run_format_code(tool_context: ToolContext, guarded: bool = False) -
 
     With `guarded`, registration goes through GuardedMCP as in ToolServer.
     """
-    captured_fns: dict[str, Any] = {}
-
-    def capture(fn: Any) -> Any:
-        captured_fns[fn.__name__] = fn
-        return fn
-
     mock_mcp = MagicMock()
-    mock_mcp.tool.return_value = capture
+    captured_fns = capture_tools(mock_mcp)
     FormatterTools(tool_context).register(GuardedMCP(mock_mcp) if guarded else mock_mcp)
     return captured_fns["run_format_code"]
 

@@ -1,9 +1,10 @@
 """Rope-based refactoring operations (move, rename).
 
 Public functions (rename_symbol, move_symbol, move_module) run rope in
-an isolated subprocess via rope_cli.py to avoid blocking MCP server
-stdio pipes.  The _*_impl helpers contain the actual rope logic and
-are called directly only from the CLI entry point or tests.
+an isolated subprocess via rope_cli.py, so a timeout can kill it and
+rope's project state stays out of the server process.  The _*_impl
+helpers contain the actual rope logic and are called directly only from
+the CLI entry point or tests.
 """
 
 from __future__ import annotations
@@ -477,17 +478,13 @@ def _run_rope_subprocess(
 ) -> str:
     """Run a rope operation in an isolated subprocess.
 
-    Why subprocess isolation is required:
-    The MCP server communicates via stdin/stdout JSON-RPC pipes. On Windows,
-    child processes inherit these handles, and rope's full-project scan
-    blocks the event loop — preventing the server from sending responses.
-    Neither multiprocessing.Process nor anyio.to_thread.run_sync() solved
-    this because the MCP SDK calls sync tools directly without threadpool
-    offloading (mcp.server.fastmcp.utilities.func_metadata lines 92-95).
+    Why a subprocess rather than a thread:
+    a timeout can kill a subprocess, while a thread cannot be killed, and
+    rope's project state stays out of the server process.
 
-    The fix: run rope in a completely separate process with stdin=DEVNULL
-    and file-based stdout, using the same execute_command pattern that
-    already works for pytest/pylint/mypy in this project.
+    The subprocess runs with stdin=DEVNULL and file-based stdout, using the
+    same execute_command pattern as the pytest/pylint/mypy runners in this
+    project.
 
     Returns:
         Subprocess result string, or an error message starting with "Error".

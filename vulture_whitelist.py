@@ -84,3 +84,7 @@ _.get_library_source  # FastMCP tool handler
 
 # MCP tool handler for code formatting
 _.run_format_code  # FastMCP tool handler
+
+# Fake tools in tests/test_tool_concurrency.py, registered by decorator and called by name over MCP
+slow_tool
+fast_tool

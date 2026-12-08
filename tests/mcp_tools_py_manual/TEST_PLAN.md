@@ -420,7 +420,7 @@ Delete `sample_project/` and recreate from [SAMPLE_PROJECT_FILES.md](SAMPLE_PROJ
 | Phase | Tests | Side effects |
 |-------|-------|-------------|
 | **0. Setup** | Create files, verify tests, copy tracker | Sample project on disk |
-| **1. Read-only** | 1a–1e, 2a–2e, 3a–3f, 4a–4d, 5a–5d, 9a–9b | None — safe to run in any order |
+| **1. Read-only** | 1a–1e, 2a–2e, 3a–3f, 4a–4d, 5a–5d, 9a–9b | None — safe to run in any order; can run in parallel |
 | **2. Dry-run mutations** | 6a, 7a, 7d, 8a | None — preview only, verify files unchanged. **Run sequentially, not in parallel.** |
 | **3. Apply + verify + recreate** | 6b→6c, 7b→7c, 7e→7f, 8b→8c | One at a time. Delete + recreate before next. |
 | **4. Report** | Generate status report, update tracker | Files written |

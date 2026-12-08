@@ -70,8 +70,9 @@ class RefactoringTools:
         """Register rope-based refactoring tools.
 
         Rope operations run in isolated subprocesses via rope_cli.py,
-        using the same pattern as pytest/pylint/mypy runners. This
-        avoids blocking the MCP server's event loop and stdio pipes.
+        using the same pattern as pytest/pylint/mypy runners: a timeout
+        can kill a subprocess (a thread cannot be killed), and rope's
+        project state stays out of the server process.
         """
         project_dir = self._context.project_dir
         timeout = self._timeout

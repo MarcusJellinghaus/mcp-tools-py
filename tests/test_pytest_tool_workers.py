@@ -11,6 +11,7 @@ from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.code_checker_pytest.marker_hint import RERUN_TIP
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from tests._pytest_results import make_pytest_results
+from tests._tool_capture import tools_from_mock
 from tests.conftest import make_environment_info
 
 _PYTEST_TOOL = "mcp_tools_py.checker_tools.pytest_tool"
@@ -34,7 +35,7 @@ def run_pytest_check(tmp_path: Path, all_modules_importable: Any) -> Iterator[An
         ):
             ToolServer(project_dir=tmp_path)
 
-    tools = {f.__name__: f for call in mock_tool.call_args_list for f in [call[0][0]]}
+    tools = tools_from_mock(mock_tool)
     info = make_environment_info(distributions={"pytest-json-report": "1.5.0"})
     with patch(_GET_ENVIRONMENT_INFO, return_value=info):
         yield tools["run_pytest_check"]
