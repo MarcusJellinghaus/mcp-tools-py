@@ -33,9 +33,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 2: This repo's check-workflow docs (CLAUDE.md, CONTRIBUTING.md, architecture.md) — [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation: apply the documentation edits to `.claude/CLAUDE.md`, `CONTRIBUTING.md`, `docs/architecture/architecture.md`
-- [ ] Quality checks: ruff, full unit suite once — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: apply the documentation edits to `.claude/CLAUDE.md`, `CONTRIBUTING.md`, `docs/architecture/architecture.md`
+- [x] Quality checks: ruff, full unit suite once — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 

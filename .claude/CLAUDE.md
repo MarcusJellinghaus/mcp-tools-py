@@ -93,12 +93,16 @@ Sibling repos are readable in full via the reference tools and `git` with `refer
 After making code changes, run:
 
 ```
-mcp__mcp-tools-py__run_pylint_check
-mcp__mcp-tools-py__run_pytest_check
 mcp__mcp-tools-py__run_mypy_check
+mcp__mcp-tools-py__run_ruff_check
+mcp__mcp-tools-py__run_pytest_check
 ```
 
 All checks must pass before proceeding.
+
+**Pytest:** while working, run only the tests of the modules you changed, as relative test-file paths in `extra_args` (an absolute path is ignored and the whole suite runs). Run the full unit suite once before you finish. If that run fails, fix and re-run only the failed tests and the changed modules' tests, not the full suite again.
+
+**Pylint:** not run per change. It runs in the `implement_final` gate, in `mcp-coder rebase` and in CI. Run `mcp__mcp-tools-py__run_pylint_check` only when one of these reports a pylint finding, or when the issue or the user asks for it. A check list in a plan step or tracker sub-task does not count as asking.
 
 **Ruff:** use `mcp__mcp-tools-py__run_ruff_check`. Do not call `ruff` directly.
 
@@ -106,7 +110,10 @@ Available marker: `integration` (requires external resources).
 New markers must be registered under `[tool.pytest.ini_options] markers` in `pyproject.toml`, or collection fails (`--strict-markers`).
 
 ```python
-# Fast unit tests (recommended for regular development)
+# Targeted: tests of the changed modules (relative paths)
+mcp__mcp-tools-py__run_pytest_check(markers=["not integration"], extra_args=["tests/test_toolkit.py"])
+
+# Full unit suite (once, before you finish)
 mcp__mcp-tools-py__run_pytest_check(markers=["not integration"])
 
 # All tests (slow)
