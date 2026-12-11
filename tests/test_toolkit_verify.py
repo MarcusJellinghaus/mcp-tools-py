@@ -1,22 +1,32 @@
 """Tests for PythonToolkit.verify()."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from mcp_coder_utils.toolkit import VerifyItem
 
-from mcp_tools_py.toolkit import PythonToolkit
+from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
+from mcp_tools_py.toolkit_pytest import diagnose_group
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests.conftest import make_environment_info
 
 _RUFF_PYPROJECT = '[tool.ruff.format]\nquote-style = "double"\n'
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
+_REGISTERED_MARKERS = "mcp_tools_py.toolkit._registered_markers"
+_COLLECT_MARKS = "mcp_tools_py.toolkit.collect_marks"
 _BOTH = make_environment_info(
     distributions={"pytest-json-report": "1.5.0", "pytest-cov": "7.1.0"}
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_registered_markers() -> Iterator[MagicMock]:
+    """Keep verify("test") from running `pytest --markers` in a subprocess."""
+    with patch(_REGISTERED_MARKERS, return_value=[]) as mock:
+        yield mock
 
 
 class TestVerify:
@@ -271,3 +281,80 @@ class TestVerifyPytestWorkers:
 
         assert item.status == "warning"
         assert "invalid TOML" in item.message
+
+
+class TestVerifyMarkerGroups:
+    """verify("test") reports empty `test@unattended` integration groups."""
+
+    @staticmethod
+    def _verify(
+        tmp_path: Path,
+        registered: list[str] | str,
+        marks: dict[str, list[str]] | str,
+        action: str | None = "test",
+    ) -> tuple[list[VerifyItem], MagicMock, MagicMock]:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        with (
+            patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH),
+            patch(_REGISTERED_MARKERS, return_value=registered) as read,
+            patch(_COLLECT_MARKS, return_value=marks) as collect,
+        ):
+            items = PythonToolkit().verify(tmp_path, action)
+        return items, read, collect
+
+    def test_group_of_excluded_carriers_is_warning(self, tmp_path: Path) -> None:
+        marks = {
+            "tests/test_a.py::test_one": ["integration", "claude_cli_integration"],
+            "tests/test_a.py::test_two": ["integration", "claude_cli_integration"],
+        }
+
+        items, _, _ = self._verify(tmp_path, ["integration"], marks)
+
+        marker_items = [i for i in items if i.name.startswith("marker")]
+        assert len(marker_items) == 1
+        assert marker_items[0].name == "marker:integration"
+        assert marker_items[0].status == "warning"
+        assert marker_items[0].message == diagnose_group(
+            "integration", [], UNATTENDED_EXCLUDED_MARKERS, marks
+        )
+
+    def test_group_with_a_selected_test_has_no_item(self, tmp_path: Path) -> None:
+        marks = {"tests/test_a.py::test_one": ["integration"]}
+
+        items, _, _ = self._verify(tmp_path, ["integration"], marks)
+
+        assert not [i for i in items if i.name.startswith("marker")]
+
+    def test_no_integration_marker_skips_collection(self, tmp_path: Path) -> None:
+        items, _, collect = self._verify(
+            tmp_path, ["slow", "claude_cli_integration"], {}
+        )
+
+        collect.assert_not_called()
+        assert not [i for i in items if i.name.startswith("marker")]
+
+    def test_failed_collection_is_marker_groups_warning(self, tmp_path: Path) -> None:
+        items, _, _ = self._verify(tmp_path, ["integration"], "collection broke")
+
+        marker_items = [i for i in items if i.name.startswith("marker")]
+        assert len(marker_items) == 1
+        assert marker_items[0].name == "marker groups"
+        assert marker_items[0].status == "warning"
+        assert marker_items[0].message == "collection broke"
+
+    def test_failed_marker_read_is_marker_groups_warning(self, tmp_path: Path) -> None:
+        items, _, collect = self._verify(tmp_path, "markers unreadable", {})
+
+        collect.assert_not_called()
+        marker_items = [i for i in items if i.name.startswith("marker")]
+        assert len(marker_items) == 1
+        assert marker_items[0].name == "marker groups"
+        assert marker_items[0].status == "warning"
+        assert marker_items[0].message == "markers unreadable"
+
+    def test_no_action_reads_no_markers(self, tmp_path: Path) -> None:
+        items, read, collect = self._verify(tmp_path, ["integration"], {}, None)
+
+        read.assert_not_called()
+        collect.assert_not_called()
+        assert not [i for i in items if i.name.startswith("marker")]

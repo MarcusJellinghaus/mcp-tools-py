@@ -5,9 +5,13 @@ marker groups of `test@unattended`. Sits below `mcp_tools_py.toolkit` and
 never imports it.
 """
 
+import json
 import logging
+import os
+import tempfile
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from mcp_coder_utils.toolkit import ActionResult, Finding
@@ -28,6 +32,8 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_suspicious_text,
 )
 from mcp_tools_py.toolkit_checks import _result_from_findings
+from mcp_tools_py.utils.project_config import resolve_test_paths
+from mcp_tools_py.utils.subprocess_runner import execute_command
 from mcp_tools_py.utils.tool_context import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -36,6 +42,11 @@ _FAILED_OUTCOMES = ("failed", "error")
 _XDIST_KEY = "pytest|collection|xdist"
 # pytest: "Interrupted: N error(s) during collection"
 _COLLECTION_INTERRUPTED = "during collection"
+# Run by path: mcp_tools_py isn't installed in the target environment.
+_COLLECT_SCRIPT = (
+    Path(__file__).parent / "utils" / "target_scripts" / "collect_markers.py"
+)
+_MARKS_FAILED = "could not collect the tests' markers"
 
 
 def _test_failure_summary(test: Test) -> str:
@@ -191,6 +202,159 @@ def unattended_groups(
     return groups
 
 
+def _quoted(names: list[str]) -> str:
+    """Quote and join names for a WARNING text.
+
+    Returns:
+        Each name in double quotes, joined by ", ".
+    """
+    return ", ".join(f'"{n}"' for n in names)
+
+
+def _count_phrase(count: int, singular: str, plural: str) -> str:
+    """Pair a count with the matching noun form.
+
+    Returns:
+        "<count> <singular>" when count is 1, else "<count> <plural>".
+    """
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def diagnose_group(
+    name: str,
+    earlier: list[str],
+    excluded: list[str],
+    marks: dict[str, list[str]],
+) -> str | None:
+    """Why the `test@unattended` group of marker `name` selects no tests.
+
+    A test carrying `name` is dropped from the group when it also carries an
+    excluded marker (this wins) or the marker of an earlier group, which
+    already ran it.
+
+    Args:
+        name: The group's marker.
+        earlier: The integration group markers that run before it, in run order.
+        excluded: Filter entries of the form "not <name>" (UNATTENDED_EXCLUDED_MARKERS).
+        marks: Marker names per collected test node id.
+
+    Returns:
+        The WARNING text, or None when the group selects at least one test.
+    """
+    carriers = [m for m in marks.values() if name in m]
+    if not carriers:
+        return (
+            f'pytest marker "{name}": registered, but no test uses it'
+            " - remove it from the markers list"
+        )
+    excluded_names = [e.removeprefix("not ") for e in excluded]
+    n_excluded = n_ran = 0
+    hit_excluded: set[str] = set()
+    hit_groups: set[str] = set()
+    for carrier in carriers:
+        hits = [e for e in excluded_names if e in carrier]
+        prior = [g for g in earlier if g in carrier]
+        if hits:
+            n_excluded += 1
+            hit_excluded.update(hits)
+        elif prior:
+            n_ran += 1
+            hit_groups.add(prior[0])
+        else:
+            return None
+    names = _quoted([e for e in excluded_names if e in hit_excluded])
+    groups = [g for g in earlier if g in hit_groups]
+    group_word = "group" if len(groups) == 1 else "groups"
+    head = f'pytest marker "{name}": no tests selected - '
+    carry = "carries" if n_excluded == 1 else "carry"
+    if not n_ran:
+        return (
+            f"{head}its {_count_phrase(n_excluded, 'test', 'tests')} also {carry}"
+            f" {names} (excluded). Remove the marker or the second tag"
+        )
+    ran = f"already {'runs' if n_ran == 1 else 'run'} in {group_word} {_quoted(groups)}"
+    if not n_excluded:
+        return f"{head}its {_count_phrase(n_ran, 'test', 'tests')} {ran}"
+    return (
+        f"{head}of its {len(carriers)} tests, {n_excluded} also {carry}"
+        f" {names} (excluded), {n_ran} {ran}"
+    )
+
+
+def _last_line(*outputs: str) -> str:
+    """The last non-empty line of the first output that has one.
+
+    Returns:
+        That line, stripped, or "" when every output is blank.
+    """
+    for output in outputs:
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if lines:
+            return lines[-1]
+    return ""
+
+
+def collect_marks(
+    context: ToolContext, names: list[str], extra_args: list[str]
+) -> dict[str, list[str]] | str:
+    """Marker names per collected test carrying any of `names`, by one collection.
+
+    Runs `collect_markers.py` under the project interpreter with the real
+    group run's rootdir, test paths, venv bin on PATH and `extra_args`. The
+    explicit `-m` overrides any `-m` in the project's `addopts`, as the group
+    run's does.
+
+    Args:
+        context: The project and its Python environment.
+        names: Marker names; a test carrying any of them is collected.
+        extra_args: Extra pytest arguments of the real run.
+
+    Returns:
+        {nodeid: marker names}, or a one-line message starting with
+        `_MARKS_FAILED` on timeout, run failure, an exit code other than 0/5,
+        or an unreadable output file.
+    """
+    project_dir = str(context.project_dir)
+    try:
+        paths = resolve_test_paths(project_dir, context.test_folder)[0]
+    except ValueError as exc:
+        return f"{_MARKS_FAILED}: {exc}"
+    timeout_seconds = context.resolve_timeout("pytest")
+    venv_bin = str(context.environment.bin_dir)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workdir:
+        out_file = os.path.join(workdir, "marks.json")
+        result = execute_command(
+            [
+                str(context.environment.interpreter),
+                str(_COLLECT_SCRIPT),
+                out_file,
+                "-m",
+                " or ".join(names),
+                "--rootdir",
+                project_dir,
+                *(os.path.join(project_dir, path) for path in paths),
+                *extra_args,
+            ],
+            cwd=project_dir,
+            timeout_seconds=timeout_seconds,
+            env={"PATH": f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        if result.timed_out:
+            return f"{_MARKS_FAILED}: timed out after {timeout_seconds} seconds"
+        if result.execution_error:
+            return f"{_MARKS_FAILED}: {result.execution_error}"
+        if result.return_code not in (0, 5):
+            tail = _last_line(result.stderr or "", result.stdout or "")
+            cause = f"exit code {result.return_code}"
+            return f"{_MARKS_FAILED}: {cause}{f' - {tail}' if tail else ''}"
+        try:
+            with open(out_file, encoding="utf-8") as handle:
+                marks: dict[str, list[str]] = json.load(handle)
+        except (OSError, ValueError):
+            return f"{_MARKS_FAILED}: no marker data"
+    return marks
+
+
 def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) -> str:
     """One summary/log line for a finished group.
 
@@ -225,8 +389,50 @@ def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) 
     return f"{name}: " + ", ".join(p for p in parts if p)
 
 
+def _empty_group_messages(
+    context: ToolContext,
+    groups: list[tuple[str, list[str]]],
+    empty: list[int],
+    extra_args: list[str],
+    excluded: list[str],
+) -> list[str]:
+    """The WARNING text for each empty integration group, by one collection.
+
+    Args:
+        context: The project and its Python environment.
+        groups: The run's groups, unit group first.
+        empty: Indexes into `groups` of the empty integration groups.
+        extra_args: Extra pytest arguments of the real run.
+        excluded: Filter entries of the form "not <name>".
+
+    Returns:
+        One message per entry of `empty`, in order: `diagnose_group`'s
+        reason, or a "reason unknown" text when the collection failed or
+        finds a selected test.
+    """
+    names = [name for name, _ in groups[1:]]
+    marks = collect_marks(context, names, extra_args)
+    messages = []
+    for i in empty:
+        name = groups[i][0]
+        if isinstance(marks, str):
+            reason, cause = None, marks
+        else:
+            earlier = names[: names.index(name)]
+            reason = diagnose_group(name, earlier, excluded, marks)
+            cause = "the diagnostic collection selects tests"
+        messages.append(
+            reason
+            or f'pytest marker "{name}": no tests selected (reason unknown: {cause})'
+        )
+    return messages
+
+
 def run_unattended(
-    context: ToolContext, groups: list[tuple[str, list[str]]], extra_args: list[str]
+    context: ToolContext,
+    groups: list[tuple[str, list[str]]],
+    extra_args: list[str],
+    excluded: list[str],
 ) -> ActionResult:
     """Run each group as its own pytest invocation and merge the outcomes.
 
@@ -234,6 +440,17 @@ def run_unattended(
     `error` group (including a timeout) stops the run; later groups are
     listed as "Not run". Findings are unioned, de-duplicated by key (first
     wins). Logs the plan, then each group's line as it finishes (INFO).
+
+    An empty (skipped) integration group then gets one WARNING naming the
+    reason, also appended to its summary line; all empty groups share one
+    diagnostic collection. An empty `unit` group gets no WARNING.
+
+    Args:
+        context: The project and its Python environment.
+        groups: `unattended_groups` output, unit group first.
+        extra_args: Extra pytest arguments for every group run.
+        excluded: Filter entries of the form "not <name>", used to diagnose
+            empty groups.
 
     Returns:
         "skipped" when every group was skipped; otherwise "error" > "findings"
@@ -277,6 +494,16 @@ def run_unattended(
             not_run = [later for later, _ in groups[i + 1 :]]
             break
 
+    empty = [
+        i
+        for i, status in enumerate(statuses)
+        if status == "skipped" and groups[i][0] != "unit"
+    ]
+    if empty:
+        messages = _empty_group_messages(context, groups, empty, extra_args, excluded)
+        for i, message in zip(empty, messages, strict=True):
+            logger.warning(message)
+            lines[i] += f" - {message}"
     if not_run:
         lines.append(f"Not run: {', '.join(not_run)}")
     summary = "\n\n".join(filter(None, [paths_note, "\n".join(lines), failure]))

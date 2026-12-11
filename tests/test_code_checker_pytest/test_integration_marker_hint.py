@@ -1,6 +1,7 @@
 """Integration tests for the marker hint and the addopts line against real pytest."""
 
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -32,6 +33,16 @@ _SLOW_TESTS = (
 _needs_pytest_9 = pytest.mark.skipif(
     pytest.version_tuple < (9,), reason="pytest 9 checks -m names and [tool.pytest]"
 )
+
+
+def _xdist_relays_usage_errors() -> bool:
+    """Return whether pytest-xdist re-raises a worker's usage error (3.9+).
+
+    Older xdist exits 3 and loses pytest's message; 3.9+ exits 4 with it.
+    """
+    pytest.importorskip("xdist")
+    major, minor = (int(part) for part in version("pytest-xdist").split(".")[:2])
+    return (major, minor) >= (3, 9)
 
 
 def _project(project: Path, table: str, tests: str = _SLOW_TESTS) -> Path:
@@ -113,10 +124,8 @@ def test_unregistered_name_with_strict_shows_pytest_line_and_hint(
 
 @pytest.mark.integration
 @_needs_pytest_9
-def test_unregistered_name_with_strict_under_xdist_gets_rerun_tip(
-    tmp_path: Path,
-) -> None:
-    pytest.importorskip("xdist")
+def test_unregistered_name_with_strict_under_xdist(tmp_path: Path) -> None:
+    relays = _xdist_relays_usage_errors()
     project = _project(
         tmp_path,
         '[tool.pytest.ini_options]\naddopts = "--strict-markers"\nmarkers = ["slow"]\n',
@@ -124,22 +133,27 @@ def test_unregistered_name_with_strict_under_xdist_gets_rerun_tip(
 
     results, _, notes = _run(project, ["-m", "unit", "-n", "2"])
 
-    assert results["exit_code"] == 3
-    assert notes == [f"{_UNIT_HINT} Registered: slow", RERUN_TIP]
+    if relays:
+        assert results["exit_code"] == 4
+        assert notes == [results["marker_error"], f"{_UNIT_HINT} Registered: slow"]
+    else:
+        assert results["exit_code"] == 3
+        assert notes == [f"{_UNIT_HINT} Registered: slow", RERUN_TIP]
 
 
 @pytest.mark.integration
 @_needs_pytest_9
 @pytest.mark.parametrize(
-    ("numprocesses", "exit_code", "tip"),
-    [(["-n", "2"], 3, True), ([], 4, False), (["-n", "0"], 4, False)],
-    ids=["n2", "no-n", "n0"],
+    "numprocesses", [["-n", "2"], [], ["-n", "0"]], ids=["n2", "no-n", "n0"]
 )
-def test_syntax_error_gets_rerun_tip_only_under_xdist(
-    tmp_path: Path, numprocesses: list[str], exit_code: int, tip: bool
+def test_syntax_error_gets_rerun_tip_only_under_old_xdist(
+    tmp_path: Path, numprocesses: list[str]
 ) -> None:
+    tip = False
     if numprocesses:
-        pytest.importorskip("xdist")
+        relays = _xdist_relays_usage_errors()
+        tip = numprocesses[1] != "0" and not relays
+    exit_code = 3 if tip else 4
     project = _project(tmp_path, '[tool.pytest.ini_options]\nmarkers = ["a"]\n')
 
     results, _, notes = _run(project, ["-m", "a and", *numprocesses])

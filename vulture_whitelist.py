@@ -22,6 +22,7 @@ _.pytest_configure
 _.pytest_collection_modifyitems
 _.pytest_runtest_setup
 pytestmark  # Module-level marks, read by pytest not by name
+pytest_collection_finish  # Hook in target_scripts/collect_markers.py, called by pytest
 
 # Configuration and data model fields that may appear unused
 _.project_dir
@@ -71,6 +72,7 @@ _clear_project_cache  # Autouse fixture in tests/test_refactoring/conftest.py an
 _fixed_formatter_binary  # Autouse fixture in the formatter runner test modules
 _fixed_version_line  # Autouse fixture in the formatter runner test modules
 _declare_formatter  # Autouse fixture in tests/test_formatter_tools.py
+_no_registered_markers  # Autouse fixture in tests/test_toolkit_verify.py
 _inputs  # Fixture named "inputs" in tests/test_code_checker_pytest/test_coverage_merge.py, invoked by pytest
 _temp_dir  # Fixture named "temp_dir" in tests/test_code_checker_pytest/test_coverage_merge.py, invoked by pytest
 _no_outer_tracing  # Autouse fixture in tests/test_subprocess_tracing.py and tests/test_repo_pytest_config.py

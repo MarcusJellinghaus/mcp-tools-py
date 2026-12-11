@@ -1,6 +1,7 @@
 """Integration tests for runners.py marker filtering and runner behaviour."""
 
 import json
+import logging
 import sys
 import time
 from pathlib import Path
@@ -336,6 +337,82 @@ class TestExit5Report:
         error = _call_run_tests(tmp_path)
 
         assert getattr(error, _SKIP_REPORT_ATTR) is None
+
+
+_RUNNERS_LOGGER = "mcp_tools_py.code_checker_pytest.runners"
+
+
+def _runner_records(
+    caplog: pytest.LogCaptureFixture, level: int
+) -> list[logging.LogRecord]:
+    """The runners module's records at `level` or above."""
+    return [
+        r for r in caplog.records if r.name == _RUNNERS_LOGGER and r.levelno >= level
+    ]
+
+
+class TestExit5Logging:
+    """Exit 5 is not logged by the runner; real errors keep their ERROR lines."""
+
+    @patch(_EXECUTE)
+    def test_check_exit5_logs_nothing(
+        self,
+        mock_exec: MagicMock,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """check_code_with_pytest logs no WARNING/ERROR for exit 5."""
+        # A set depth logs "Detected nested pytest execution" at WARNING.
+        monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)
+        mock_exec.return_value = make_command_result(
+            return_code=5, stdout="collected 0 items"
+        )
+        caplog.set_level(logging.DEBUG)
+
+        result = _check(tmp_path)
+
+        assert not _runner_records(caplog, logging.WARNING)
+        assert result["verdict"].problems[0].startswith("No Tests Found")
+
+    @patch(_EXECUTE)
+    def test_run_tests_exit5_logs_nothing(
+        self,
+        mock_exec: MagicMock,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """run_tests still raises ValueError for exit 5, without logging it."""
+        monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)
+        mock_exec.return_value = make_command_result(
+            return_code=5, stdout="collected 0 items"
+        )
+        caplog.set_level(logging.DEBUG)
+
+        error = _call_run_tests(tmp_path)
+
+        assert str(error).startswith("No Tests Found")
+        assert not _runner_records(caplog, logging.WARNING)
+
+    @patch(_EXECUTE)
+    def test_usage_error_still_logged(
+        self,
+        mock_exec: MagicMock,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Exit 4 still logs both ERROR lines."""
+        mock_exec.return_value = make_command_result(
+            return_code=4, stderr=f"{_UNKNOWN_MARKER}\n"
+        )
+        caplog.set_level(logging.DEBUG)
+
+        _check(tmp_path)
+
+        errors = [r.getMessage() for r in _runner_records(caplog, logging.ERROR)]
+        assert "Pytest execution failed" in errors
+        assert "Pytest code check failed" in errors
 
 
 class TestRunners:

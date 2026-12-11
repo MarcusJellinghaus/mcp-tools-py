@@ -58,6 +58,8 @@ from mcp_tools_py.toolkit_checks import (
     _run_check,
 )
 from mcp_tools_py.toolkit_pytest import (
+    collect_marks,
+    diagnose_group,
     pytest_action_result,
     run_unattended,
     unattended_groups,
@@ -242,6 +244,38 @@ def _registered_markers(context: ToolContext) -> list[str] | str:
     return names or f"{_MARKER_READ_FAILED}: no marker lines in the output."
 
 
+def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
+    """Report the `test@unattended` integration groups that select no tests.
+
+    Returns:
+        One "warning" item `marker:<name>` per empty group, carrying the
+        `diagnose_group` message; one "warning" item `marker groups` when the
+        markers can't be read or collected; nothing when pytest is unavailable,
+        no integration group exists, or every group selects tests.
+    """
+    if not context.is_tool_available("pytest"):
+        return []
+    names = _registered_markers(context)
+    if isinstance(names, str):
+        return [VerifyItem(name="marker groups", status="warning", message=names)]
+    groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
+    integration = [name for name, _ in groups[1:]]
+    if not integration:
+        return []
+    marks = collect_marks(context, integration, _STRICT_MARKERS_OFF)
+    if isinstance(marks, str):
+        return [VerifyItem(name="marker groups", status="warning", message=marks)]
+    return [
+        VerifyItem(name=f"marker:{name}", status="warning", message=message)
+        for i, name in enumerate(integration)
+        if (
+            message := diagnose_group(
+                name, integration[:i], UNATTENDED_EXCLUDED_MARKERS, marks
+            )
+        )
+    ]
+
+
 def _run_test(context: ToolContext, depth: str) -> ActionResult:
     """Run pytest at `depth` and map the outcome onto an ActionResult.
 
@@ -284,7 +318,9 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
         if isinstance(names, str):
             return ActionResult(status="error", summary=names)
         groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
-        return run_unattended(context, groups, _STRICT_MARKERS_OFF)
+        return run_unattended(
+            context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
+        )
 
     project_dir = str(context.project_dir)
     interpreter = str(context.environment.interpreter)
@@ -546,7 +582,9 @@ class PythonToolkit(Toolkit):
         - "format": "formatter" plus the tools of the resolved formatter
           steps (none when no formatter resolves).
         - "check": the tools of the `full` check depth.
-        - "test": pytest, pytest-json-report, pytest-cov, pytest_workers.
+        - "test": pytest, pytest-json-report, pytest-cov, pytest_workers,
+          plus one "warning" item per empty `test@unattended` integration
+          group (see `_marker_group_items`).
 
         Returns:
             One VerifyItem per tool, plus one named "formatter" for whether a
@@ -592,10 +630,12 @@ class PythonToolkit(Toolkit):
             if action in (None, "test")
             else []
         )
+        marker_items = _marker_group_items(context) if action == "test" else []
         return (
             [_tool_item(context, tool) for tool in tools]
             + distribution_items
             + formatter_items
+            + marker_items
         )
 
     def prompt_fragments(self) -> dict[str, str]:

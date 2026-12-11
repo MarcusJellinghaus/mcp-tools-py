@@ -22,6 +22,12 @@ from tests._pytest_results import make_pytest_results
 
 _REGISTERED_MARKERS = "mcp_tools_py.toolkit._registered_markers"
 _PYTEST = "mcp_tools_py.toolkit_pytest.check_code_with_pytest"
+_COLLECT_MARKS = "mcp_tools_py.toolkit_pytest.collect_marks"
+_LOGGER = "mcp_tools_py.toolkit_pytest"
+_EXCLUDED_MESSAGE = (
+    'pytest marker "integration": no tests selected - its 2 tests also carry'
+    ' "claude_cli_integration" (excluded). Remove the marker or the second tag'
+)
 _NO_TESTS = "No Tests Found: pytest did not collect any tests"
 _GROUP_LINE = re.compile(r"^\w+: .*\d+\.\d s")
 
@@ -94,17 +100,28 @@ def _collector(nodeid: str, longrepr: str = "E   ImportError: boom") -> Collecto
 
 
 def _run(
-    tmp_path: Path, registered: list[str] | str, results: list[dict[str, Any]]
-) -> tuple[ActionResult, MagicMock]:
+    tmp_path: Path,
+    registered: list[str] | str,
+    results: list[dict[str, Any]],
+    marks: dict[str, list[str]] | str | None = None,
+) -> tuple[ActionResult, MagicMock, MagicMock]:
+    """Run `test@unattended` with pytest and the marker collection mocked.
+
+    Returns:
+        The result, the `check_code_with_pytest` mock and the `collect_marks` mock.
+    """
     request = ActionRequest(
         action="test", depth="unattended", project_dir=tmp_path, params={}
     )
     with (
         patch(_REGISTERED_MARKERS, return_value=registered),
         patch(_PYTEST, side_effect=results) as mock_pytest,
+        patch(
+            _COLLECT_MARKS, return_value=marks if marks is not None else {}
+        ) as mock_marks,
     ):
         result = PythonToolkit().run(request)
-    return result, mock_pytest
+    return result, mock_pytest, mock_marks
 
 
 def _group_lines(summary: str) -> list[str]:
@@ -118,7 +135,7 @@ class TestRunUnattended:
         registered = ["integration", "git_integration"]
         plan = unattended_groups(registered, UNATTENDED_EXCLUDED_MARKERS)
 
-        result, mock_pytest = _run(tmp_path, registered, [_passed()] * 3)
+        result, mock_pytest, _ = _run(tmp_path, registered, [_passed()] * 3)
 
         assert result.status == "ok"
         calls = mock_pytest.call_args_list
@@ -128,7 +145,7 @@ class TestRunUnattended:
             assert call.kwargs["timeout_seconds"] == 1800
 
     def test_one_skipped_group_keeps_run_ok(self, tmp_path: Path) -> None:
-        result, mock_pytest = _run(
+        result, mock_pytest, _ = _run(
             tmp_path,
             ["integration", "git_integration"],
             [_passed(), _skipped(), _passed()],
@@ -139,12 +156,12 @@ class TestRunUnattended:
         assert "integration: 0 tests, skipped" in result.summary
 
     def test_every_group_skipped_is_skipped(self, tmp_path: Path) -> None:
-        result, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
+        result, _, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
 
         assert result.status == "skipped"
 
     def test_timeout_stops_run_and_keeps_earlier_findings(self, tmp_path: Path) -> None:
-        result, mock_pytest = _run(
+        result, mock_pytest, _ = _run(
             tmp_path,
             ["integration", "git_integration"],
             [_failing("tests/test_a.py::test_x"), _timed_out(), _passed()],
@@ -167,7 +184,7 @@ class TestRunUnattended:
             summary_text="Collected 2 tests in 0.0 seconds",
         )
 
-        result, _ = _run(tmp_path, ["integration"], [suspicious, _passed()])
+        result, _, _ = _run(tmp_path, ["integration"], [suspicious, _passed()])
 
         assert result.status == "ok"
         assert "unit: 2 tests, ok (not verified)" in result.summary
@@ -175,7 +192,7 @@ class TestRunUnattended:
     def test_failed_collector_line_carries_count(self, tmp_path: Path) -> None:
         results = _failed_collectors([_collector("tests/test_broken.py")])
 
-        result, _ = _run(tmp_path, ["integration"], [_passed(), results])
+        result, _, _ = _run(tmp_path, ["integration"], [_passed(), results])
 
         assert result.status == "findings"
         line = next(
@@ -187,7 +204,7 @@ class TestRunUnattended:
         assert "1 collector failed" in line
 
     def test_findings_in_one_group_is_findings(self, tmp_path: Path) -> None:
-        result, _ = _run(
+        result, _, _ = _run(
             tmp_path,
             ["integration"],
             [_passed(), _failing("tests/test_b.py::test_y")],
@@ -202,7 +219,7 @@ class TestRunUnattended:
             [_collector("gw0", longrepr), _collector("gw1", longrepr)]
         )
 
-        result, _ = _run(tmp_path, ["integration"], [xdist, xdist])
+        result, _, _ = _run(tmp_path, ["integration"], [xdist, xdist])
 
         assert result.status == "findings"
         assert [f.key for f in result.findings] == ["pytest|collection|xdist"]
@@ -210,7 +227,7 @@ class TestRunUnattended:
     def test_marker_read_failure_is_error_without_pytest(self, tmp_path: Path) -> None:
         message = "Could not read the registered markers: boom"
 
-        result, mock_pytest = _run(tmp_path, message, [])
+        result, mock_pytest, _ = _run(tmp_path, message, [])
 
         assert result.status == "error"
         assert result.summary == message
@@ -234,10 +251,149 @@ class TestRunUnattended:
         assert messages[2].startswith("integration: 2 tests, ok")
 
 
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == _LOGGER and r.levelno == logging.WARNING
+    ]
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def _summary_line(summary: str, name: str) -> str:
+    return next(line for line in summary.splitlines() if line.startswith(f"{name}:"))
+
+
+class TestEmptyGroupWarning:
+    """An empty integration group logs one WARNING naming the reason."""
+
+    def test_excluded_carriers_give_one_warning_and_summary_reason(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marks = {
+            "tests/test_a.py::test_1": ["integration", "claude_cli_integration"],
+            "tests/test_a.py::test_2": ["claude_cli_integration", "integration"],
+        }
+
+        with caplog.at_level(logging.WARNING):
+            result, _, _ = _run(
+                tmp_path, ["integration"], [_passed(), _skipped()], marks
+            )
+
+        assert _warnings(caplog) == [_EXCLUDED_MESSAGE]
+        assert not _errors(caplog)
+        assert result.status == "ok"
+        assert _summary_line(result.summary, "integration").endswith(
+            f" - {_EXCLUDED_MESSAGE}"
+        )
+
+    def test_empty_unit_group_gets_no_warning_or_collection(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING):
+            result, _, mock_marks = _run(
+                tmp_path, ["integration"], [_skipped(), _passed()]
+            )
+
+        assert result.status == "ok"
+        assert not _warnings(caplog)
+        mock_marks.assert_not_called()
+
+    def test_two_empty_groups_share_one_collection(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING):
+            _, _, mock_marks = _run(
+                tmp_path,
+                ["integration", "git_integration"],
+                [_passed(), _skipped(), _skipped()],
+            )
+
+        mock_marks.assert_called_once()
+        assert mock_marks.call_args.args[1:] == (
+            ["integration", "git_integration"],
+            ["-o", "strict_markers=false"],
+        )
+        assert _warnings(caplog) == [
+            'pytest marker "integration": registered, but no test uses it'
+            " - remove it from the markers list",
+            'pytest marker "git_integration": registered, but no test uses it'
+            " - remove it from the markers list",
+        ]
+
+    def test_failed_collection_gives_reason_unknown(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING):
+            _run(
+                tmp_path,
+                ["integration"],
+                [_passed(), _skipped()],
+                "could not collect the tests' markers: boom",
+            )
+
+        warnings = _warnings(caplog)
+        assert len(warnings) == 1
+        assert (
+            "no tests selected (reason unknown: could not collect the tests'"
+            " markers: boom)" in warnings[0]
+        )
+
+    def test_mixed_carriers_give_one_warning_with_both_counts(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marks = {
+            "tests/test_a.py::test_1": ["git_integration", "claude_cli_integration"],
+            "tests/test_a.py::test_2": ["git_integration", "integration"],
+            "tests/test_a.py::test_3": ["git_integration", "integration"],
+        }
+
+        with caplog.at_level(logging.WARNING):
+            _run(
+                tmp_path,
+                ["integration", "git_integration"],
+                [_passed(), _passed(), _skipped()],
+                marks,
+            )
+
+        assert _warnings(caplog) == [
+            'pytest marker "git_integration": no tests selected - of its 3 tests,'
+            ' 1 also carries "claude_cli_integration" (excluded), 2 already run'
+            ' in group "integration"'
+        ]
+        assert not _errors(caplog)
+
+    def test_collection_selecting_tests_gives_reason_unknown(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marks = {"tests/test_a.py::test_1": ["integration"]}
+
+        with caplog.at_level(logging.WARNING):
+            _run(tmp_path, ["integration"], [_passed(), _skipped()], marks)
+
+        warnings = _warnings(caplog)
+        assert len(warnings) == 1
+        assert "reason unknown: the diagnostic collection selects tests" in warnings[0]
+
+    def test_every_group_skipped_stays_skipped(self, tmp_path: Path) -> None:
+        result, _, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
+
+        assert result.status == "skipped"
+
+
 class TestRunUnattendedRealRun:
     """A real `test@unattended` run with two registered integration markers."""
 
-    def test_two_marker_test_runs_once(self, tmp_path: Path) -> None:
+    def test_two_marker_test_runs_once(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)
         (tmp_path / "pyproject.toml").write_text(
             "[tool.pytest.ini_options]\n"
             "markers = [\n"
@@ -259,13 +415,17 @@ class TestRunUnattendedRealRun:
             action="test", depth="unattended", project_dir=tmp_path, params={}
         )
 
-        result = PythonToolkit().run(request)
+        with caplog.at_level(logging.WARNING):
+            result = PythonToolkit().run(request)
 
         assert result.status == "ok", result.summary
         lines = _group_lines(result.summary)
         assert lines[0].startswith("unit: 1 tests, ok")
         assert lines[1].startswith("integration: 1 tests, ok")
         assert lines[2].startswith("git_integration: 0 tests, skipped")
+        assert 'already runs in group "integration"' in lines[2]
+        assert len(_warnings(caplog)) == 1, caplog.text
+        assert not _errors(caplog), caplog.text
 
 
 class TestUnattendedGroups:
