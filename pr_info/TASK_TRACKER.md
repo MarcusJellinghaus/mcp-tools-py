@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: The pytest runner stops logging exit 5 — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks (mypy, ruff, pytest) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks (mypy, ruff, pytest) — fix all issues
+- [x] Commit message prepared
 
 ### Step 2: Pure diagnosis of an empty marker group: `diagnose_group` — [step_2.md](./steps/step_2.md)
 

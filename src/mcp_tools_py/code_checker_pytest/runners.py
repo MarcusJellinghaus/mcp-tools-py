@@ -416,21 +416,23 @@ def run_tests(
             return parsed_results
 
         except Exception as e:
-            command_line = " ".join(command)
-            logger.error(
-                "Pytest execution failed",
-                extra={
-                    "error": str(e),
-                    "error_type": type(e).__name__,
-                    "project_dir": project_dir,
-                    "command": command_line,
-                },
-            )
-            logger.warning(
-                "Error during pytest execution: folder=%s command=%s",
-                project_dir,
-                command_line,
-            )
+            # Exit 5 (no tests selected) is not an error; callers report it.
+            if exit_code != 5:
+                command_line = " ".join(command)
+                logger.error(
+                    "Pytest execution failed",
+                    extra={
+                        "error": str(e),
+                        "error_type": type(e).__name__,
+                        "project_dir": project_dir,
+                        "command": command_line,
+                    },
+                )
+                logger.warning(
+                    "Error during pytest execution: folder=%s command=%s",
+                    project_dir,
+                    command_line,
+                )
             setattr(e, _COMMAND_ATTR, shown_command)
             setattr(e, _EXIT_CODE_ATTR, exit_code)
             setattr(e, _MARKER_ERROR_ATTR, marker_error)
@@ -566,15 +568,17 @@ def check_code_with_pytest(
         }
 
     except Exception as e:
-        logger.error(
-            "Pytest code check failed",
-            extra={
-                "error": str(e),
-                "error_type": type(e).__name__,
-                "project_dir": project_dir,
-                "test_folder": test_folder,
-            },
-        )
+        # Exit 5 (no tests selected) is not an error; callers report it.
+        if getattr(e, _EXIT_CODE_ATTR, None) != 5:
+            logger.error(
+                "Pytest code check failed",
+                extra={
+                    "error": str(e),
+                    "error_type": type(e).__name__,
+                    "project_dir": project_dir,
+                    "test_folder": test_folder,
+                },
+            )
         problems = [str(e)]
         command = getattr(e, _COMMAND_ATTR, None)
         if command:
