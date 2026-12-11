@@ -37,9 +37,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 3: One diagnostic collection: `collect_markers.py` + `collect_marks` — [step_3.md](./steps/step_3.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks (mypy, ruff, pytest, lint-imports, vulture) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks (mypy, ruff, pytest, lint-imports, vulture) — fix all issues
+- [x] Commit message prepared
 
 ### Step 4: `run_unattended` logs one WARNING per empty integration group — [step_4.md](./steps/step_4.md)
 

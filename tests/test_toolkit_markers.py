@@ -10,8 +10,10 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.toolkit import PythonToolkit
-from mcp_tools_py.toolkit_pytest import diagnose_group
+from mcp_tools_py.toolkit_pytest import collect_marks, diagnose_group
+from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.subprocess_runner import CommandResult
+from mcp_tools_py.utils.tool_context import ToolContext
 from tests._pytest_results import make_pytest_results
 from tests.conftest import make_command_result
 
@@ -277,6 +279,111 @@ class TestDiagnoseGroup:
             'pytest marker "abc": no tests selected - its 2 tests already run'
             ' in groups "git_integration", "llm2_integration"'
         )
+
+
+_MARKER_PROJECT_TOML = """\
+[tool.pytest.ini_options]
+markers = [
+    "integration: needs external resources",
+    "git_integration: needs git",
+]
+"""
+_MARKED_TESTS = """\
+import pytest
+
+
+@pytest.mark.integration
+def test_int():
+    pass
+
+
+@pytest.mark.git_integration
+class TestGit:
+    @pytest.mark.claude_cli_integration
+    def test_both(self):
+        pass
+
+
+def test_plain():
+    pass
+"""
+_MODULE_MARKED_TESTS = """\
+import pytest
+
+pytestmark = pytest.mark.integration
+
+
+def test_module_marked():
+    pass
+"""
+_MARKS_FAILED = "could not collect the tests' markers"
+
+
+def _marker_project(tmp_path: Path) -> ToolContext:
+    (tmp_path / "pyproject.toml").write_text(_MARKER_PROJECT_TOML, encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text(_MARKED_TESTS, encoding="utf-8")
+    (tmp_path / "tests" / "test_mod.py").write_text(
+        _MODULE_MARKED_TESTS, encoding="utf-8"
+    )
+    return ToolContext(project_dir=tmp_path, environment=PythonEnvironment.resolve())
+
+
+class TestCollectMarks:
+    """`collect_marks` reads each selected test's marker names in one collection."""
+
+    def test_real_run_returns_marked_tests_only(self, tmp_path: Path) -> None:
+        context = _marker_project(tmp_path)
+
+        marks = collect_marks(
+            context, ["integration", "git_integration"], ["-o", "strict_markers=false"]
+        )
+
+        assert marks == {
+            "tests/test_mod.py::test_module_marked": ["integration"],
+            "tests/test_x.py::test_int": ["integration"],
+            "tests/test_x.py::TestGit::test_both": [
+                "claude_cli_integration",
+                "git_integration",
+            ],
+        }
+
+    def test_real_run_without_carriers_is_empty(self, tmp_path: Path) -> None:
+        context = _marker_project(tmp_path)
+
+        marks = collect_marks(context, ["nobody_integration"], [])
+
+        assert marks == {}
+
+    def test_failed_run_is_message(self, tmp_path: Path) -> None:
+        context = ToolContext(
+            project_dir=tmp_path, environment=PythonEnvironment.resolve()
+        )
+        with patch(
+            "mcp_tools_py.toolkit_pytest.execute_command",
+            return_value=make_command_result(
+                return_code=2, stdout="E   ImportError: boom"
+            ),
+        ):
+            marks = collect_marks(context, ["integration"], [])
+
+        assert isinstance(marks, str)
+        assert marks.startswith(_MARKS_FAILED)
+        assert "ImportError: boom" in marks
+
+    def test_timeout_is_message(self, tmp_path: Path) -> None:
+        context = ToolContext(
+            project_dir=tmp_path, environment=PythonEnvironment.resolve()
+        )
+        with patch(
+            "mcp_tools_py.toolkit_pytest.execute_command",
+            return_value=make_command_result(return_code=-1, timed_out=True),
+        ):
+            marks = collect_marks(context, ["integration"], [])
+
+        assert isinstance(marks, str)
+        assert marks.startswith(_MARKS_FAILED)
+        assert "timed out" in marks
 
 
 class TestQuickMarkerRealRun:

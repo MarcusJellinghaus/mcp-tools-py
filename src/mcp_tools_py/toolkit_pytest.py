@@ -5,9 +5,13 @@ marker groups of `test@unattended`. Sits below `mcp_tools_py.toolkit` and
 never imports it.
 """
 
+import json
 import logging
+import os
+import tempfile
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from mcp_coder_utils.toolkit import ActionResult, Finding
@@ -28,6 +32,8 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_suspicious_text,
 )
 from mcp_tools_py.toolkit_checks import _result_from_findings
+from mcp_tools_py.utils.project_config import resolve_test_paths
+from mcp_tools_py.utils.subprocess_runner import execute_command
 from mcp_tools_py.utils.tool_context import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -36,6 +42,11 @@ _FAILED_OUTCOMES = ("failed", "error")
 _XDIST_KEY = "pytest|collection|xdist"
 # pytest: "Interrupted: N error(s) during collection"
 _COLLECTION_INTERRUPTED = "during collection"
+# Run by path: mcp_tools_py isn't installed in the target environment.
+_COLLECT_SCRIPT = (
+    Path(__file__).parent / "utils" / "target_scripts" / "collect_markers.py"
+)
+_MARKS_FAILED = "could not collect the tests' markers"
 
 
 def _test_failure_summary(test: Test) -> str:
@@ -268,6 +279,80 @@ def diagnose_group(
         f"{head}of its {len(carriers)} tests, {n_excluded} also {carry}"
         f" {names} (excluded), {n_ran} {ran}"
     )
+
+
+def _last_line(*outputs: str) -> str:
+    """The last non-empty line of the first output that has one.
+
+    Returns:
+        That line, stripped, or "" when every output is blank.
+    """
+    for output in outputs:
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if lines:
+            return lines[-1]
+    return ""
+
+
+def collect_marks(
+    context: ToolContext, names: list[str], extra_args: list[str]
+) -> dict[str, list[str]] | str:
+    """Marker names per collected test carrying any of `names`, by one collection.
+
+    Runs `collect_markers.py` under the project interpreter with the real
+    group run's rootdir, test paths, venv bin on PATH and `extra_args`. The
+    explicit `-m` overrides any `-m` in the project's `addopts`, as the group
+    run's does.
+
+    Args:
+        context: The project and its Python environment.
+        names: Marker names; a test carrying any of them is collected.
+        extra_args: Extra pytest arguments of the real run.
+
+    Returns:
+        {nodeid: marker names}, or a one-line message starting with
+        `_MARKS_FAILED` on timeout, run failure, an exit code other than 0/5,
+        or an unreadable output file.
+    """
+    project_dir = str(context.project_dir)
+    try:
+        paths = resolve_test_paths(project_dir, context.test_folder)[0]
+    except ValueError as exc:
+        return f"{_MARKS_FAILED}: {exc}"
+    timeout_seconds = context.resolve_timeout("pytest")
+    venv_bin = str(context.environment.bin_dir)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workdir:
+        out_file = os.path.join(workdir, "marks.json")
+        result = execute_command(
+            [
+                str(context.environment.interpreter),
+                str(_COLLECT_SCRIPT),
+                out_file,
+                "-m",
+                " or ".join(names),
+                "--rootdir",
+                project_dir,
+                *(os.path.join(project_dir, path) for path in paths),
+                *extra_args,
+            ],
+            cwd=project_dir,
+            timeout_seconds=timeout_seconds,
+            env={"PATH": f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        if result.timed_out:
+            return f"{_MARKS_FAILED}: timed out after {timeout_seconds} seconds"
+        if result.execution_error:
+            return f"{_MARKS_FAILED}: {result.execution_error}"
+        if result.return_code not in (0, 5):
+            tail = _last_line(result.stderr or "", result.stdout or "")
+            cause = f"exit code {result.return_code}"
+            return f"{_MARKS_FAILED}: {cause}{f' - {tail}' if tail else ''}"
+        try:
+            with open(out_file, encoding="utf-8") as handle:
+                marks: dict[str, list[str]] = json.load(handle)
+        except (OSError, ValueError):
+            return f"{_MARKS_FAILED}: no marker data"
+    return marks
 
 
 def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) -> str:

@@ -22,6 +22,7 @@ _.pytest_configure
 _.pytest_collection_modifyitems
 _.pytest_runtest_setup
 pytestmark  # Module-level marks, read by pytest not by name
+pytest_collection_finish  # Hook in target_scripts/collect_markers.py, called by pytest
 
 # Configuration and data model fields that may appear unused
 _.project_dir
