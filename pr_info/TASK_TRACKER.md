@@ -31,9 +31,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 2: Pure diagnosis of an empty marker group: `diagnose_group` — [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks (mypy, ruff, pytest) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks (mypy, ruff, pytest) — fix all issues
+- [x] Commit message prepared
 
 ### Step 3: One diagnostic collection: `collect_markers.py` + `collect_marks` — [step_3.md](./steps/step_3.md)
 

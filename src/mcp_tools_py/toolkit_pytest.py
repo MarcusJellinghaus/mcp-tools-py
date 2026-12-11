@@ -191,6 +191,85 @@ def unattended_groups(
     return groups
 
 
+def _quoted(names: list[str]) -> str:
+    """Quote and join names for a WARNING text.
+
+    Returns:
+        Each name in double quotes, joined by ", ".
+    """
+    return ", ".join(f'"{n}"' for n in names)
+
+
+def _count_phrase(count: int, singular: str, plural: str) -> str:
+    """Pair a count with the matching noun form.
+
+    Returns:
+        "<count> <singular>" when count is 1, else "<count> <plural>".
+    """
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def diagnose_group(
+    name: str,
+    earlier: list[str],
+    excluded: list[str],
+    marks: dict[str, list[str]],
+) -> str | None:
+    """Why the `test@unattended` group of marker `name` selects no tests.
+
+    A test carrying `name` is dropped from the group when it also carries an
+    excluded marker (this wins) or the marker of an earlier group, which
+    already ran it.
+
+    Args:
+        name: The group's marker.
+        earlier: The integration group markers that run before it, in run order.
+        excluded: Filter entries of the form "not <name>" (UNATTENDED_EXCLUDED_MARKERS).
+        marks: Marker names per collected test node id.
+
+    Returns:
+        The WARNING text, or None when the group selects at least one test.
+    """
+    carriers = [m for m in marks.values() if name in m]
+    if not carriers:
+        return (
+            f'pytest marker "{name}": registered, but no test uses it'
+            " - remove it from the markers list"
+        )
+    excluded_names = [e.removeprefix("not ") for e in excluded]
+    n_excluded = n_ran = 0
+    hit_excluded: set[str] = set()
+    hit_groups: set[str] = set()
+    for carrier in carriers:
+        hits = [e for e in excluded_names if e in carrier]
+        prior = [g for g in earlier if g in carrier]
+        if hits:
+            n_excluded += 1
+            hit_excluded.update(hits)
+        elif prior:
+            n_ran += 1
+            hit_groups.add(prior[0])
+        else:
+            return None
+    names = _quoted([e for e in excluded_names if e in hit_excluded])
+    groups = [g for g in earlier if g in hit_groups]
+    group_word = "group" if len(groups) == 1 else "groups"
+    head = f'pytest marker "{name}": no tests selected - '
+    carry = "carries" if n_excluded == 1 else "carry"
+    if not n_ran:
+        return (
+            f"{head}its {_count_phrase(n_excluded, 'test', 'tests')} also {carry}"
+            f" {names} (excluded). Remove the marker or the second tag"
+        )
+    ran = f"already {'runs' if n_ran == 1 else 'run'} in {group_word} {_quoted(groups)}"
+    if not n_excluded:
+        return f"{head}its {_count_phrase(n_ran, 'test', 'tests')} {ran}"
+    return (
+        f"{head}of its {len(carriers)} tests, {n_excluded} also {carry}"
+        f" {names} (excluded), {n_ran} {ran}"
+    )
+
+
 def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) -> str:
     """One summary/log line for a finished group.
 

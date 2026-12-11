@@ -10,6 +10,7 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.toolkit import PythonToolkit
+from mcp_tools_py.toolkit_pytest import diagnose_group
 from mcp_tools_py.utils.subprocess_runner import CommandResult
 from tests._pytest_results import make_pytest_results
 from tests.conftest import make_command_result
@@ -169,6 +170,113 @@ class TestMarkerReadPath:
         venv_bin = mock_pytest.call_args.kwargs["venv_bin"]
         path = mock_execute.call_args.kwargs["env"]["PATH"]
         assert path.split(os.pathsep)[0] == venv_bin
+
+
+_EXCLUDED = ["not claude_cli_integration", "not llm_integration"]
+
+
+class TestDiagnoseGroup:
+    """`diagnose_group` names why an integration group selects no tests."""
+
+    def test_no_carrier(self) -> None:
+        marks = {"tests/test_a.py::test_x": ["git_integration"]}
+
+        message = diagnose_group("abc", [], _EXCLUDED, marks)
+
+        assert message == (
+            'pytest marker "abc": registered, but no test uses it'
+            " - remove it from the markers list"
+        )
+
+    def test_all_carriers_excluded(self) -> None:
+        marks = {
+            "tests/test_a.py::test_x": ["claude_cli_integration", "integration"],
+            "tests/test_a.py::test_y": ["integration", "claude_cli_integration"],
+        }
+
+        message = diagnose_group("integration", [], _EXCLUDED, marks)
+
+        assert message == (
+            'pytest marker "integration": no tests selected - its 2 tests also'
+            ' carry "claude_cli_integration" (excluded). Remove the marker or the'
+            " second tag"
+        )
+
+    def test_all_carriers_ran_earlier(self) -> None:
+        marks = {
+            f"tests/test_a.py::test_{i}": ["abc", "git_integration"] for i in range(4)
+        }
+
+        message = diagnose_group("abc", ["git_integration"], _EXCLUDED, marks)
+
+        assert message == (
+            'pytest marker "abc": no tests selected - its 4 tests already run'
+            ' in group "git_integration"'
+        )
+
+    def test_mixed_excluded_wins_per_test(self) -> None:
+        marks = {
+            "t::a": ["abc", "claude_cli_integration"],
+            "t::b": ["abc", "claude_cli_integration", "git_integration"],
+            "t::c": ["abc", "git_integration"],
+            "t::d": ["abc", "git_integration"],
+            "t::e": ["abc", "git_integration"],
+        }
+
+        message = diagnose_group("abc", ["git_integration"], _EXCLUDED, marks)
+
+        assert message == (
+            'pytest marker "abc": no tests selected - of its 5 tests, 2 also'
+            ' carry "claude_cli_integration" (excluded), 3 already run in group'
+            ' "git_integration"'
+        )
+
+    def test_selected_carrier_returns_none(self) -> None:
+        marks = {
+            "t::a": ["abc", "claude_cli_integration"],
+            "t::b": ["abc"],
+        }
+
+        assert diagnose_group("abc", ["git_integration"], _EXCLUDED, marks) is None
+
+    def test_single_excluded_carrier_is_singular(self) -> None:
+        marks = {"t::a": ["abc", "claude_cli_integration"]}
+
+        message = diagnose_group("abc", [], _EXCLUDED, marks)
+
+        assert message is not None
+        assert 'its 1 test also carries "claude_cli_integration" (excluded)' in (
+            message
+        )
+
+    def test_several_excluded_markers_in_excluded_order(self) -> None:
+        marks = {
+            "t::a": ["abc", "llm_integration"],
+            "t::b": ["abc", "claude_cli_integration"],
+        }
+
+        message = diagnose_group("abc", [], _EXCLUDED, marks)
+
+        assert message is not None
+        assert (
+            'its 2 tests also carry "claude_cli_integration", "llm_integration"'
+            " (excluded)"
+        ) in message
+
+    def test_several_earlier_groups(self) -> None:
+        marks = {
+            "t::a": ["abc", "llm2_integration"],
+            "t::b": ["abc", "git_integration", "llm2_integration"],
+        }
+
+        message = diagnose_group(
+            "abc", ["git_integration", "llm2_integration"], _EXCLUDED, marks
+        )
+
+        assert message == (
+            'pytest marker "abc": no tests selected - its 2 tests already run'
+            ' in groups "git_integration", "llm2_integration"'
+        )
 
 
 class TestQuickMarkerRealRun:
