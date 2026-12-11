@@ -39,3 +39,17 @@ tasks
 applied
 applied
 applied
+
+## Round 3 — 2026-12-11
+
+**Findings**:
+
+pr_info/steps/step_3.md:103 — medium — Test 1 puts `pytestmark = pytest.mark.integration` and the unmarked test both in `tests/test_x.py`. `pytestmark` marks every test in its module, so the "unmarked test is absent" assertion would fail as written. The `pytestmark` case needs its own file, e.g. `tests/test_y.py`.
+
+**Decisions**:
+
+dismiss
+
+**Changes**:
+
+dismiss
