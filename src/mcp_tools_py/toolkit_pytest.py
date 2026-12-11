@@ -389,8 +389,50 @@ def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) 
     return f"{name}: " + ", ".join(p for p in parts if p)
 
 
+def _empty_group_messages(
+    context: ToolContext,
+    groups: list[tuple[str, list[str]]],
+    empty: list[int],
+    extra_args: list[str],
+    excluded: list[str],
+) -> list[str]:
+    """The WARNING text for each empty integration group, by one collection.
+
+    Args:
+        context: The project and its Python environment.
+        groups: The run's groups, unit group first.
+        empty: Indexes into `groups` of the empty integration groups.
+        extra_args: Extra pytest arguments of the real run.
+        excluded: Filter entries of the form "not <name>".
+
+    Returns:
+        One message per entry of `empty`, in order: `diagnose_group`'s
+        reason, or a "reason unknown" text when the collection failed or
+        finds a selected test.
+    """
+    names = [name for name, _ in groups[1:]]
+    marks = collect_marks(context, names, extra_args)
+    messages = []
+    for i in empty:
+        name = groups[i][0]
+        if isinstance(marks, str):
+            reason, cause = None, marks
+        else:
+            earlier = names[: names.index(name)]
+            reason = diagnose_group(name, earlier, excluded, marks)
+            cause = "the diagnostic collection selects tests"
+        messages.append(
+            reason
+            or f'pytest marker "{name}": no tests selected (reason unknown: {cause})'
+        )
+    return messages
+
+
 def run_unattended(
-    context: ToolContext, groups: list[tuple[str, list[str]]], extra_args: list[str]
+    context: ToolContext,
+    groups: list[tuple[str, list[str]]],
+    extra_args: list[str],
+    excluded: list[str],
 ) -> ActionResult:
     """Run each group as its own pytest invocation and merge the outcomes.
 
@@ -398,6 +440,17 @@ def run_unattended(
     `error` group (including a timeout) stops the run; later groups are
     listed as "Not run". Findings are unioned, de-duplicated by key (first
     wins). Logs the plan, then each group's line as it finishes (INFO).
+
+    An empty (skipped) integration group then gets one WARNING naming the
+    reason, also appended to its summary line; all empty groups share one
+    diagnostic collection. An empty `unit` group gets no WARNING.
+
+    Args:
+        context: The project and its Python environment.
+        groups: `unattended_groups` output, unit group first.
+        extra_args: Extra pytest arguments for every group run.
+        excluded: Filter entries of the form "not <name>", used to diagnose
+            empty groups.
 
     Returns:
         "skipped" when every group was skipped; otherwise "error" > "findings"
@@ -441,6 +494,16 @@ def run_unattended(
             not_run = [later for later, _ in groups[i + 1 :]]
             break
 
+    empty = [
+        i
+        for i, status in enumerate(statuses)
+        if status == "skipped" and groups[i][0] != "unit"
+    ]
+    if empty:
+        messages = _empty_group_messages(context, groups, empty, extra_args, excluded)
+        for i, message in zip(empty, messages, strict=True):
+            logger.warning(message)
+            lines[i] += f" - {message}"
     if not_run:
         lines.append(f"Not run: {', '.join(not_run)}")
     summary = "\n\n".join(filter(None, [paths_note, "\n".join(lines), failure]))

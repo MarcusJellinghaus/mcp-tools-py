@@ -284,7 +284,9 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
         if isinstance(names, str):
             return ActionResult(status="error", summary=names)
         groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
-        return run_unattended(context, groups, _STRICT_MARKERS_OFF)
+        return run_unattended(
+            context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
+        )
 
     project_dir = str(context.project_dir)
     interpreter = str(context.environment.interpreter)
