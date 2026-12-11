@@ -44,7 +44,11 @@ The return values and the raised exceptions are unchanged.
 ## Tests (write first), in `tests/test_code_checker_pytest/test_runners.py`
 
 Add `class TestExit5Logging`, which patches `_EXECUTE` with
-`make_command_result(...)` and uses `caplog` at DEBUG level:
+`make_command_result(...)` and uses `caplog` at DEBUG level. Tests 1–2 first
+call `monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)`:
+`run_tests` logs a "Detected nested pytest execution" WARNING whenever that
+variable is set, and the MCP pytest runner sets it, so the "no WARNING"
+assertions would otherwise fail there and pass in plain CI.
 
 1. `check_code_with_pytest` with exit 5 → no record at WARNING or above from
    `mcp_tools_py.code_checker_pytest.runners`, and
