@@ -19,3 +19,23 @@ tasks
 applied
 applied
 applied
+
+## Round 2 — 2026-12-11
+
+**Findings**:
+
+pr_info/steps/step_1.md:49 — high — Tests 1–2 assert that no WARNING or higher record comes from `mcp_tools_py.code_checker_pytest.runners`. But `run_tests` always logs a WARNING, "Detected nested pytest execution" (`runners.py:191`), whenever `PYTEST_SUBPROCESS_DEPTH` is not `"0"`. The mandated `run_pytest_check` runner sets it to `"1"` for the test process. These tests would fail under the MCP runner and pass in plain CI. Add `monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)`, or assert only that the "Pytest execution failed", "Error during pytest execution" and "Pytest code check failed" records are absent.
+pr_info/steps/step_4.md:84 — high — The new caplog assertion in `test_two_marker_test_runs_once` expects exactly one WARNING on the root logger. The real run calls `run_tests` once per group, three times, and under `run_pytest_check` each call logs "Detected nested pytest execution" (`runners.py:191`). The test would see 4 WARNINGs and fail. Clear `PYTEST_SUBPROCESS_DEPTH` with `monkeypatch.delenv`, or count only WARNING records from `mcp_tools_py.toolkit_pytest` and keep the root-wide "no ERROR" check.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_1.md:49, tell tests 1–2 to call `monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)` before running. `runners.py:191` logs the 'Detected nested pytest execution' WARNING whenever that variable is set, and the MCP runner sets it, so the 'no WARNING or higher from mcp_tools_py.code_checker_pytest.runners' assertions would fail there and pass in plain CI.
+- In pr_info/steps/step_4.md:84, change the caplog assertion in `test_two_marker_test_runs_once`. Use `monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)` so the nested-execution WARNING from `runners.py:191` is not logged once per group run. Then check exactly one WARNING record from `mcp_tools_py.toolkit_pytest`, and keep the check that no logger records an ERROR.
+
+**Changes**:
+
+applied
+applied
+applied
