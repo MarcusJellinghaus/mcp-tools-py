@@ -23,8 +23,10 @@ STRICT_SUGGESTION = (
     "the project config (--strict-markers in addopts, or strict_markers = true); "
     "tests carrying unregistered marks then fail collection."
 )
+# pytest-xdist < 3.9 turns a worker's usage error into exit 3 and drops pytest's
+# message; 3.9+ re-raises it on the controller, so the run exits 4 as a serial one.
 RERUN_TIP = (
-    "Under pytest-xdist pytest's own message is lost; to see it, "
+    "Under pytest-xdist < 3.9 pytest's own message is lost; to see it, "
     'rerun with extra_args=["-n", "0"].'
 )
 
@@ -233,7 +235,8 @@ def marker_notes(
         pytest's ``ERROR:`` line on exit 4; then, for a run with a non-empty
         ``-m``, the hint naming the counted names, the ``--strict-markers``
         suggestion when the project config doesn't turn strict markers on,
-        and the ``-n 0`` rerun tip on exit 3 with ``-n`` in effect.
+        and the ``-n 0`` rerun tip on exit 3 with ``-n`` in effect (how
+        pytest-xdist < 3.9 reports a ``-m`` usage error).
     """
     notes = [marker_error] if exit_code == 4 and marker_error else []
     if effective.m is None or not effective.m.value.strip():
