@@ -167,9 +167,9 @@ coverage==7.17.5 \
     --hash=sha256:f614dec8b19edd02b8cd909b6f06ff98fab95236393be168e662b73dc86f092f \
     --hash=sha256:f6a8e268767e8bd3fbe5cc91f727fd347ca96b5e4b46016f112786b9048aa91d
     # via -r coverage.in
-diff-cover==11.0.4 \
-    --hash=sha256:41555d73bc237dc35e42927feb70729dc2fb0a6d2ece8c14cfb10d5f4a48b551 \
-    --hash=sha256:595b03ab755c49bce82c0dd9572e3d3466dd25e32bf19856e8d101991a536921
+diff-cover==11.0.5 \
+    --hash=sha256:8249318eac961dffd034c6ec055b0cd975c4f2f4157430790816a696f19c4cd0 \
+    --hash=sha256:96713fb087a714c33c9a94ae8821cab3954b45b630e64fb39cca916c73b6da99
     # via -r coverage.in
 jinja2==3.1.6 \
     --hash=sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d \
