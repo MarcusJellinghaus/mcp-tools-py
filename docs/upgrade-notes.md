@@ -4,6 +4,21 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit test@unattended: one WARNING for an empty marker group (#328)
+
+An integration marker group of `test@unattended` that selects no tests now
+logs one WARNING naming the reason: no test uses the marker, its tests also
+carry an excluded marker, they already ran in an earlier group, or both counts.
+The reason is also appended to the group's summary line. An empty `unit` group
+logs only its INFO line. A pytest run that selects no tests (exit 5) no longer
+logs ERROR/WARNING/ERROR from the pytest runner, at every depth;
+`run_pytest_check`'s own `ERROR: Pytest execution failed` is unchanged.
+`verify("test")` adds one `marker:<name>` warning row per empty integration
+group, which costs one whole-suite `--collect-only` run when integration
+markers are registered.
+
+---
+
 ## `check_instructions` no longer asks for pylint per change (#321)
 
 The toolkit's `check_instructions` fragment now asks for mypy, ruff and pytest

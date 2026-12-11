@@ -55,9 +55,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 6: Docs — [step_6.md](./steps/step_6.md)
 
-- [ ] Implementation (architecture.md, upgrade-notes.md, pyproject-configuration.md)
-- [ ] Quality checks (full unit suite, mypy, ruff) — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (architecture.md, upgrade-notes.md, pyproject-configuration.md)
+- [x] Quality checks (full unit suite, mypy, ruff) — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
