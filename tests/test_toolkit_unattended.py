@@ -342,6 +342,42 @@ class TestEmptyGroupWarning:
             " markers: boom)" in warnings[0]
         )
 
+    def test_mixed_carriers_give_one_warning_with_both_counts(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marks = {
+            "tests/test_a.py::test_1": ["git_integration", "claude_cli_integration"],
+            "tests/test_a.py::test_2": ["git_integration", "integration"],
+            "tests/test_a.py::test_3": ["git_integration", "integration"],
+        }
+
+        with caplog.at_level(logging.WARNING):
+            _run(
+                tmp_path,
+                ["integration", "git_integration"],
+                [_passed(), _passed(), _skipped()],
+                marks,
+            )
+
+        assert _warnings(caplog) == [
+            'pytest marker "git_integration": no tests selected - of its 3 tests,'
+            ' 1 also carries "claude_cli_integration" (excluded), 2 already run'
+            ' in group "integration"'
+        ]
+        assert not _errors(caplog)
+
+    def test_collection_selecting_tests_gives_reason_unknown(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marks = {"tests/test_a.py::test_1": ["integration"]}
+
+        with caplog.at_level(logging.WARNING):
+            _run(tmp_path, ["integration"], [_passed(), _skipped()], marks)
+
+        warnings = _warnings(caplog)
+        assert len(warnings) == 1
+        assert "reason unknown: the diagnostic collection selects tests" in warnings[0]
+
     def test_every_group_skipped_stays_skipped(self, tmp_path: Path) -> None:
         result, _, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
 
