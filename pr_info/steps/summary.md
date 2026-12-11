@@ -89,7 +89,7 @@ These depths now simply log nothing for an empty run.
 | `src/mcp_tools_py/toolkit_pytest.py` | modify — `diagnose_group`, `collect_marks`, `run_unattended(…, excluded)` |
 | `src/mcp_tools_py/toolkit.py` | modify — pass `excluded`; `_marker_group_items` in `verify("test")` |
 | `tests/test_code_checker_pytest/test_runners.py` | modify — log-level tests |
-| `tests/test_toolkit_markers.py` | **create** — `diagnose_group` and `collect_marks` tests |
+| `tests/test_toolkit_markers.py` | modify (file exists) — extend it with `edit_file`, not `save_file`: add `TestDiagnoseGroup` and `TestCollectMarks` next to the existing `TestQuickMarkerSelection`, `TestMarkerReadPath` and `TestQuickMarkerRealRun`, which stay unchanged |
 | `tests/test_toolkit_unattended.py` | modify — WARNING and summary tests; patch `collect_marks` in `_run` |
 | `tests/test_toolkit_verify.py` | modify — verify-row tests; autouse patch of `_registered_markers` |
 | `docs/architecture/architecture.md` | modify — target_scripts entry |

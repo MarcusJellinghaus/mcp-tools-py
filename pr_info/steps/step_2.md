@@ -11,7 +11,11 @@
 
 - `src/mcp_tools_py/toolkit_pytest.py`: a new public function, placed after
   `unattended_groups`.
-- `tests/test_toolkit_markers.py`: a new file.
+- `tests/test_toolkit_markers.py`: the file already exists. Extend it with
+  `edit_file` (not `save_file`): add `TestDiagnoseGroup` (and, in step 3,
+  `TestCollectMarks`) next to the existing `TestQuickMarkerSelection`,
+  `TestMarkerReadPath` and `TestQuickMarkerRealRun` classes, and leave those
+  classes unchanged.
 
 ## WHAT
 

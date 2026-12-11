@@ -80,7 +80,11 @@ New `class TestEmptyGroupWarning`:
 
 Extend `TestRunUnattendedRealRun.test_two_marker_test_runs_once`: the
 `git_integration:` line contains `already run in group "integration"`. This
-uses a real collection.
+uses a real collection. Also add a `caplog` fixture, capture with
+`caplog.at_level(logging.WARNING)` (root logger, so every logger is covered),
+and assert that the run logs exactly one record at level WARNING and no record
+at level ERROR or above — the issue's end-to-end acceptance criterion with the
+real runner.
 
 Also run `tests/test_toolkit_test.py` and `tests/test_toolkit_workers.py`. If
 an unattended test there now hits a real collection on an empty integration
