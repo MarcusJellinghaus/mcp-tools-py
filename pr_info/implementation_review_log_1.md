@@ -18,3 +18,17 @@ tasks
 applied
 applied
 applied
+
+## Round 2 — 2026-12-14
+
+**Findings**:
+
+`.large-files-allowlist:6` — low — Out-of-scope change for #333: commit 61a163f ("Move pylint workers-note tests into their own files") also removes allowlist entries (`tests/test_subprocess_runner.py`, `utils/data_files.py`, `utils/subprocess_runner.py`, a duplicate `rope_tools.py`) that have nothing to do with pylint workers. It does no harm, because the file-size check still passes at 750 lines, but it should go in its own commit or be reverted.
+
+**Decisions**:
+
+dismiss
+
+**Changes**:
+
+dismiss
