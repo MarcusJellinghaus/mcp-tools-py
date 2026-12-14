@@ -71,6 +71,7 @@ ruff runner must never write files and must report a broken ruff run
 | `tests/test_toolkit_check_errors.py` | `_record_timeouts`; `TestRunCheckTimeout`; `TestCheckErrorSummaries` pylint tests at `full` |
 | `tests/test_toolkit_check_pylint.py` | `_pylint_summary_part` runs `check@full` |
 | `tests/test_toolkit_check_mypy.py` | its `_run_check` helper pins `quick` to mypy only, so exact mypy summaries stay valid |
+| `tests/test_code_checker_mypy/test_integration.py` | `_write_plugin_crash_project` writes an empty `ruff.toml` (its toolkit test runs `check@quick`, now with real ruff) |
 | `docs/architecture/architecture.md` | pylint sentence in "Conventions" |
 | `docs/user-config.md` | `check@*` → `check@full` (3 places); placement of the `workers:` note |
 | `docs/upgrade-notes.md` | new top entry for #335 |

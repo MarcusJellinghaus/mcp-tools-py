@@ -20,6 +20,7 @@ See [summary.md](./summary.md) for the overall design. This step is one commit.
 - `tests/test_toolkit_check_errors.py`
 - `tests/test_toolkit_check_pylint.py`
 - `tests/test_toolkit_check_mypy.py`
+- `tests/test_code_checker_mypy/test_integration.py`
 
 ## Tests first
 
@@ -76,6 +77,14 @@ _FULL_CLEAN_SUFFIX = (
 - `test_quick_clean_project_is_ok`, `test_quick_type_error_is_findings`,
   `test_deptry_not_run_at_standard_depth`: no code change; they now run real
   ruff on a ruff-clean project.
+
+### `tests/test_code_checker_mypy/test_integration.py`
+
+- `test_toolkit_plugin_crash_after_reveal_type_is_not_ok` runs `check@quick`
+  on `tmp_path`, so it now runs real ruff too. Isolate it: add
+  `"ruff.toml": ""` to the files `_write_plugin_crash_project` writes, so ruff
+  never reads a parent-directory or user config. Its assertions stay
+  unchanged (mypy's crash keeps the merged status at `error`).
 
 ### `tests/test_toolkit_check_errors.py`
 
