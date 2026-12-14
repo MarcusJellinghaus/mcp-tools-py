@@ -48,7 +48,7 @@ with
   `check@*` actions." → "... and the toolkit's `check@full` action."
 - Placement bullet: `check@*` → `check@full`, and replace "After a pylint
   error, which can end in multi-line stderr, the line follows on a line of
-  its own." with "After a pylint error the line follows `\"; \"` instead of a
+  its own." with "After a pylint error the line follows `"; "` instead of a
   space, so it never reads as part of the error text."
 - Verify and timeouts: "(`check@*` already defaults to 600 s)" →
   "(`check@full` already defaults to 600 s)".

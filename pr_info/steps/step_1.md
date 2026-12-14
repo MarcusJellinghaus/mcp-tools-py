@@ -57,6 +57,10 @@ _FULL_CLEAN_SUFFIX = (
 )
 ```
 
+- Rename the module constant `_PYLINT_ISSUE_SRC` to `_UNUSED_IMPORT_SRC`
+  (it now feeds a ruff `F401` test, not a pylint one) and update every use —
+  its only use is `test_standard_merges_mypy_clean_ruff_issue` below. The
+  `_concatenate` test uses `_BOTH_ISSUES_SRC`, whose name stays accurate.
 - `test_standard_merges_mypy_clean_pylint_issue` → rename to
   `test_standard_merges_mypy_clean_ruff_issue`; assert `"F401 (1 finding)"` in
   `fix_text` (instead of `W0611`); keep `len(findings) == 1` and
