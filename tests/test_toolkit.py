@@ -9,7 +9,7 @@ import pytest
 from mcp_coder_utils.toolkit import ActionResult, Finding
 
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
-from mcp_tools_py.toolkit_checks import _merge, _result_from_findings
+from mcp_tools_py.toolkit_checks import _CHECK_DEPTHS, _merge, _result_from_findings
 
 _EXPECTED_ACTIONS = {
     "format": ["apply", "check"],
@@ -22,10 +22,13 @@ _EXPECTED_PERMISSIONS = {
         "check": ["mcp__mcp-tools-py__run_format_code"],
     },
     "check": {
-        "quick": ["mcp__mcp-tools-py__run_mypy_check"],
+        "quick": [
+            "mcp__mcp-tools-py__run_mypy_check",
+            "mcp__mcp-tools-py__run_ruff_check",
+        ],
         "standard": [
             "mcp__mcp-tools-py__run_mypy_check",
-            "mcp__mcp-tools-py__run_pylint_check",
+            "mcp__mcp-tools-py__run_ruff_check",
         ],
         "full": [
             "mcp__mcp-tools-py__run_mypy_check",
@@ -45,6 +48,20 @@ _EXPECTED_PERMISSIONS = {
         "full": ["mcp__mcp-tools-py__run_pytest_check"],
     },
 }
+_EXPECTED_CHECK_DEPTHS = {
+    "quick": ("mypy", "ruff"),
+    "standard": ("mypy", "ruff"),
+    "full": (
+        "mypy",
+        "pylint",
+        "vulture",
+        "lint-imports",
+        "tach",
+        "ruff",
+        "bandit",
+        "deptry",
+    ),
+}
 
 
 class TestDescribe:
@@ -60,6 +77,9 @@ class TestDescribe:
             "additionalProperties": False,
         }
         assert info.llm_permissions == _EXPECTED_PERMISSIONS
+
+    def test_check_depths_are_exact(self) -> None:
+        assert _CHECK_DEPTHS == _EXPECTED_CHECK_DEPTHS
 
 
 class TestPromptFragments:

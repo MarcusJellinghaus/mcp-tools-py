@@ -7,6 +7,7 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 
 from mcp_tools_py.code_checker_mypy.models import MypyMessage, MypyResult
 from mcp_tools_py.toolkit import PythonToolkit
+from mcp_tools_py.toolkit_checks import _CHECK_DEPTHS
 
 _NO_ISSUES = "mypy found no issues."
 _EARLY_STOP = "mypy exited with code 2, more errors may appear after these are fixed"
@@ -44,9 +45,13 @@ def _run_check(
 ) -> ActionResult:
     """Run the quick `check` action with mypy returning `mypy_result`.
 
+    Pins `quick` to mypy alone, so the tests see mypy's result without
+    another tool's summary merged in.
+
     Returns:
         The ActionResult after going through `_merge`.
     """
+    monkeypatch.setitem(_CHECK_DEPTHS, "quick", ("mypy",))
     monkeypatch.setattr(
         "mcp_tools_py.toolkit_checks.run_mypy_check",
         lambda *args, **kwargs: mypy_result,

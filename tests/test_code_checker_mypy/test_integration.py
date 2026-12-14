@@ -44,6 +44,7 @@ def _write_plugin_crash_project(project_dir: Path) -> None:
         {
             "pyproject.toml": '[tool.mypy]\nplugins = ["crash_plugin.py"]\n',
             "crash_plugin.py": _CRASH_PLUGIN,
+            "ruff.toml": "",
             "src/a_first.py": "reveal_type(1)\n",
             "src/z_last.py": (
                 "from a_first import *\ndef boom() -> None: ...\nboom()\n"

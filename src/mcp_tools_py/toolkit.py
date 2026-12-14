@@ -557,21 +557,11 @@ class PythonToolkit(Toolkit):
                     for depth in ("apply", "check")
                 },
                 "check": {
-                    "quick": ["mcp__mcp-tools-py__run_mypy_check"],
-                    "standard": [
-                        "mcp__mcp-tools-py__run_mypy_check",
-                        "mcp__mcp-tools-py__run_pylint_check",
-                    ],
-                    "full": [
-                        "mcp__mcp-tools-py__run_mypy_check",
-                        "mcp__mcp-tools-py__run_pylint_check",
-                        "mcp__mcp-tools-py__run_vulture_check",
-                        "mcp__mcp-tools-py__run_lint_imports_check",
-                        "mcp__mcp-tools-py__run_tach_check",
-                        "mcp__mcp-tools-py__run_ruff_check",
-                        "mcp__mcp-tools-py__run_bandit_check",
-                        "mcp__mcp-tools-py__run_deptry_check",
-                    ],
+                    depth: [
+                        f"mcp__mcp-tools-py__run_{tool.replace('-', '_')}_check"
+                        for tool in tools
+                    ]
+                    for depth, tools in _CHECK_DEPTHS.items()
                 },
                 "test": {
                     depth: ["mcp__mcp-tools-py__run_pytest_check"]

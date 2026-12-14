@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 from mcp_coder_utils.toolkit import ActionRequest, ActionResult
@@ -10,13 +11,14 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 from mcp_tools_py.code_checker_mypy.models import MypyResult
 from mcp_tools_py.code_checker_pylint.models import PylintResult
 from mcp_tools_py.toolkit import PythonToolkit
-from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS
+from mcp_tools_py.toolkit_checks import _CHECK_DEPTHS, _CHECK_RUNNERS
 from mcp_tools_py.toolkit_summaries import timeout_text
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT, ToolName
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests.test_toolkit_check import (
     _CLEAN_SRC,
+    _FULL_CLEAN_SUFFIX,
     _patch_full_depth_clean,
     _write_check_project,
 )
@@ -62,12 +64,10 @@ def _record_timeouts(
 
         return run
 
-    if depth == "full":
-        for tool in _OTHER_FULL_TOOLS:
-            monkeypatch.setitem(_CHECK_RUNNERS, tool, fake_runner(tool))
-        monkeypatch.setattr(
-            ToolContext, "is_tool_available", lambda self, tool_name: True
-        )
+    for tool in _CHECK_DEPTHS[depth]:
+        if tool not in ("mypy", "pylint"):
+            monkeypatch.setitem(_CHECK_RUNNERS, tool, fake_runner(cast(ToolName, tool)))
+    monkeypatch.setattr(ToolContext, "is_tool_available", lambda self, tool_name: True)
     return recorded
 
 
@@ -91,8 +91,11 @@ class TestRunCheckTimeout:
         _run_check_at(tmp_path, depth)
 
         assert recorded["mypy"] == [600]
-        if depth != "quick":
+        if depth == "full":
             assert recorded["pylint"] == [600]
+        else:
+            assert "pylint" not in recorded
+            assert recorded["ruff"] == [DEFAULT_CHECK_TIMEOUT]
 
     def test_full_other_checks_keep_default_timeout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -112,9 +115,9 @@ class TestRunCheckTimeout:
         (tmp_path / "pyproject.toml").write_text(
             "[tool.mcp-tools-py]\npylint-timeout = 45\n"
         )
-        recorded = _record_timeouts(monkeypatch, "standard")
+        recorded = _record_timeouts(monkeypatch, "full")
 
-        _run_check_at(tmp_path, "standard")
+        _run_check_at(tmp_path, "full")
 
         assert recorded["pylint"] == [45]
         assert recorded["mypy"] == [600]
@@ -130,8 +133,8 @@ class TestRunCheckTimeout:
 
         _run_check_at(tmp_path, "standard")
 
-        assert recorded["pylint"] == [30]
         assert recorded["mypy"] == [30]
+        assert recorded["ruff"] == [30]
 
 
 def _timeout_context(tmp_path: Path, toolkit_default: int | None = None) -> ToolContext:
@@ -209,13 +212,14 @@ class TestCheckErrorSummaries:
         (tmp_path / "pyproject.toml").write_text(
             "[tool.mcp-tools-py]\npylint-timeout = 300\n"
         )
+        _patch_full_depth_clean(monkeypatch)
         _patch_mypy_clean(monkeypatch)
         _patch_pylint(
             monkeypatch,
             PylintResult(1, [], error="timed out after 300 seconds", timed_out=True),
         )
         request = ActionRequest(
-            action="check", depth="standard", project_dir=tmp_path, params={}
+            action="check", depth="full", project_dir=tmp_path, params={}
         )
 
         result = PythonToolkit().run(request)
@@ -224,6 +228,7 @@ class TestCheckErrorSummaries:
         assert result.summary == (
             "mypy found no issues.; pylint timed out after 300 s (pylint-timeout "
             "= 300 in pyproject.toml [tool.mcp-tools-py]; check default 600 s)"
+            + _FULL_CLEAN_SUFFIX
         )
         assert "\n" not in result.summary
 
@@ -231,33 +236,39 @@ class TestCheckErrorSummaries:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
         _patch_mypy_clean(monkeypatch)
         _patch_pylint(monkeypatch, PylintResult(1, [], error="line one\nline two"))
         request = ActionRequest(
-            action="check", depth="standard", project_dir=tmp_path, params={}
+            action="check", depth="full", project_dir=tmp_path, params={}
         )
 
         result = PythonToolkit().run(request)
 
         assert result.status == "error"
-        assert result.summary == "mypy found no issues.; pylint: line one line two"
+        assert result.summary == (
+            "mypy found no issues.; pylint: line one line two" + _FULL_CLEAN_SUFFIX
+        )
         assert result.raw == "line one\nline two"
 
     def test_error_already_naming_the_tool_is_unchanged(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
         _patch_mypy_clean(monkeypatch)
         _patch_pylint(
             monkeypatch, PylintResult(1, [], error="Pylint exited with code 32")
         )
         request = ActionRequest(
-            action="check", depth="standard", project_dir=tmp_path, params={}
+            action="check", depth="full", project_dir=tmp_path, params={}
         )
 
         result = PythonToolkit().run(request)
 
-        assert result.summary == "mypy found no issues.; Pylint exited with code 32"
+        assert result.summary == (
+            "mypy found no issues.; Pylint exited with code 32" + _FULL_CLEAN_SUFFIX
+        )
 
     def test_deptry_without_source_dirs_has_no_argument_hint(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

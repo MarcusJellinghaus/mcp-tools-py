@@ -623,8 +623,8 @@ def _run_deptry(context: ToolContext, depth: str) -> ActionResult:
 
 
 _CHECK_DEPTHS: dict[str, tuple[str, ...]] = {
-    "quick": ("mypy",),
-    "standard": ("mypy", "pylint"),
+    "quick": ("mypy", "ruff"),
+    "standard": ("mypy", "ruff"),
     "full": (
         "mypy",
         "pylint",
@@ -651,7 +651,7 @@ _CHECK_RUNNERS: dict[str, Callable[[ToolContext, str], ActionResult]] = {
 
 
 # mypy has no cache on a fresh checkout.
-_LONG_CHECK_TIMEOUT = 600  # seconds; mypy and pylint at every check depth
+_LONG_CHECK_TIMEOUT = 600  # seconds; mypy at every check depth, pylint at full
 _LONG_CHECK_TOOLS = frozenset({"mypy", "pylint"})
 
 

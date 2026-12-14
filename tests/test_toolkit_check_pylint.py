@@ -8,14 +8,12 @@ from mcp_coder_utils.toolkit import ActionRequest
 from mcp_tools_py.code_checker_mypy.models import MypyResult
 from mcp_tools_py.code_checker_pylint.models import PylintMessage, PylintResult
 from mcp_tools_py.toolkit import PythonToolkit
-
-_CLEAN_SRC = '''"""Module docstring."""
-
-
-def add(a: int, b: int) -> int:
-    """Add two numbers."""
-    return a + b
-'''
+from tests.test_toolkit_check import (
+    _CLEAN_SRC,
+    _FULL_CLEAN_SUFFIX,
+    _patch_full_depth_clean,
+    _write_check_project,
+)
 
 _WORKERS_NOTE = "workers: 4 (auto, Windows, CPU load 48 %)"
 
@@ -32,21 +30,16 @@ _PYLINT_MESSAGE = PylintMessage(
 )
 
 
-def _write_check_project(project_dir: Path, source: str) -> None:
-    src_dir = project_dir / "src"
-    src_dir.mkdir()
-    (src_dir / "mod.py").write_text(source)
-
-
 def _pylint_summary_part(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pylint_result: PylintResult
 ) -> str:
-    """Run `check@standard` with mypy clean and pylint faked.
+    """Run `check@full` with mypy and the other tools clean and pylint faked.
 
     Returns:
         The pylint part of the merged summary.
     """
     _write_check_project(tmp_path, _CLEAN_SRC)
+    _patch_full_depth_clean(monkeypatch)
     monkeypatch.setattr(
         "mcp_tools_py.toolkit_checks.run_mypy_check",
         lambda *args, **kwargs: MypyResult(return_code=0, messages=[]),
@@ -56,14 +49,14 @@ def _pylint_summary_part(
         lambda *args, **kwargs: pylint_result,
     )
     request = ActionRequest(
-        action="check", depth="standard", project_dir=tmp_path, params={}
+        action="check", depth="full", project_dir=tmp_path, params={}
     )
 
-    result = PythonToolkit().run(request)
+    summary = PythonToolkit().run(request).summary
 
     mypy_part = "mypy found no issues.; "
-    assert result.summary.startswith(mypy_part)
-    return result.summary.removeprefix(mypy_part)
+    assert summary.startswith(mypy_part) and summary.endswith(_FULL_CLEAN_SUFFIX)
+    return summary.removeprefix(mypy_part).removesuffix(_FULL_CLEAN_SUFFIX)
 
 
 class TestRunCheckPylintWorkersNote:
