@@ -217,6 +217,10 @@ _BANDIT_FINDING = BanditMessage(
     cwe_id=78,
     cwe_link="",
 )
+_CWD_INFO = (
+    "[Info: not added to PYTHONPATH, already lint-imports' working "
+    "directory: {} — the package is importable from there without it]"
+)
 
 
 class TestRunCheckFull:
@@ -278,6 +282,66 @@ class TestRunCheckFull:
         result = PythonToolkit().run(request)
 
         assert result.status == "error"
+
+    @pytest.mark.parametrize(
+        ("report", "expected_status"),
+        [
+            (
+                _CWD_INFO.format("/work/repo")
+                + "\n=== BROKEN: 1 of 2 contracts failed ===\n"
+                "Contracts: 1 kept, 1 broken\nBroken contracts:\n"
+                "  - Layered Architecture\n",
+                "findings",
+            ),
+            (
+                _CWD_INFO.format("/work/repo")
+                + "\n=== ERROR: lint-imports output could not be parsed ===\n",
+                "error",
+            ),
+            (
+                _CWD_INFO.format("/work/repo")
+                + "\n=== PASSED ===\nContracts: 2 kept, 0 broken\n",
+                "ok",
+            ),
+            (
+                _CWD_INFO.format("/work/BROKEN_repo")
+                + "\n=== PASSED ===\nContracts: 2 kept, 0 broken\n",
+                "ok",
+            ),
+            (
+                _CWD_INFO.format("/work/ERROR_repo")
+                + "\n=== PASSED ===\nContracts: 2 kept, 0 broken\n",
+                "ok",
+            ),
+        ],
+        ids=[
+            "info-broken",
+            "info-error",
+            "info-passed",
+            "broken-in-path",
+            "error-in-path",
+        ],
+    )
+    def test_lint_imports_state_header_follows_info_lines(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        report: str,
+        expected_status: str,
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
+        monkeypatch.setattr(
+            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
+            lambda *args, **kwargs: report,
+        )
+        request = ActionRequest(
+            action="check", depth="full", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == expected_status
 
     def test_ruff_violation_is_finding_per_message(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

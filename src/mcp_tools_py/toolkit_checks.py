@@ -364,7 +364,14 @@ def _run_lint_imports(context: ToolContext, depth: str) -> ActionResult:
         timeout_seconds=context.resolve_timeout("lint-imports"),
         python_executable=str(context.environment.interpreter),
     )
-    header = next((line for line in report.splitlines() if line.strip()), "")
+    header = next(
+        (
+            line
+            for line in report.splitlines()
+            if line.strip() and not line.startswith("[Info:")
+        ),
+        "",
+    )
     if "ERROR" in header:
         return ActionResult(status="error", summary=report)
     if "BROKEN" in header:
