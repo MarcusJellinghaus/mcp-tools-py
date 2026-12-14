@@ -23,6 +23,15 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Skip `[Info:` lines when finding the lint-imports state header
+
+See [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation (parametrized test in `tests/test_toolkit_check.py` + `[Info:` skip in `_run_lint_imports`)
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review — review all changes against the plan
+- [ ] PR summary prepared
