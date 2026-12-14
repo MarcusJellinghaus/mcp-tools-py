@@ -55,7 +55,7 @@ def _with_hint(parse_error: str, extra_args: list[str] | None) -> str:
     return parse_error + _EXTRA_ARGS_HINT if extra_args else parse_error
 
 
-def _build_ruff_command(
+def build_ruff_command(
     ruff_binary: str,
     target_directories: list[str],
     select: list[str] | None = None,
@@ -108,7 +108,7 @@ def run_ruff_check_impl(
     if rejected:
         return _rejection_message(rejected)
 
-    cmd = _build_ruff_command(
+    cmd = build_ruff_command(
         ruff_binary,
         target_directories,
         select,
@@ -161,7 +161,7 @@ def run_ruff_fix_impl(
         return _rejection_message(rejected)
 
     # Pre-check to identify fixable files
-    check_cmd = _build_ruff_command(
+    check_cmd = build_ruff_command(
         ruff_binary,
         target_directories,
         select,
@@ -190,7 +190,7 @@ def run_ruff_fix_impl(
         return "No fixable violations found — no files modified."
 
     # Apply fixes
-    fix_cmd = _build_ruff_command(
+    fix_cmd = build_ruff_command(
         ruff_binary,
         target_directories,
         select,

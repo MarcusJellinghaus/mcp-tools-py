@@ -4,6 +4,29 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit check depths: `quick` and `standard` run mypy + ruff (#335)
+
+`check@quick` now runs mypy and ruff (was mypy); `check@standard` runs mypy
+and ruff (was mypy and pylint). `check@full` is unchanged and is now the only
+depth that runs pylint. With mcp-coder's default bindings the per-task check
+(`implement_task`), the final gate (`implement_final`) and both rebase
+bindings now fail on ruff findings, and the final gate and rebase no longer
+fail on pylint findings — pylint runs in each repo's CI and at `check@full`.
+`llm_permissions["check"]` follows the depths: `quick` and `standard` grant
+`run_mypy_check` and `run_ruff_check`, so rebase sessions get
+`run_ruff_check` instead of `run_pylint_check`.
+
+The toolkit's ruff run never writes files (`--no-fix --no-fix-only`, even
+with `[tool.ruff] fix = true`), and a ruff exit code 2 (e.g. a broken ruff
+config) is an `error` with ruff's stderr, no longer "no issues".
+
+A repo whose code is not ruff-clean under its own `[tool.ruff]` config fails
+its gate after upgrading. ruff runs from mcp-tools-py's environment
+(`ruff>=0.16.8`); keep the ruff version pinned in a repo's CI compatible, or
+newly stable rules can make the gate and CI disagree.
+
+---
+
 ## Toolkit error summaries name the tool and the timeout setting (#330)
 
 Every `check@*` and `test@*` error summary, and every `test@*` skipped

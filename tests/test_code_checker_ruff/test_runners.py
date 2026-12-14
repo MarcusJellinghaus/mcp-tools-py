@@ -8,7 +8,7 @@ import pytest
 
 from mcp_tools_py.code_checker_ruff.runners import (
     _STATISTICS_ERROR,
-    _build_ruff_command,
+    build_ruff_command,
     run_ruff_check_impl,
     run_ruff_fix_impl,
 )
@@ -52,10 +52,10 @@ _FIXABLE_JSON = _make_ruff_json(
 
 
 class TestBuildRuffCommand:
-    """Tests for _build_ruff_command."""
+    """Tests for build_ruff_command."""
 
     def test_basic(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src"])
+        cmd = build_ruff_command("/usr/bin/ruff", ["src"])
         assert cmd == [
             "/usr/bin/ruff",
             "check",
@@ -67,22 +67,22 @@ class TestBuildRuffCommand:
         ]
 
     def test_overrides_after_extra_args(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src"], extra_args=["--fix"])
+        cmd = build_ruff_command("/usr/bin/ruff", ["src"], extra_args=["--fix"])
         assert cmd[-4:] == ["--fix", "--no-fix", "--no-fix-only", "src"]
 
     def test_fix_appends_no_fix_only(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src"], fix=True)
+        cmd = build_ruff_command("/usr/bin/ruff", ["src"], fix=True)
         assert cmd[-2:] == ["--no-fix-only", "src"]
         assert "--no-fix" not in cmd
 
     def test_with_select(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src"], select=["D", "DOC"])
+        cmd = build_ruff_command("/usr/bin/ruff", ["src"], select=["D", "DOC"])
         assert "--select" in cmd
         idx = cmd.index("--select")
         assert cmd[idx + 1] == "D,DOC"
 
     def test_with_extra_args(self) -> None:
-        cmd = _build_ruff_command(
+        cmd = build_ruff_command(
             "/usr/bin/ruff",
             ["src"],
             extra_args=["--preview"],
@@ -90,12 +90,12 @@ class TestBuildRuffCommand:
         assert "--preview" in cmd
 
     def test_with_fix(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src"], fix=True)
+        cmd = build_ruff_command("/usr/bin/ruff", ["src"], fix=True)
         assert cmd[1] == "check"
         assert "--fix" in cmd
 
     def test_multiple_directories(self) -> None:
-        cmd = _build_ruff_command("/usr/bin/ruff", ["src", "tests"])
+        cmd = build_ruff_command("/usr/bin/ruff", ["src", "tests"])
         assert cmd[-2:] == ["src", "tests"]
 
 

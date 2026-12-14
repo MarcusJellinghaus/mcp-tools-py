@@ -29,7 +29,7 @@ def add(a: int, b: int) -> str:
     """Add two numbers."""
     return a + b
 '''
-_PYLINT_ISSUE_SRC = '''"""Module docstring."""
+_UNUSED_IMPORT_SRC = '''"""Module docstring."""
 
 import os
 
@@ -53,6 +53,7 @@ def _write_check_project(project_dir: Path, source: str) -> None:
     src_dir = project_dir / "src"
     src_dir.mkdir()
     (src_dir / "mod.py").write_text(source)
+    (project_dir / "ruff.toml").write_text("")
 
 
 class TestRunCheck:
@@ -83,8 +84,8 @@ class TestRunCheck:
         assert finding.key.count("|") == 2
         assert finding.path is not None and finding.path.endswith("mod.py")
 
-    def test_standard_merges_mypy_clean_pylint_issue(self, tmp_path: Path) -> None:
-        _write_check_project(tmp_path, _PYLINT_ISSUE_SRC)
+    def test_standard_merges_mypy_clean_ruff_issue(self, tmp_path: Path) -> None:
+        _write_check_project(tmp_path, _UNUSED_IMPORT_SRC)
         request = ActionRequest(
             action="check", depth="standard", project_dir=tmp_path, params={}
         )
@@ -93,12 +94,10 @@ class TestRunCheck:
 
         assert result.status == "findings"
         assert len(result.findings) == 1
-        assert "W0611 (1 finding)" in result.fix_text
+        assert "F401 (1 finding)" in result.fix_text
         assert "mod.py: 3 — " in result.fix_text
 
-    def test_standard_both_tools_failing_concatenates_findings(
-        self, tmp_path: Path
-    ) -> None:
+    def test_standard_mypy_and_ruff_findings_concatenate(self, tmp_path: Path) -> None:
         _write_check_project(tmp_path, _BOTH_ISSUES_SRC)
         request = ActionRequest(
             action="check", depth="standard", project_dir=tmp_path, params={}
@@ -119,13 +118,13 @@ class TestRunCheck:
             lambda *args, **kwargs: calls.append("mypy"),
         )
         monkeypatch.setattr(
-            "mcp_tools_py.toolkit_checks.get_pylint_results",
-            lambda *args, **kwargs: calls.append("pylint"),
+            "mcp_tools_py.toolkit_checks.execute_command",
+            lambda *args, **kwargs: calls.append("ruff"),
         )
         monkeypatch.setattr(
             ToolContext,
             "is_tool_available",
-            lambda self, tool_name: tool_name != "pylint",
+            lambda self, tool_name: tool_name != "ruff",
         )
         request = ActionRequest(
             action="check", depth="standard", project_dir=tmp_path, params={}
@@ -145,6 +144,13 @@ def _patch_execute_command_clean(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "mcp_tools_py.toolkit_checks.execute_command", fake_execute_command
     )
+
+
+_FULL_CLEAN_SUFFIX = (
+    "; vulture found no issues.; lint-imports found no issues.; "
+    "tach found no issues.; ruff found no issues.; bandit found no issues.; "
+    "deptry found no issues."
+)
 
 
 def _patch_full_depth_clean(monkeypatch: pytest.MonkeyPatch) -> None:

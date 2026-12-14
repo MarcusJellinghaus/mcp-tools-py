@@ -207,8 +207,8 @@ longer. If it hits the 300 s default `timeout_seconds` of `run_pytest_check`:
 
 ## `pylint_workers`
 
-Defines pylint's `--jobs` for `run_pylint_check` and the toolkit's `check@*`
-actions. If the file or the key is missing, the value is `"auto"`. The `auto`
+Defines pylint's `--jobs` for `run_pylint_check` and the toolkit's `check@full`
+action. If the file or the key is missing, the value is `"auto"`. The `auto`
 count uses the same [formula and sampling](#formula) as `pytest_workers`,
 capped at 4.
 
@@ -263,10 +263,10 @@ An ignored `config.toml` problem is appended as for `pytest_workers`
 Placement:
 
 - `run_pylint_check`: the line, a blank line, then the reply (also on errors).
-- `check@*`: appended to pylint's summary, on one line, e.g.
+- `check@full`: appended to pylint's summary, on one line, e.g.
   `pylint found no issues. workers: 4 (auto, Windows, CPU load 48 %)`. After
-  a pylint error, which can end in multi-line stderr, the line follows on a
-  line of its own.
+  a pylint error the line follows `"; "` instead of a space, so it never reads
+  as part of the error text.
 
 ### Verify and timeouts
 
@@ -274,7 +274,7 @@ Placement:
   ([Verify](#verify)).
 - The worker count never changes the timeout. A serial run on a busy machine
   is slower: raise `pylint-timeout` in
-  [`[tool.mcp-tools-py]`](pyproject-configuration.md) (`check@*` already
+  [`[tool.mcp-tools-py]`](pyproject-configuration.md) (`check@full` already
   defaults to 600 s) or set `pylint_workers`.
 
 ---
