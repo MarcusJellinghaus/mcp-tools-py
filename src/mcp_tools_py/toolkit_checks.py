@@ -233,9 +233,10 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
 
     Returns:
         "error" if target directories cannot be resolved or pylint itself
-        errored; "findings" with one Finding per message; else "ok". The
-        run's one-line `workers:` note, when set, ends the summary: after a
-        space, or on its own line after an error.
+        errored or timed out; "findings" with one Finding per message; else
+        "ok". The run's one-line `workers:` note, when set, ends the
+        summary: after a space, or after `"; "` on an error, so it never
+        reads as part of the error text.
     """
     del depth
     project_dir = str(context.project_dir)
@@ -250,27 +251,26 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
         timeout_seconds=context.resolve_timeout("pylint"),
     )
     if result.timed_out:
-        return _timed_out(context, "pylint", result.error)
-    findings = [
-        Finding(
-            key=f"{message.path}|{message.message_id}|{message.message}",
-            message=message.message,
-            path=message.path,
-            rule=message.message_id,
+        action = _timed_out(context, "pylint", result.error)
+    else:
+        findings = [
+            Finding(
+                key=f"{message.path}|{message.message_id}|{message.message}",
+                message=message.message,
+                path=message.path,
+                rule=message.message_id,
+            )
+            for message in result.messages
+        ]
+        action = _result_from_findings(
+            error=result.error,
+            findings=findings,
+            ok_summary="pylint found no issues.",
+            findings_summary=f"pylint found {len(findings)} issue(s).",
+            locations=[f"{message.path}:{message.line}" for message in result.messages],
         )
-        for message in result.messages
-    ]
-    action = _result_from_findings(
-        error=result.error,
-        findings=findings,
-        ok_summary="pylint found no issues.",
-        findings_summary=f"pylint found {len(findings)} issue(s).",
-        locations=[f"{message.path}:{message.line}" for message in result.messages],
-    )
     if result.workers_note:
-        # pylint's error text can end in multi-line stderr: the note gets its
-        # own line there, so it never reads as part of the error.
-        separator = "\n" if result.error is not None else " "
+        separator = "; " if action.status == "error" else " "
         action = replace(
             action, summary=f"{action.summary}{separator}{result.workers_note}"
         )
