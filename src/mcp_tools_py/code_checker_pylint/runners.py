@@ -3,6 +3,7 @@
 import logging
 import os
 
+from mcp_tools_py.code_checker_pylint.jobs import resolve_pylint_jobs
 from mcp_tools_py.code_checker_pylint.models import PylintResult
 from mcp_tools_py.code_checker_pylint.parsers import parse_pylint_json_output
 from mcp_tools_py.log_utils import log_function_call
@@ -74,28 +75,29 @@ def get_pylint_results(
             raw_output=None,
         )
 
+    jobs_arg, workers_note = resolve_pylint_jobs(project_dir, extra_args)
+
     logger.debug(
         "Starting pylint analysis",
         extra={
             "project_dir": project_dir,
             "extra_args": extra_args,
+            "jobs_arg": jobs_arg,
             "target_directories": valid_directories,
         },
     )
 
-    # Construct the pylint command
+    # The automatic --jobs goes before extra_args: pylint takes the last one,
+    # so a caller's --jobs in a spelling detection misses still wins.
     pylint_command = [
         python_executable,
         "-m",
         "pylint",
         "--output-format=json",
+        *([jobs_arg] if jobs_arg else []),
+        *(extra_args or []),
+        *valid_directories,
     ]
-
-    if extra_args:
-        pylint_command.extend(extra_args)
-
-    # Add all valid target directories
-    pylint_command.extend(valid_directories)
 
     # Execute the subprocess
     subprocess_result = execute_command(
@@ -109,6 +111,7 @@ def get_pylint_results(
             messages=[],
             error=f"timed out after {timeout_seconds} seconds",
             raw_output=None,
+            workers_note=workers_note,
         )
 
     # Handle subprocess execution errors
@@ -121,6 +124,7 @@ def get_pylint_results(
                 messages=[],
                 error=tool_error,
                 raw_output=None,
+                workers_note=workers_note,
             )
         error_msg = subprocess_result.execution_error
         if stderr.strip():
@@ -130,6 +134,7 @@ def get_pylint_results(
             messages=[],
             error=error_msg,
             raw_output=None,
+            workers_note=workers_note,
         )
 
     # Log subprocess results
@@ -158,12 +163,14 @@ def get_pylint_results(
             messages=[],
             error=parse_error,
             raw_output=raw_output,
+            workers_note=workers_note,
         )
 
     result = PylintResult(
         return_code=subprocess_result.return_code,
         messages=messages,
         raw_output=raw_output,
+        workers_note=workers_note,
     )
 
     logger.debug(

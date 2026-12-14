@@ -1,4 +1,4 @@
-"""Tests for the CPU sampler in workers.py: math, median and the raw wrapper."""
+"""Tests for the CPU sampler in cpu_workers.py: math, median and the raw wrapper."""
 
 import sys
 from collections.abc import Iterator
@@ -6,17 +6,17 @@ from fractions import Fraction
 
 import pytest
 
-from mcp_tools_py.code_checker_pytest import workers
-from mcp_tools_py.code_checker_pytest.workers import (
+from mcp_tools_py.utils import cpu_workers
+from mcp_tools_py.utils.cpu_workers import (
     SystemTimes,
     idle_fraction,
     sample_idle,
     workers_for,
 )
-from mcp_tools_py.code_checker_pytest.workers import (
+from mcp_tools_py.utils.cpu_workers import (
     _get_system_times as real_get_system_times,
 )
-from mcp_tools_py.code_checker_pytest.workers import _is_windows as real_is_windows
+from mcp_tools_py.utils.cpu_workers import _is_windows as real_is_windows
 
 
 def _readings(deltas: list[tuple[int, int, int]]) -> list[SystemTimes]:
@@ -32,9 +32,9 @@ def _readings(deltas: list[tuple[int, int, int]]) -> list[SystemTimes]:
 def _patch_readings(
     monkeypatch: pytest.MonkeyPatch, readings: list[SystemTimes | None]
 ) -> None:
-    """Make workers._get_system_times return *readings* in order."""
+    """Make cpu_workers._get_system_times return *readings* in order."""
     iterator: Iterator[SystemTimes | None] = iter(readings)
-    monkeypatch.setattr(workers, "_get_system_times", lambda: next(iterator))
+    monkeypatch.setattr(cpu_workers, "_get_system_times", lambda: next(iterator))
 
 
 @pytest.mark.parametrize(
@@ -86,7 +86,7 @@ def test_sample_idle_zero_delta_is_none(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_autouse_default_does_not_sample() -> None:
-    assert workers._is_windows() is False
+    assert cpu_workers._is_windows() is False
     assert sample_idle(interval=0) is None
 
 

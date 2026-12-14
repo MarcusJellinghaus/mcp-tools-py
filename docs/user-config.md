@@ -11,14 +11,15 @@ Machine-wide settings for mcp-tools-py, kept in mcp-coder's user config.
 ```toml
 [mcp_tools_py]
 pytest_workers = "auto"   # "auto" | "all" | integer >= 0 (0 = serial)
+pylint_workers = "auto"   # "auto" | "all" | integer >= 0 (0 = serial)
 ```
 
 - This is the **user** section `[mcp_tools_py]`. It is distinct from the
   **project** section `[tool.mcp-tools-py]` in `pyproject.toml`
   ([Project Configuration](pyproject-configuration.md)).
-- The file is read on every pytest run, so a change applies without
+- The file is read on every pytest and pylint run, so a change applies without
   restarting the server.
-- There is no env var and no server flag for this setting.
+- There is no env var and no server flag for these settings.
 
 ---
 
@@ -157,6 +158,8 @@ hints meant for parallel runs (the `addopts` line on a deselected run, the
 
 ## Invalid values and files
 
+Applies to `pytest_workers` and `pylint_workers` alike.
+
 - **Missing file:** silent; the value is `auto`.
 - **Invalid value** (anything other than `"auto"`, `"all"` or an integer
   ≥ 0), **unreadable file** or **invalid TOML:** a warning in the server log,
@@ -175,7 +178,9 @@ the server log.
 ## Verify
 
 `PythonToolkit.verify()` has a `pytest_workers` item for `action` `None` and
-`"test"`. It reads `config.toml` but never samples the CPU.
+`"test"`, and a `pylint_workers` item for `action` `None` and `"check"`. Both
+read `config.toml` but never sample the CPU. The table shows `pytest_workers`;
+the `pylint_workers` item reports the same way with its own key.
 
 | Status | Message | Hint |
 |---|---|---|
@@ -200,6 +205,80 @@ longer. If it hits the 300 s default `timeout_seconds` of `run_pytest_check`:
 
 ---
 
+## `pylint_workers`
+
+Defines pylint's `--jobs` for `run_pylint_check` and the toolkit's `check@*`
+actions. If the file or the key is missing, the value is `"auto"`. The `auto`
+count uses the same [formula and sampling](#formula) as `pytest_workers`,
+capped at 4.
+
+| Value | Windows | Other OS |
+|---|---|---|
+| `"auto"` (default) | formula capped at 4 → `--jobs=N`; serial (`n < 2`) → `--jobs=1` | no `--jobs` (pylint's default, serial) |
+| `"all"` | `--jobs=0` (pylint counts the CPUs) | `--jobs=0` |
+| integer `N` | `--jobs=max(N, 1)`, not capped | `--jobs=max(N, 1)`, not capped |
+
+- pylint's own `--jobs 0` means *all CPUs*, the opposite of
+  `pytest_workers = 0`. `pylint_workers = 0` means serial and is sent as
+  `--jobs=1`, never as `--jobs=0`.
+- If sampling fails on Windows, no `--jobs` is added (pylint's default).
+- **Why the cap of 4:** more than 4 workers showed no measured gain, and small
+  targets pay about 2 s of worker startup.
+
+### Resolution order
+
+For one pylint run, the first match wins:
+
+1. `--jobs` / `-j` in the caller's `extra_args`, in every spelling pylint
+   accepts: `--jobs N`, `--jobs=N`, the prefixes `--j`, `--jo`, `--job` (with
+   or without `=`, e.g. `--job=2`), `-j N`, `-jN`.
+2. `jobs` in the project's `pyproject.toml`, directly under `[tool.pylint]` or
+   in any `[tool.pylint.*]` sub-table.
+3. `pylint_workers` in `config.toml`.
+4. `auto`.
+
+Steps 1 and 2 add no `--jobs` and never sample the CPU. The automatic
+`--jobs=N` goes before `extra_args`, so a caller's `--jobs` always wins, even
+in a spelling detection misses (pylint uses the last one).
+
+### Reporting
+
+Every pylint reply carries a `workers:` line, on every OS. A count of `1` is
+shown as `serial`.
+
+| Situation | Line | Argument |
+|---|---|---|
+| `auto`, Windows | `workers: 4 (auto, Windows, CPU load 48 %)` | `--jobs=4` |
+| `auto`, Windows, `n < 2` | `workers: serial (auto, Windows, CPU load 92 %)` | `--jobs=1` |
+| `auto`, Windows, sampling failed | `workers: pylint default (auto, Windows, CPU load unavailable)` | none |
+| `auto`, other OS | `workers: pylint default (auto, not Windows)` | none |
+| `"all"` | `workers: all CPUs (all, config.toml)` | `--jobs=0` |
+| integer | `workers: 6 (config.toml)`, `workers: serial (config.toml)` | `--jobs=6`, `--jobs=1` |
+| `extra_args` | `workers: --jobs=2 (extra_args)` | none (the caller's own) |
+| `pyproject.toml` | `workers: jobs = 2 (pyproject.toml)` | none (pylint reads it) |
+
+An ignored `config.toml` problem is appended as for `pytest_workers`
+([below](#invalid-values-and-files)).
+
+Placement:
+
+- `run_pylint_check`: the line, a blank line, then the reply (also on errors).
+- `check@*`: appended to pylint's summary, on one line, e.g.
+  `pylint found no issues. workers: 4 (auto, Windows, CPU load 48 %)`. After
+  a pylint error, which can end in multi-line stderr, the line follows on a
+  line of its own.
+
+### Verify and timeouts
+
+- `verify()` has a `pylint_workers` item for `action` `None` and `"check"`
+  ([Verify](#verify)).
+- The worker count never changes the timeout. A serial run on a busy machine
+  is slower: raise `pylint-timeout` in
+  [`[tool.mcp-tools-py]`](pyproject-configuration.md) (`check@*` already
+  defaults to 600 s) or set `pylint_workers`.
+
+---
+
 ## Known limitations
 
 - **pytest config outside `pyproject.toml`:** a `-n auto` in `pytest.ini`,
@@ -211,3 +290,10 @@ longer. If it hits the 300 s default `timeout_seconds` of `run_pytest_check`:
   count when something else decides the count: a project `conftest.py`
   implementing `pytest_xdist_auto_num_workers` (overrides the variable),
   `--maxprocesses` (caps the count) or `--pdb` (forces serial).
+- **pylint config outside `pyproject.toml`:** `jobs` in `.pylintrc`,
+  `pylintrc`, `setup.cfg`, `tox.ini` or a file passed via `--rcfile` is not
+  seen; the automatic `--jobs` then overrides it. Set `pylint_workers` or pass
+  `--jobs` in `extra_args`.
+- **pylint: requested, not actual, count:** if multiprocessing is unavailable,
+  pylint falls back to one process and says so only on stderr; the `workers:`
+  line shows the requested count.

@@ -541,7 +541,7 @@ class TestServerPylintMaxIssues:
         ):
             mock_tool = MagicMock()
             mock_fastmcp.return_value.tool.return_value = mock_tool
-            mock_get_pylint_prompt.return_value = "some issues"
+            mock_get_pylint_prompt.return_value = ("some issues", None)
 
             from mcp_tools_py.server import ToolServer
 
@@ -569,7 +569,7 @@ class TestServerPylintMaxIssues:
         ):
             mock_tool = MagicMock()
             mock_fastmcp.return_value.tool.return_value = mock_tool
-            mock_get_pylint_prompt.return_value = None
+            mock_get_pylint_prompt.return_value = (None, None)
 
             from mcp_tools_py.server import ToolServer
 

@@ -45,7 +45,6 @@ from mcp_tools_py.code_checker_pytest.pytest_config import (
 )
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.verdict import RunVerdict
-from mcp_tools_py.code_checker_pytest.workers import pytest_workers_verify
 from mcp_tools_py.formatter.runner import (
     resolve_steps,
     run_format_code,
@@ -64,6 +63,7 @@ from mcp_tools_py.toolkit_pytest import (
     run_unattended,
     unattended_groups,
 )
+from mcp_tools_py.utils.cpu_workers import workers_verify
 from mcp_tools_py.utils.environment_info import TOOL_MODULES
 from mcp_tools_py.utils.project_config import (
     resolve_coverage_source,
@@ -577,11 +577,11 @@ class PythonToolkit(Toolkit):
     def verify(self, project_dir: Path, action: str | None = None) -> list[VerifyItem]:
         """Check that the tools `action` drives are available.
 
-        - None: every tool, pytest-json-report, pytest-cov, pytest_workers,
-          plus "formatter".
+        - None: every tool, pylint_workers, pytest-json-report, pytest-cov,
+          pytest_workers, plus "formatter".
         - "format": "formatter" plus the tools of the resolved formatter
           steps (none when no formatter resolves).
-        - "check": the tools of the `full` check depth.
+        - "check": the tools of the `full` check depth, plus pylint_workers.
         - "test": pytest, pytest-json-report, pytest-cov, pytest_workers,
           plus one "warning" item per empty `test@unattended` integration
           group (see `_marker_group_items`).
@@ -625,14 +625,20 @@ class PythonToolkit(Toolkit):
         distribution_items = (
             [
                 *_distribution_items(context),
-                VerifyItem("pytest_workers", *pytest_workers_verify()),
+                VerifyItem("pytest_workers", *workers_verify("pytest_workers")),
             ]
             if action in (None, "test")
+            else []
+        )
+        workers_items = (
+            [VerifyItem("pylint_workers", *workers_verify("pylint_workers"))]
+            if action in (None, "check")
             else []
         )
         marker_items = _marker_group_items(context) if action == "test" else []
         return (
             [_tool_item(context, tool) for tool in tools]
+            + workers_items
             + distribution_items
             + formatter_items
             + marker_items

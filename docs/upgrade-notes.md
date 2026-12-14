@@ -4,6 +4,18 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## pylint runs in parallel on Windows, sized by CPU load (#333)
+
+On Windows, `run_pylint_check` and `check@full` now pass a load-sized `--jobs`
+(up to 4) by default, for every user. `pylint_workers = 0` in
+`~/.mcp_coder/config.toml` restores serial runs. Every pylint reply gets a
+`workers:` line, also on other operating systems, where pylint stays serial by
+default. An explicit `--jobs` in `extra_args` or `jobs` in `[tool.pylint.*]` of
+`pyproject.toml` is left alone. New verify item `pylint_workers`. See
+[User Configuration](user-config.md#pylint_workers).
+
+---
+
 ## Toolkit test@unattended: one WARNING for an empty marker group (#328)
 
 An integration marker group of `test@unattended` that selects no tests now

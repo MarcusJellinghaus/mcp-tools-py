@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from mcp_tools_py.code_checker_pytest import workers
 from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     effective_config,
@@ -21,7 +20,6 @@ from mcp_tools_py.code_checker_pytest.workers import (
 
 UserConfig = Callable[[str], Path]
 SetIdle = Callable[[Fraction | None], MagicMock]
-_CPU_COUNT = "mcp_tools_py.code_checker_pytest.workers.os.cpu_count"
 
 
 def _effective(
@@ -40,21 +38,6 @@ def _effective(
 
 def _config(value: str) -> str:
     return f"[mcp_tools_py]\npytest_workers = {value}\n"
-
-
-@pytest.fixture
-def windows(monkeypatch: pytest.MonkeyPatch) -> SetIdle:
-    """Pretend to be Windows with 24 logical CPUs; the call sets the sampled idle."""
-    monkeypatch.setattr(workers, "_is_windows", lambda: True)
-    monkeypatch.setattr(_CPU_COUNT, lambda: 24)
-
-    def set_idle(idle: Fraction | None) -> MagicMock:
-        sampler = MagicMock(return_value=idle)
-        monkeypatch.setattr(workers, "sample_idle", sampler)
-        return sampler
-
-    set_idle(Fraction(1, 2))
-    return set_idle
 
 
 class TestNoAutoN:
@@ -252,7 +235,7 @@ class TestWindowsSizing:
     def test_cpu_count_unavailable(
         self, tmp_path: Path, windows: SetIdle, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(_CPU_COUNT, lambda: None)
+        monkeypatch.setattr("mcp_tools_py.utils.cpu_workers.os.cpu_count", lambda: None)
         plan = resolve_workers(_effective(tmp_path, ["-n", "auto"]), None)
         assert plan == WorkersPlan(
             None, False, "workers: xdist default (auto, Windows, CPU load unavailable)"

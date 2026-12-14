@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,7 +19,7 @@ from mcp_tools_py.utils.tool_context import CONSOLE_SCRIPT_TOOLS, ToolContext
 from tests.test_tool_availability._helpers import _dummy_python
 
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
-_WORKERS = "mcp_tools_py.code_checker_pytest.workers"
+_WORKERS = "mcp_tools_py.utils.cpu_workers"
 _NO_USER_CONFIG = Path(__file__).parent / "_no_user_config" / "config.toml"
 
 
@@ -166,11 +167,36 @@ def _clear_environment_info_cache() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_pytest_workers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never read the developer's ~/.mcp_coder/config.toml or sample the real CPU."""
+def _isolate_cpu_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never read the developer's config.toml or sample the real CPU, for every tool.
+
+    These are only called inside cpu_workers, so one patch target isolates
+    every tool's worker sizing.
+    """
     monkeypatch.setattr(f"{_WORKERS}._config_path", lambda: _NO_USER_CONFIG)
     monkeypatch.setattr(f"{_WORKERS}._is_windows", lambda: False)
     monkeypatch.setattr(f"{_WORKERS}._get_system_times", lambda: None)
+
+
+@pytest.fixture
+def windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Fraction | None], MagicMock]:
+    """Pretend to be Windows with 24 logical CPUs; the call sets the sampled idle.
+
+    The default sampled idle share is 1/2. Calling the returned function
+    replaces it and returns the sampler mock.
+    """
+    monkeypatch.setattr(f"{_WORKERS}._is_windows", lambda: True)
+    monkeypatch.setattr(f"{_WORKERS}.os.cpu_count", lambda: 24)
+
+    def set_idle(idle: Fraction | None) -> MagicMock:
+        sampler = MagicMock(return_value=idle)
+        monkeypatch.setattr(f"{_WORKERS}.sample_idle", sampler)
+        return sampler
+
+    set_idle(Fraction(1, 2))
+    return set_idle
 
 
 @pytest.fixture

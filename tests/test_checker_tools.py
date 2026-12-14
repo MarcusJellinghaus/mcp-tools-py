@@ -328,7 +328,7 @@ def test_pylint_auto_detects_directories(tool_context: ToolContext) -> None:
         ),
         patch(
             "mcp_tools_py.checker_tools.pylint_tool.get_pylint_prompt",
-            return_value=None,
+            return_value=(None, None),
         ) as mock_prompt,
     ):
         run_pylint()
@@ -360,7 +360,7 @@ def test_pylint_passes_default_timeout(tool_context: ToolContext) -> None:
         ),
         patch(
             "mcp_tools_py.checker_tools.pylint_tool.get_pylint_prompt",
-            return_value=None,
+            return_value=(None, None),
         ) as mock_prompt,
     ):
         run_pylint()
@@ -385,7 +385,7 @@ def test_pylint_invalid_timeout_returns_message(tool_context: ToolContext) -> No
         ),
         patch(
             "mcp_tools_py.checker_tools.pylint_tool.get_pylint_prompt",
-            return_value=None,
+            return_value=(None, None),
         ) as mock_prompt,
     ):
         result = run_pylint()
