@@ -751,13 +751,8 @@ def _run_check(context: ToolContext, depth: str) -> ActionResult:
                 status="error", summary=context.unavailable_message(tool)
             )
     long_context = replace(context, toolkit_default_timeout=_LONG_CHECK_TIMEOUT)
-    results = [
-        _name_error(
-            tool,
-            _CHECK_RUNNERS[tool](
-                long_context if tool in _LONG_CHECK_TOOLS else context, depth
-            ),
-        )
-        for tool in tools
-    ]
+    results = []
+    for tool in tools:
+        tool_context = long_context if tool in _LONG_CHECK_TOOLS else context
+        results.append(_name_error(tool, _CHECK_RUNNERS[tool](tool_context, depth)))
     return _merge(results)
