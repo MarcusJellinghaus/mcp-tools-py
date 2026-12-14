@@ -279,6 +279,46 @@ class TestRunCheckFull:
 
         assert result.status == "error"
 
+    @pytest.mark.parametrize(
+        ("state", "expected_status"),
+        [("BROKEN", "findings"), ("ERROR", "error"), ("PASSED", "ok")],
+    )
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            "[Info: stripped --verbose]\n",
+            "\n  [Info: ERROR is a diagnostic word, not the state]\n"
+            "\n[Info: BROKEN is also not the state]\n\n",
+        ],
+    )
+    def test_lint_imports_info_lines_do_not_hide_state(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        state: str,
+        expected_status: str,
+        prefix: str,
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
+        report = f"{prefix}=== {state}: lint-imports result ===\n"
+        monkeypatch.setattr(
+            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
+            lambda *args, **kwargs: report,
+        )
+        result = PythonToolkit().run(
+            ActionRequest(action="check", depth="full", project_dir=tmp_path, params={})
+        )
+        assert result.status == expected_status
+        if state == "BROKEN":
+            assert len(result.findings) == 1
+            assert result.findings[0].message == report
+            assert result.fix_text == report
+        elif state == "ERROR":
+            assert report in result.summary
+        else:
+            assert result.findings == []
+
     def test_ruff_violation_is_finding_per_message(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
