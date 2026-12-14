@@ -264,7 +264,9 @@ Placement:
 
 - `run_pylint_check`: the line, a blank line, then the reply (also on errors).
 - `check@*`: appended to pylint's summary, on one line, e.g.
-  `pylint found no issues. workers: 4 (auto, Windows, CPU load 48 %)`.
+  `pylint found no issues. workers: 4 (auto, Windows, CPU load 48 %)`. After
+  a pylint error, which can end in multi-line stderr, the line follows on a
+  line of its own.
 
 ### Verify and timeouts
 

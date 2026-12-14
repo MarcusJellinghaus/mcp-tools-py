@@ -238,7 +238,8 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
     Returns:
         "error" if target directories cannot be resolved or pylint itself
         errored; "findings" with one Finding per message; else "ok". The
-        run's one-line `workers:` note, when set, ends the summary.
+        run's one-line `workers:` note, when set, ends the summary: after a
+        space, or on its own line after an error.
     """
     del depth
     project_dir = str(context.project_dir)
@@ -269,7 +270,12 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
         locations=[f"{message.path}:{message.line}" for message in result.messages],
     )
     if result.workers_note:
-        action = replace(action, summary=f"{action.summary} {result.workers_note}")
+        # pylint's error text can end in multi-line stderr: the note gets its
+        # own line there, so it never reads as part of the error.
+        separator = "\n" if result.error is not None else " "
+        action = replace(
+            action, summary=f"{action.summary}{separator}{result.workers_note}"
+        )
     return action
 
 

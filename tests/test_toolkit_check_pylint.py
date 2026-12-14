@@ -61,9 +61,9 @@ def _pylint_summary_part(
 
     result = PythonToolkit().run(request)
 
-    parts = [p for p in result.summary.split("; ") if p.startswith("pylint")]
-    assert len(parts) == 1
-    return parts[0]
+    mypy_part = "mypy found no issues.; "
+    assert result.summary.startswith(mypy_part)
+    return result.summary.removeprefix(mypy_part)
 
 
 class TestRunCheckPylintWorkersNote:
@@ -87,15 +87,25 @@ class TestRunCheckPylintWorkersNote:
         )
         assert part == f"pylint found 1 issue(s). {_WORKERS_NOTE}"
 
-    def test_error_summary_ends_with_note(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "error",
+        [
+            "timed out after 600 seconds",
+            "Process failed with exit code 1 stderr: Traceback (most recent call"
+            ' last):\n  File "pylint", line 1\nRuntimeError: worker crashed',
+        ],
+        ids=["timeout", "execution-error-multiline-stderr"],
+    )
+    def test_error_summary_puts_note_on_own_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str
     ) -> None:
         part = _pylint_summary_part(
             tmp_path,
             monkeypatch,
-            PylintResult(1, [], error="pylint timed out", workers_note=_WORKERS_NOTE),
+            PylintResult(1, [], error=error, workers_note=_WORKERS_NOTE),
         )
-        assert part == f"pylint timed out {_WORKERS_NOTE}"
+        assert part == f"{error}\n{_WORKERS_NOTE}"
+        assert part.splitlines()[-1] == _WORKERS_NOTE
 
     def test_no_note_leaves_summary_unchanged(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
