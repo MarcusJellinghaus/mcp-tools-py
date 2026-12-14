@@ -112,6 +112,7 @@ def get_pylint_results(
             error=f"timed out after {timeout_seconds} seconds",
             raw_output=None,
             workers_note=workers_note,
+            timed_out=True,
         )
 
     # Handle subprocess execution errors

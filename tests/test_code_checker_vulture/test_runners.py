@@ -150,6 +150,7 @@ def test_run_vulture_timeout_reports_timeout(mock_exec: Any) -> None:
 
     assert result.error == "vulture timed out after 45 seconds."
     assert result.messages == []
+    assert result.timed_out is True
 
 
 @patch(f"{MODULE_PATH}.execute_command")
@@ -167,6 +168,7 @@ def test_run_vulture_execution_error_reports_failure(mock_exec: Any) -> None:
 
     assert result.error == "vulture failed to run: PermissionError: vulture"
     assert result.messages == []
+    assert result.timed_out is False
 
 
 @patch(f"{MODULE_PATH}.execute_command")

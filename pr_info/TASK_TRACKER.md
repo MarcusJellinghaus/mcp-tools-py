@@ -33,9 +33,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 ### Step 2: `timed_out` flag on six runner result models
 [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ### Step 3: lint-imports structured report (`LintImportsReport`, `lint_imports_report`)
 [step_3.md](./steps/step_3.md)

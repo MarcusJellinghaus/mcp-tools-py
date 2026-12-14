@@ -86,6 +86,7 @@ def test_run_tach_timeout_reports_timeout(mock_exec: Any) -> None:
     )
 
     assert result.error == "tach check timed out after 45 seconds."
+    assert result.timed_out is True
 
 
 @patch(f"{MODULE_PATH}.execute_command")
@@ -98,6 +99,7 @@ def test_run_tach_execution_error_reports_failure(mock_exec: Any) -> None:
     result = run_tach_check(tach_binary="/usr/bin/tach", project_dir="/project")
 
     assert result.error == "tach check failed to run: FileNotFoundError: tach"
+    assert result.timed_out is False
 
 
 @patch(f"{MODULE_PATH}.execute_command")

@@ -209,6 +209,7 @@ class TestRunBanditCheckImpl:
         assert result.messages == []
         assert result.error is not None
         assert "bandit not found" in result.error
+        assert result.timed_out is False
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -226,9 +227,8 @@ class TestRunBanditCheckImpl:
 
         assert result.return_code == -1
         assert result.messages == []
-        assert result.error is not None
-        assert "timed out" in result.error
-        assert "45" in result.error
+        assert result.error == "timed out after 45 seconds"
+        assert result.timed_out is True
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")

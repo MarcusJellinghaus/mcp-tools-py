@@ -26,3 +26,4 @@ class BanditResult(NamedTuple):
     errors: list[str]
     error: str | None = None
     raw_output: str | None = None
+    timed_out: bool = False

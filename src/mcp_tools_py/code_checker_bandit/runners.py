@@ -77,6 +77,7 @@ def run_bandit_check_impl(
                 messages=[],
                 errors=[],
                 error=f"timed out after {timeout_seconds} seconds",
+                timed_out=True,
             )
 
         if result.execution_error:

@@ -221,6 +221,7 @@ class TestRunDeptryCheckImpl:
         assert result.error == (
             "deptry exited with code 2: Error: No such option: --bogus"
         )
+        assert result.timed_out is False
 
     @patch(f"{MODULE_PATH}.execute_command")
     def test_unparsable_file_is_error(self, mock_exec: Any, tmp_path: Path) -> None:
@@ -245,6 +246,7 @@ class TestRunDeptryCheckImpl:
         assert result.return_code == -1
         assert result.messages == []
         assert result.error == "timed out after 45 seconds"
+        assert result.timed_out is True
 
     @patch(f"{MODULE_PATH}.execute_command")
     def test_execution_error(self, mock_exec: Any, tmp_path: Path) -> None:

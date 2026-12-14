@@ -236,6 +236,21 @@ class TestMypyTimeoutMessage:
         assert "timeout_seconds" in error
 
     @patch("mcp_tools_py.code_checker_mypy.runners.execute_command")
+    def test_timeout_sets_timed_out_flag(self, mock_exec: Any, tmp_path: Path) -> None:
+        mock_exec.return_value = make_command_result(return_code=1, timed_out=True)
+
+        result = run_mypy_check(
+            project_dir=str(tmp_path),
+            python_executable=sys.executable,
+            target_directories=["."],
+            timeout_seconds=7,
+        )
+
+        assert result.timed_out is True
+        assert result.error is not None
+        assert result.error.splitlines()[0] == "timed out after 7 seconds"
+
+    @patch("mcp_tools_py.code_checker_mypy.runners.execute_command")
     def test_timeout_message_reports_cache_state(
         self, mock_exec: Any, tmp_path: Path
     ) -> None:
@@ -518,6 +533,7 @@ class TestMypyExitReporting:
         assert result.error == expected_error
         assert len(result.messages) == expected_messages
         assert result.stderr == expected_stderr
+        assert result.timed_out is False
 
     @pytest.mark.parametrize(
         "return_code, stdout",

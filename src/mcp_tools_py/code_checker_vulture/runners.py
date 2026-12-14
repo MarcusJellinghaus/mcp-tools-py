@@ -14,13 +14,15 @@ from mcp_tools_py.utils.subprocess_runner import execute_command
 class VultureResult(NamedTuple):
     """Outcome of a vulture run.
 
-    `error` is set when vulture timed out or failed to run; `unparsed` holds
-    output lines that are not findings (stderr, --make-whitelist output).
+    `error` is set when vulture timed out or failed to run, and `timed_out`
+    tells the two apart; `unparsed` holds output lines that are not findings
+    (stderr, --make-whitelist output).
     """
 
     error: str | None
     messages: list[VultureMessage]
     unparsed: list[str]
+    timed_out: bool = False
 
 
 def run_vulture_check(
@@ -61,7 +63,10 @@ def run_vulture_check(
 
     if result.timed_out:
         return VultureResult(
-            f"vulture timed out after {timeout_seconds} seconds.", [], []
+            f"vulture timed out after {timeout_seconds} seconds.",
+            [],
+            [],
+            timed_out=True,
         )
     if result.execution_error:
         return VultureResult(f"vulture failed to run: {result.execution_error}", [], [])

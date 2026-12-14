@@ -10,14 +10,16 @@ from mcp_tools_py.utils.subprocess_runner import execute_command
 class TachResult(NamedTuple):
     """Outcome of a `tach check` run.
 
-    `error` is set when tach timed out or failed to run; `raw` holds the
-    combined output when it could not be parsed.
+    `error` is set when tach timed out or failed to run, and `timed_out`
+    tells the two apart; `raw` holds the combined output when it could not
+    be parsed.
     """
 
     error: str | None
     return_code: int
     diagnostics: list[TachDiagnostic]
     raw: str | None
+    timed_out: bool = False
 
 
 def run_tach_check(
@@ -46,6 +48,7 @@ def run_tach_check(
             result.return_code,
             [],
             None,
+            timed_out=True,
         )
     if result.execution_error:
         return TachResult(
