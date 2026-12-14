@@ -11,6 +11,7 @@ from mcp_tools_py.code_checker_lint_imports.runners import lint_imports_report
 from mcp_tools_py.code_checker_mypy.reporting import format_hint_lines, run_signals
 from mcp_tools_py.code_checker_mypy.runners import run_mypy_check
 from mcp_tools_py.code_checker_pylint.runners import get_pylint_results
+from mcp_tools_py.code_checker_ruff.runners import build_ruff_command
 from mcp_tools_py.code_checker_tach.reporting import format_tach_report
 from mcp_tools_py.code_checker_tach.runners import run_tach_check
 from mcp_tools_py.code_checker_vulture.runners import run_vulture_check
@@ -475,10 +476,14 @@ def _run_ruff(context: ToolContext, depth: str) -> ActionResult:
     `depth` is accepted but unused, so the signature matches every other
     `_CHECK_RUNNERS` entry.
 
+    The command carries `--no-fix --no-fix-only`, so the check never writes
+    files, whatever the project's ruff configuration says.
+
     Returns:
         "error" if target directories cannot be resolved, ruff timed
-        out/failed to run, or its JSON output could not be parsed;
-        "findings" with one Finding per message; else "ok".
+        out/failed to run, exited with code 2 (summary: its stderr, or
+        "ruff exited with code 2"), or its JSON output could not be
+        parsed; "findings" with one Finding per message; else "ok".
     """
     del depth
     project_dir = str(context.project_dir)
@@ -492,7 +497,7 @@ def _run_ruff(context: ToolContext, depth: str) -> ActionResult:
 
     timeout_seconds = context.resolve_timeout("ruff")
     result = execute_command(
-        [str(binary), "check", "--output-format", "json", *dirs],
+        build_ruff_command(str(binary), dirs),
         cwd=project_dir,
         timeout_seconds=timeout_seconds,
     )
@@ -501,6 +506,11 @@ def _run_ruff(context: ToolContext, depth: str) -> ActionResult:
     if result.execution_error:
         return ActionResult(
             status="error", summary=f"ruff failed to run: {result.execution_error}"
+        )
+    if result.return_code == 2:
+        return ActionResult(
+            status="error",
+            summary=result.stderr.strip() or "ruff exited with code 2",
         )
 
     messages, parse_error = parse_ruff_json_output(result.stdout, project_dir)
