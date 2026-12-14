@@ -81,8 +81,8 @@ def resolve_report_chars(value: str) -> tuple[frozenset[str], str]:
         in first-seen order.
     """
     opts = ""
-    for char in value:
-        char = char.lower() if char in "FS" else char
+    for letter in value:
+        char = letter.lower() if letter in "FS" else letter
         if char == "a":
             opts = "sxXEfw"
         elif char == "A":
