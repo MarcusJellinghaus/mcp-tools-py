@@ -4,6 +4,27 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit error summaries name the tool and the timeout setting (#330)
+
+Every `check@*` and `test@*` error summary, and every `test@*` skipped
+summary, is one line and names its tool. Details — mypy's cache and command
+lines, pytest's `Command:` line and output snippets, problem lists — move to
+`raw`. A timeout reads `<tool> timed out after N s (<source>)`, naming the
+`[tool.mcp-tools-py]` key that set the limit and the default. `test@*` error
+and skipped summaries put the headline first and the notes (workers, test
+paths, unattended group lines) after it, joined by `"; "`; at
+`test@unattended` the failing group's line is replaced by
+`pytest (group <name>) …`, so error and skipped runs no longer have one line
+per group (#315). Advice meant for MCP tool calls (`Retry with a larger
+timeout_seconds`, `-k` in `extra_args`, `-n 0`, `Pass … explicitly.`) no
+longer appears in toolkit summaries. The direct MCP tools are unchanged.
+
+```
+check@standard: mypy found no issues.; pylint timed out after 300 s (pylint-timeout = 300 in pyproject.toml [tool.mcp-tools-py]; check default 600 s)
+```
+
+---
+
 ## pylint runs in parallel on Windows, sized by CPU load (#333)
 
 On Windows, `run_pylint_check` and `check@full` now pass a load-sized `--jobs`

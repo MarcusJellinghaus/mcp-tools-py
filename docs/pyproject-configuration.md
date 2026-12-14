@@ -30,6 +30,12 @@ tool argument  →  <tool>-timeout  →  check-timeout  →  --check-timeout  �
 that one program. The `--check-timeout` CLI option is server-wide — there are no
 per-tool CLI flags, so a per-project value always wins over it.
 
+In toolkit summaries (`check@*`, `test@*`) a timeout names the key that won,
+if any, then the default — `check default 600 s` for mypy and
+pylint, `default 120 s` for the other check tools, `test default 1800 s` or
+`pytest default 300 s` for pytest, or `--check-timeout N s` when that option
+is set — so the reader knows which key to raise.
+
 ### Per-tool keys
 
 `mypy-timeout`, `pylint-timeout`, `pytest-timeout`, `deptry-timeout`, `ruff-timeout`,

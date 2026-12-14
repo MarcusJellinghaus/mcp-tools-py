@@ -82,9 +82,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 ### Step 9: Docs and upgrade note
 [step_9.md](./steps/step_9.md)
 
-- [ ] Implementation (docs: `docs/upgrade-notes.md`, `docs/pyproject-configuration.md`)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (docs: `docs/upgrade-notes.md`, `docs/pyproject-configuration.md`)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
