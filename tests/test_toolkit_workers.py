@@ -85,13 +85,15 @@ class TestWorkersNote:
         result = _run_with(tmp_path, _error_results(["problem"], 3))
 
         assert result.status == "error"
-        assert result.summary.startswith(f"{_NOTE}\n\n")
+        assert result.summary.endswith(f"; {_NOTE}")
+        assert "\n" not in result.summary
 
     def test_skipped_carries_workers_note(self, tmp_path: Path) -> None:
         result = _run_with(tmp_path, _error_results(["No Tests Found: none"], 5))
 
         assert result.status == "skipped"
-        assert result.summary.startswith(f"{_NOTE}\n\n")
+        assert result.summary.endswith(f"; {_NOTE}")
+        assert "\n" not in result.summary
 
 
 def _write_coverage_project(project_dir: Path) -> None:

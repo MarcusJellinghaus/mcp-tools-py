@@ -39,6 +39,7 @@ class DeptryResult(NamedTuple):
     messages: list[DeptryMessage]
     error: str | None = None
     raw_output: str | None = None
+    timed_out: bool = False
 
 
 def _require_str(value: Any) -> str:
@@ -190,6 +191,7 @@ def run_deptry_check_impl(
                 return_code=-1,
                 messages=[],
                 error=f"timed out after {timeout_seconds} seconds",
+                timed_out=True,
             )
 
         if result.execution_error:

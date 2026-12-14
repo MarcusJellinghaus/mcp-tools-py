@@ -37,6 +37,7 @@ class PylintResult(NamedTuple):
     error: str | None = None  # Capture any execution errors
     raw_output: str | None = None  # Capture raw output from pylint
     workers_note: str | None = None  # The `workers: ...` line of the run
+    timed_out: bool = False
 
     def get_message_ids(self) -> set[str]:
         """Returns a set of all unique message IDs."""

@@ -69,6 +69,10 @@ class ToolContext:
             its console-script dependencies.  black, isort, ruff, bandit,
             vulture, tach and lint-imports run from it.  Defaults to
             `sys.executable`'s environment; not configurable from the CLI.
+        toolkit_default_timeout: Default subprocess timeout in seconds that a
+            PythonToolkit action uses in place of the built-in default.
+            Consulted only when `check_timeout` is None, so pyproject.toml
+            keys and `--check-timeout` still win over it.
     """
 
     project_dir: Path
@@ -80,6 +84,7 @@ class ToolContext:
     tool_environment: PythonEnvironment = field(
         default_factory=PythonEnvironment.resolve
     )
+    toolkit_default_timeout: int | None = None
 
     def is_tool_available(self, tool_name: str) -> bool:
         """Check whether `tool_name` can be run in this environment.
@@ -182,6 +187,10 @@ class ToolContext:
     def resolve_timeout(self, tool: ToolName, explicit: int | None = None) -> int:
         """Resolve the subprocess timeout in seconds for one program.
 
+        Precedence: *explicit*, `<tool>-timeout`, `check-timeout`,
+        `check_timeout` (`--check-timeout`), `toolkit_default_timeout`, then
+        the built-in default.
+
         Args:
             tool: Name of the program the timeout applies to.
             explicit: Per-call timeout supplied by the caller, if any.
@@ -190,6 +199,9 @@ class ToolContext:
             Positive number of seconds.  A ``ValueError`` propagates when
             pyproject.toml is malformed or a configured value is invalid.
         """
-        return get_check_timeout(
-            str(self.project_dir), tool, explicit, self.check_timeout
+        fallback = (
+            self.check_timeout
+            if self.check_timeout is not None
+            else self.toolkit_default_timeout
         )
+        return get_check_timeout(str(self.project_dir), tool, explicit, fallback)

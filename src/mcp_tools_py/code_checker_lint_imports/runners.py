@@ -6,6 +6,7 @@ import os
 import re
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.environment_info import locate_packages
@@ -416,6 +417,18 @@ def _format_report(
     return bound_text("\n".join(lines), hint=_CONTRACT_HINT)
 
 
+class LintImportsReport(NamedTuple):
+    """The report text of one lint-imports run, and whether it timed out.
+
+    `output` is lint-imports' own combined stdout/stderr, uncapped; empty
+    when lint-imports did not run to completion.
+    """
+
+    text: str
+    timed_out: bool = False
+    output: str = ""
+
+
 @log_function_call
 def run_lint_imports_check_impl(
     lint_imports_binary: str,
@@ -448,6 +461,42 @@ def run_lint_imports_check_impl(
         Structured report (info lines + state header + summary + raw output,
         capped), or a single `=== ERROR: ... ===` line.
     """
+    return lint_imports_report(
+        lint_imports_binary,
+        project_dir,
+        extra_args,
+        timeout_seconds,
+        python_executable=python_executable,
+    ).text
+
+
+def lint_imports_report(
+    lint_imports_binary: str,
+    project_dir: str,
+    extra_args: list[str] | None = None,
+    timeout_seconds: int = DEFAULT_CHECK_TIMEOUT,
+    *,
+    python_executable: str,
+) -> LintImportsReport:
+    """Run lint-imports and return the structured report with its timeout flag.
+
+    Lets a caller tell a timeout apart from other errors without parsing the
+    report text.  The text is what `run_lint_imports_check_impl` returns.
+
+    Args:
+        lint_imports_binary: Path to the lint-imports executable, which
+            comes from mcp-tools-py's own environment.
+        project_dir: Directory to run lint-imports in.
+        extra_args: Additional lint-imports arguments.
+        timeout_seconds: Maximum seconds to wait for lint-imports.
+        python_executable: Interpreter of the project's environment, asked
+            where the root package lives.
+
+    Returns:
+        The report text, with `timed_out` set only when lint-imports was
+        killed at `timeout_seconds`, and `output` holding lint-imports'
+        combined output once it ran to completion.
+    """
     cleaned_args, stripped = _strip_verbose_flags(extra_args)
     info_lines = ["[Info: stripped --verbose/-v from extra_args]"] if stripped else []
 
@@ -456,7 +505,9 @@ def run_lint_imports_check_impl(
     if names:
         located = locate_packages(python_executable, names)
         if isinstance(located, str):
-            return f"=== ERROR: could not locate {', '.join(names)}: {located} ==="
+            return LintImportsReport(
+                f"=== ERROR: could not locate {', '.join(names)}: {located} ==="
+            )
         usable, skipped, unresolved = located
         usable, in_cwd = _without_cwd(usable, project_dir)
         unresolved, cwd_names, cwd_portions = _provided_by_cwd(unresolved, project_dir)
@@ -491,9 +542,14 @@ def run_lint_imports_check_impl(
     )
 
     if result.timed_out:
-        return f"=== ERROR: lint-imports timed out after {timeout_seconds} seconds ==="
+        return LintImportsReport(
+            f"=== ERROR: lint-imports timed out after {timeout_seconds} seconds ===",
+            timed_out=True,
+        )
     if result.execution_error:
-        return f"=== ERROR: lint-imports failed to run: {result.execution_error} ==="
+        return LintImportsReport(
+            f"=== ERROR: lint-imports failed to run: {result.execution_error} ==="
+        )
 
     combined = "\n".join(s for s in (result.stdout, result.stderr) if s)
 
@@ -502,6 +558,9 @@ def run_lint_imports_check_impl(
     warnings = _parse_warnings(combined)
     state = _classify_state(result.return_code, summary)
 
-    return _format_report(
-        state, summary, broken_contracts, warnings, combined, info_lines
+    return LintImportsReport(
+        _format_report(
+            state, summary, broken_contracts, warnings, combined, info_lines
+        ),
+        output=combined,
     )

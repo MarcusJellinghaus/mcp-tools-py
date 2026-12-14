@@ -133,6 +133,7 @@ class TestPylintNoModuleDetection:
         assert result.error is not None
         assert "Command failed" in result.error
         assert "some pylint subprocess error" in result.error
+        assert result.timed_out is False
 
 
 class TestPylintTimeout:
@@ -151,21 +152,20 @@ class TestPylintTimeout:
             target_directories=["src"],
             timeout_seconds=5,
         )
-        assert result.error is not None
-        assert "timed out" in result.error
-        assert "5 seconds" in result.error
-        assert "Process timed out after" not in result.error
+        assert result.error == "timed out after 5 seconds"
+        assert result.timed_out is True
 
     @patch("mcp_tools_py.code_checker_pylint.runners.execute_command")
     def test_explicit_timeout_forwarded(self, mock_exec: Any) -> None:
         mock_exec.return_value = make_command_result(return_code=0, stdout="[]")
-        get_pylint_results(
+        result = get_pylint_results(
             project_dir=".",
             python_executable=sys.executable,
             target_directories=["src"],
             timeout_seconds=600,
         )
         assert mock_exec.call_args[1]["timeout_seconds"] == 600
+        assert result.timed_out is False
 
     @patch("mcp_tools_py.code_checker_pylint.runners.execute_command")
     def test_default_timeout_is_shared_default(self, mock_exec: Any) -> None:

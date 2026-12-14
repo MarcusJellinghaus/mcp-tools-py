@@ -16,6 +16,7 @@ import pytest
 from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.code_checker_deptry.runners import DeptryResult
+from mcp_tools_py.code_checker_lint_imports.runners import LintImportsReport
 from mcp_tools_py.code_checker_tach.runners import TachResult
 from mcp_tools_py.toolkit import PythonToolkit
 from mcp_tools_py.utils.project_config import (
@@ -267,8 +268,10 @@ def test_toolkit_check_full_reports_each_target_tool(
     _project(tmp_path, _scripts("tools"), dirs=("src",))
     (tmp_path / "src" / "mod.py").write_text("X = 1\n", encoding="utf-8")
     monkeypatch.setattr(
-        "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
-        lambda *args, **kwargs: "=== PASSED ===\nContracts: 0 kept, 0 broken",
+        "mcp_tools_py.toolkit_checks.lint_imports_report",
+        lambda *args, **kwargs: LintImportsReport(
+            "=== PASSED ===\nContracts: 0 kept, 0 broken"
+        ),
     )
     monkeypatch.setattr(
         "mcp_tools_py.toolkit_checks.run_tach_check",

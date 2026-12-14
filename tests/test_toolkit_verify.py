@@ -5,14 +5,18 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from mcp_coder_utils.toolkit import VerifyItem
+from mcp_coder_utils.toolkit import ActionResult, VerifyItem
 
-from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
+from mcp_tools_py.toolkit import (
+    UNATTENDED_EXCLUDED_MARKERS,
+    PythonToolkit,
+    _registered_markers,
+)
 from mcp_tools_py.toolkit_pytest import diagnose_group
 from mcp_tools_py.utils.cpu_workers import VALID_VALUES_HINT
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import ToolContext
-from tests.conftest import make_environment_info
+from tests.conftest import make_command_result, make_environment_info
 
 _RUFF_PYPROJECT = '[tool.ruff.format]\nquote-style = "double"\n'
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
@@ -355,7 +359,7 @@ class TestVerifyMarkerGroups:
     @staticmethod
     def _verify(
         tmp_path: Path,
-        registered: list[str] | str,
+        registered: list[str] | ActionResult,
         marks: dict[str, list[str]] | str,
         action: str | None = "test",
     ) -> tuple[list[VerifyItem], MagicMock, MagicMock]:
@@ -409,14 +413,42 @@ class TestVerifyMarkerGroups:
         assert marker_items[0].message == "collection broke"
 
     def test_failed_marker_read_is_marker_groups_warning(self, tmp_path: Path) -> None:
-        items, _, collect = self._verify(tmp_path, "markers unreadable", {})
+        failed = ActionResult(
+            status="error", summary="pytest: markers unreadable", raw="unreadable"
+        )
+
+        items, _, collect = self._verify(tmp_path, failed, {})
 
         collect.assert_not_called()
         marker_items = [i for i in items if i.name.startswith("marker")]
         assert len(marker_items) == 1
         assert marker_items[0].name == "marker groups"
         assert marker_items[0].status == "warning"
-        assert marker_items[0].message == "markers unreadable"
+        assert marker_items[0].message == "unreadable"
+
+    def test_timed_out_marker_read_keeps_message(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        with (
+            patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH),
+            patch(_REGISTERED_MARKERS, new=_registered_markers),
+            patch(
+                "mcp_tools_py.toolkit.execute_command",
+                return_value=make_command_result(return_code=-1, timed_out=True),
+            ),
+            patch(_COLLECT_MARKS) as collect,
+        ):
+            items = PythonToolkit().verify(tmp_path, "test")
+
+        collect.assert_not_called()
+        marker_items = [i for i in items if i.name.startswith("marker")]
+        assert [(i.name, i.status, i.message) for i in marker_items] == [
+            (
+                "marker groups",
+                "warning",
+                "Could not read the project's pytest markers: "
+                "timed out after 300 seconds.",
+            )
+        ]
 
     def test_no_action_reads_no_markers(self, tmp_path: Path) -> None:
         items, read, collect = self._verify(tmp_path, ["integration"], {}, None)

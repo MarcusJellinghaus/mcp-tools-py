@@ -341,6 +341,8 @@ def test_check_code_with_pytest_with_error(mock_run_tests: MagicMock) -> None:
         "workers_note": None,
         "workers_serial": False,
         "timed_out": False,
+        "error_message": "Test execution error",
+        "stderr": None,
     }
 
 

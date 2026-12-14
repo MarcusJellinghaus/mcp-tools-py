@@ -88,24 +88,44 @@ class TestRunCheckPylintWorkersNote:
         assert part == f"pylint found 1 issue(s). {_WORKERS_NOTE}"
 
     @pytest.mark.parametrize(
-        "error",
+        ("result", "expected_error"),
         [
-            "timed out after 600 seconds",
-            "Process failed with exit code 1 stderr: Traceback (most recent call"
-            ' last):\n  File "pylint", line 1\nRuntimeError: worker crashed',
+            (
+                PylintResult(
+                    1,
+                    [],
+                    error="timed out after 600 seconds",
+                    workers_note=_WORKERS_NOTE,
+                    timed_out=True,
+                ),
+                "pylint timed out after 600 s (check default 600 s)",
+            ),
+            (
+                PylintResult(
+                    1,
+                    [],
+                    error="Process failed with exit code 1 stderr: Traceback (most"
+                    ' recent call last):\n  File "pylint", line 1\n'
+                    "RuntimeError: worker crashed",
+                    workers_note=_WORKERS_NOTE,
+                ),
+                "pylint: Process failed with exit code 1 stderr: Traceback (most"
+                ' recent call last): File "pylint", line 1 RuntimeError: worker'
+                " crashed",
+            ),
         ],
         ids=["timeout", "execution-error-multiline-stderr"],
     )
-    def test_error_summary_puts_note_on_own_line(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str
+    def test_error_summary_ends_with_note_after_semicolon(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        result: PylintResult,
+        expected_error: str,
     ) -> None:
-        part = _pylint_summary_part(
-            tmp_path,
-            monkeypatch,
-            PylintResult(1, [], error=error, workers_note=_WORKERS_NOTE),
-        )
-        assert part == f"{error}\n{_WORKERS_NOTE}"
-        assert part.splitlines()[-1] == _WORKERS_NOTE
+        part = _pylint_summary_part(tmp_path, monkeypatch, result)
+        assert part == f"{expected_error}; {_WORKERS_NOTE}"
+        assert "\n" not in part
 
     def test_no_note_leaves_summary_unchanged(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

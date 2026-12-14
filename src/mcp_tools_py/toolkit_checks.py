@@ -7,13 +7,19 @@ from mcp_coder_utils.toolkit import ActionResult, Finding
 
 from mcp_tools_py.code_checker_bandit.runners import run_bandit_check_impl
 from mcp_tools_py.code_checker_deptry.runners import run_deptry_check_impl
-from mcp_tools_py.code_checker_lint_imports.runners import run_lint_imports_check_impl
+from mcp_tools_py.code_checker_lint_imports.runners import lint_imports_report
 from mcp_tools_py.code_checker_mypy.reporting import format_hint_lines, run_signals
-from mcp_tools_py.code_checker_mypy.runners import MYPY_EXIT_PREFIX, run_mypy_check
+from mcp_tools_py.code_checker_mypy.runners import run_mypy_check
 from mcp_tools_py.code_checker_pylint.runners import get_pylint_results
 from mcp_tools_py.code_checker_tach.reporting import format_tach_report
 from mcp_tools_py.code_checker_tach.runners import run_tach_check
 from mcp_tools_py.code_checker_vulture.runners import run_vulture_check
+from mcp_tools_py.toolkit_summaries import (
+    _last_line,
+    _name_error,
+    _one_line,
+    _timed_out,
+)
 from mcp_tools_py.utils.project_config import (
     resolve_source_directories,
     resolve_target_directories,
@@ -163,15 +169,6 @@ def _merge(results: list[ActionResult]) -> ActionResult:
     )
 
 
-def _one_line(text: str) -> str:
-    """Collapse `text` onto one line, for use in `ActionResult.summary`.
-
-    Returns:
-        `text` with every run of whitespace replaced by a single space.
-    """
-    return " ".join(text.split())
-
-
 def _run_mypy(context: ToolContext, depth: str) -> ActionResult:
     """Run mypy and map the outcome onto an ActionResult.
 
@@ -197,6 +194,8 @@ def _run_mypy(context: ToolContext, depth: str) -> ActionResult:
         target_directories=dirs,
         timeout_seconds=context.resolve_timeout("mypy"),
     )
+    if result.timed_out:
+        return _timed_out(context, "mypy", result.error)
     issues = [message for message in result.messages if message.severity == "error"]
     findings = [
         Finding(
@@ -217,11 +216,8 @@ def _run_mypy(context: ToolContext, depth: str) -> ActionResult:
         hint=FIX_TEXT_HINT,
     )
     suffix = "".join(f" {_one_line(signal)}" for signal in run_signals(result))
-    error = result.error
-    if error and error.startswith(MYPY_EXIT_PREFIX):
-        error = _one_line(error)
     action = _result_from_findings(
-        error=error,
+        error=result.error,
         findings=findings,
         ok_summary=f"mypy found no issues.{suffix}",
         findings_summary=f"mypy found {len(findings)} issue(s).{suffix}",
@@ -237,9 +233,10 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
 
     Returns:
         "error" if target directories cannot be resolved or pylint itself
-        errored; "findings" with one Finding per message; else "ok". The
-        run's one-line `workers:` note, when set, ends the summary: after a
-        space, or on its own line after an error.
+        errored or timed out; "findings" with one Finding per message; else
+        "ok". The run's one-line `workers:` note, when set, ends the
+        summary: after a space, or after `"; "` on an error, so it never
+        reads as part of the error text.
     """
     del depth
     project_dir = str(context.project_dir)
@@ -253,26 +250,27 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
         target_directories=dirs,
         timeout_seconds=context.resolve_timeout("pylint"),
     )
-    findings = [
-        Finding(
-            key=f"{message.path}|{message.message_id}|{message.message}",
-            message=message.message,
-            path=message.path,
-            rule=message.message_id,
+    if result.timed_out:
+        action = _timed_out(context, "pylint", result.error)
+    else:
+        findings = [
+            Finding(
+                key=f"{message.path}|{message.message_id}|{message.message}",
+                message=message.message,
+                path=message.path,
+                rule=message.message_id,
+            )
+            for message in result.messages
+        ]
+        action = _result_from_findings(
+            error=result.error,
+            findings=findings,
+            ok_summary="pylint found no issues.",
+            findings_summary=f"pylint found {len(findings)} issue(s).",
+            locations=[f"{message.path}:{message.line}" for message in result.messages],
         )
-        for message in result.messages
-    ]
-    action = _result_from_findings(
-        error=result.error,
-        findings=findings,
-        ok_summary="pylint found no issues.",
-        findings_summary=f"pylint found {len(findings)} issue(s).",
-        locations=[f"{message.path}:{message.line}" for message in result.messages],
-    )
     if result.workers_note:
-        # pylint's error text can end in multi-line stderr: the note gets its
-        # own line there, so it never reads as part of the error.
-        separator = "\n" if result.error is not None else " "
+        separator = "; " if action.status == "error" else " "
         action = replace(
             action, summary=f"{action.summary}{separator}{result.workers_note}"
         )
@@ -315,6 +313,8 @@ def _run_vulture(context: ToolContext, depth: str) -> ActionResult:
         whitelist_path=whitelist,
         timeout_seconds=context.resolve_timeout("vulture"),
     )
+    if result.timed_out:
+        return _timed_out(context, "vulture", result.error)
     if result.error is not None:
         return ActionResult(status="error", summary=result.error)
     if not result.messages and result.unparsed:
@@ -368,12 +368,15 @@ def _run_lint_imports(context: ToolContext, depth: str) -> ActionResult:
             status="error", summary=context.unavailable_message("lint-imports")
         )
 
-    report = run_lint_imports_check_impl(
+    outcome = lint_imports_report(
         lint_imports_binary=str(binary),
         project_dir=str(context.project_dir),
         timeout_seconds=context.resolve_timeout("lint-imports"),
         python_executable=str(context.environment.interpreter),
     )
+    if outcome.timed_out:
+        return _timed_out(context, "lint-imports", outcome.text)
+    report = outcome.text
     header = next(
         (
             line
@@ -383,7 +386,12 @@ def _run_lint_imports(context: ToolContext, depth: str) -> ActionResult:
         "",
     )
     if "ERROR" in header:
-        return ActionResult(status="error", summary=report)
+        # Without "ERROR: ", `_name_error` sees that a cause like "lint-imports
+        # failed to run" already names the tool.
+        cause = header.strip("= ").removeprefix("ERROR: ")
+        last = _last_line(outcome.output)
+        summary = f"{cause} - {last}" if last else cause
+        return ActionResult(status="error", summary=summary, raw=report)
     if "BROKEN" in header:
         finding = Finding(key=f"lint-imports|{depth}", message=report)
         return ActionResult(
@@ -418,6 +426,8 @@ def _run_tach(context: ToolContext, depth: str) -> ActionResult:
         project_dir=str(context.project_dir),
         timeout_seconds=context.resolve_timeout("tach"),
     )
+    if result.timed_out:
+        return _timed_out(context, "tach", result.error)
     if result.error is not None:
         return ActionResult(status="error", summary=result.error)
     if result.raw is not None and result.return_code == 0:
@@ -487,10 +497,7 @@ def _run_ruff(context: ToolContext, depth: str) -> ActionResult:
         timeout_seconds=timeout_seconds,
     )
     if result.timed_out:
-        return ActionResult(
-            status="error",
-            summary=f"ruff timed out after {timeout_seconds} seconds.",
-        )
+        return _timed_out(context, "ruff", None)
     if result.execution_error:
         return ActionResult(
             status="error", summary=f"ruff failed to run: {result.execution_error}"
@@ -546,6 +553,8 @@ def _run_bandit(context: ToolContext, depth: str) -> ActionResult:
         target_directories=dirs,
         timeout_seconds=context.resolve_timeout("bandit"),
     )
+    if result.timed_out:
+        return _timed_out(context, "bandit", result.error)
     findings = [
         Finding(
             key=f"{message.filename}|{message.test_id}|{message.issue_text}",
@@ -580,7 +589,7 @@ def _run_deptry(context: ToolContext, depth: str) -> ActionResult:
     """
     del depth
     project_dir = str(context.project_dir)
-    dirs = resolve_source_directories(project_dir, None)
+    dirs = resolve_source_directories(project_dir, None, hint=False)
     if isinstance(dirs, str):
         return ActionResult(status="error", summary=dirs)
 
@@ -590,6 +599,8 @@ def _run_deptry(context: ToolContext, depth: str) -> ActionResult:
         dirs,
         timeout_seconds=context.resolve_timeout("deptry"),
     )
+    if result.timed_out:
+        return _timed_out(context, "deptry", result.error)
     findings = [
         Finding(
             key=f"{message.file}|{message.code}|{message.module}",
@@ -662,11 +673,9 @@ def _run_check(context: ToolContext, depth: str) -> ActionResult:
             return ActionResult(
                 status="error", summary=context.unavailable_message(tool)
             )
-    long_context = replace(context, check_timeout=_LONG_CHECK_TIMEOUT)
-    results = [
-        _CHECK_RUNNERS[tool](
-            long_context if tool in _LONG_CHECK_TOOLS else context, depth
-        )
-        for tool in tools
-    ]
+    long_context = replace(context, toolkit_default_timeout=_LONG_CHECK_TIMEOUT)
+    results = []
+    for tool in tools:
+        tool_context = long_context if tool in _LONG_CHECK_TOOLS else context
+        results.append(_name_error(tool, _CHECK_RUNNERS[tool](tool_context, depth)))
     return _merge(results)

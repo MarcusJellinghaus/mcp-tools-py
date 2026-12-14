@@ -75,12 +75,14 @@ def test_keys_do_not_change_when_lines_shift(
 
 
 def test_timeout_is_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    timed_out = VultureResult("vulture timed out after 5 seconds.", [], [])
+    error = "vulture timed out after 120 seconds."
+    timed_out = VultureResult(error, [], [], timed_out=True)
 
     result = _run_full(tmp_path, monkeypatch, timed_out)
 
     assert result.status == "error"
-    assert "vulture timed out after 5 seconds." in result.summary
+    assert "vulture timed out after 120 s (default 120 s)" in result.summary.split("; ")
+    assert error in result.raw
 
 
 def test_unparsed_only_output_is_one_line_error(

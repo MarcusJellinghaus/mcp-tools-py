@@ -233,6 +233,79 @@ class TestExitCodeTransport:
         assert result["timed_out"] is False
 
 
+class TestErrorDetailKeys:
+    """check_code_with_pytest returns error_message and stderr on every path."""
+
+    @patch(_EXECUTE)
+    def test_timeout(self, mock_exec: MagicMock, tmp_path: Path) -> None:
+        """The message loses the snippets; stderr is kept whole; problems keep both."""
+        mock_exec.return_value = make_command_result(
+            return_code=1,
+            stdout="partial out",
+            stderr="boom\nlast",
+            timed_out=True,
+            execution_error="timed out",
+        )
+        (tmp_path / "tests").mkdir()
+
+        result = check_code_with_pytest(
+            str(tmp_path), python_executable=sys.executable, timeout_seconds=5
+        )
+
+        assert result["error_message"] == "Subprocess timed out after 5 seconds."
+        assert result["stderr"] == "boom\nlast"
+        assert "stdout" not in result
+        problem = result["verdict"].problems[0]
+        assert problem.startswith("Subprocess timed out after 5 seconds. stderr: ")
+        assert "boom" in problem
+        assert "stdout: partial out" in problem
+
+    @patch(_EXECUTE)
+    def test_usage_error(self, mock_exec: MagicMock, tmp_path: Path) -> None:
+        """A usage error's message has no snippet; stderr is the full text."""
+        stderr = "W" * 600 + "\nERROR: unrecognized arguments: --bogus\n"
+        mock_exec.return_value = make_command_result(return_code=4, stderr=stderr)
+
+        result = _check(tmp_path)
+
+        assert result["error_message"].startswith("Usage Error:")
+        assert " stderr: " not in result["error_message"]
+        assert result["stderr"] == stderr
+        assert " stderr: " in result["verdict"].problems[0]
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_success(self, mock_run_tests: MagicMock, tmp_path: Path) -> None:
+        """On success both keys are present and None."""
+        mock_run_tests.return_value = PytestReport(
+            created=0.0,
+            duration=0.1,
+            exitcode=0,
+            root=str(tmp_path),
+            environment={},
+            summary=Summary(collected=1, total=1, passed=1),
+        )
+
+        result = _check(tmp_path)
+
+        assert "error_message" in result
+        assert result["error_message"] is None
+        assert "stderr" in result
+        assert result["stderr"] is None
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.resolve_test_paths")
+    def test_error_before_subprocess(
+        self, mock_resolve: MagicMock, tmp_path: Path
+    ) -> None:
+        """An exception raised before pytest runs keeps its whole text."""
+        exc = ValueError("bad testpaths stderr: not a snippet")
+        mock_resolve.side_effect = exc
+
+        result = _check(tmp_path)
+
+        assert result["error_message"] == str(exc)
+        assert result["stderr"] is None
+
+
 def _exit5_report(root: Path) -> PytestReport:
     """A report with one module-skipped collector and no tests."""
     longrepr = str((str(root / "tests" / "test_a.py"), 3, "Skipped: no db"))

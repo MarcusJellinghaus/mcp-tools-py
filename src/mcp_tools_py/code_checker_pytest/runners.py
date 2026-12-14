@@ -54,11 +54,14 @@ logger = logging.getLogger(__name__)
 
 # Attributes run_tests sets on an exception it re-raises: the command, for the
 # error reply; pytest's exit code; pytest's ERROR: line for a -m problem; the
-# parsed report of an exit-5 run, for its skip block.
+# parsed report of an exit-5 run, for its skip block; the " stderr: … stdout: …"
+# detail appended to the message, so callers can strip it; the full stderr.
 _COMMAND_ATTR = "pytest_command"
 _EXIT_CODE_ATTR = "pytest_exit_code"
 _MARKER_ERROR_ATTR = "pytest_marker_error"
 _SKIP_REPORT_ATTR = "pytest_skip_report"
+_DETAIL_ATTR = "pytest_detail"
+_STDERR_ATTR = "pytest_stderr"
 
 # pytest's usage-error messages for a bad -m expression
 MARKER_ERRORS = (
@@ -264,6 +267,7 @@ def run_tests(
 
         exit_code: int | None = None
         marker_error: str | None = None
+        detail = stderr_text = ""
         try:
             # Execute the subprocess using subprocess_runner
             subprocess_result = execute_command(
@@ -277,6 +281,10 @@ def run_tests(
                 "Command completed with return code: %s",
                 subprocess_result.return_code,
             )
+            detail = _build_error_detail(
+                subprocess_result.stdout, subprocess_result.stderr
+            )
+            stderr_text = subprocess_result.stderr or ""
 
             # Handle subprocess execution errors — a timeout also sets
             # execution_error, so it must be checked first.
@@ -286,17 +294,11 @@ def run_tests(
                     timeout_seconds,
                     " ".join(command),
                 )
-                detail = _build_error_detail(
-                    subprocess_result.stdout, subprocess_result.stderr
-                )
                 raise TimeoutError(
                     f"Subprocess timed out after {timeout_seconds} seconds.{detail}"
                 )
 
             if subprocess_result.execution_error:
-                detail = _build_error_detail(
-                    subprocess_result.stdout, subprocess_result.stderr
-                )
                 raise RuntimeError(f"{subprocess_result.execution_error}{detail}")
 
             process = ProcessResult(
@@ -315,7 +317,6 @@ def run_tests(
 
             # Check specifically for 'no tests found' case
             if process.returncode == 5:
-                detail = _build_error_detail(output, error_output)
                 error = ValueError(
                     f"No Tests Found: Pytest did not find any tests to run.{detail}"
                 )
@@ -356,14 +357,13 @@ def run_tests(
                 prefix = f"{internal_lines}\n" if internal_lines else ""
                 raise RuntimeError(
                     f"{prefix}Internal Error: {error_context.exit_code_meaning}."
-                    f"{_build_error_detail(output, error_output)}"
+                    f"{detail}"
                 )
             elif process.returncode == 4:
                 assert error_context is not None  # noqa: S101
                 logger.warning("Pytest usage error (exit 4): %s", combined_output)
                 raise ValueError(
-                    f"Usage Error: {error_context.exit_code_meaning}."
-                    f"{_build_error_detail(output, error_output)}"
+                    f"Usage Error: {error_context.exit_code_meaning}.{detail}"
                 )
             elif process.returncode > 5:
                 # Handle plugin-specific exit codes
@@ -374,8 +374,7 @@ def run_tests(
                     combined_output,
                 )
                 raise RuntimeError(
-                    f"Plugin Error: {error_context.exit_code_meaning}."
-                    f"{_build_error_detail(output, error_output)}"
+                    f"Plugin Error: {error_context.exit_code_meaning}.{detail}"
                 )
 
             # Final check to ensure we have a report file
@@ -393,7 +392,7 @@ def run_tests(
                     "Test execution completed but no report file was generated. "
                     "Check for configuration errors in pytest.ini or pytest plugins."
                 )
-                base_msg += _build_error_detail(output, error_output)
+                base_msg += detail
                 raise RuntimeError(base_msg)
 
             file_contents = read_file(temp_report_file)
@@ -436,6 +435,8 @@ def run_tests(
             setattr(e, _COMMAND_ATTR, shown_command)
             setattr(e, _EXIT_CODE_ATTR, exit_code)
             setattr(e, _MARKER_ERROR_ATTR, marker_error)
+            setattr(e, _DETAIL_ATTR, detail)
+            setattr(e, _STDERR_ATTR, stderr_text)
             raise e
 
     except Exception as e:
@@ -493,6 +494,8 @@ def check_code_with_pytest(
         - workers_note: The `workers: ...` line for -n auto sizing, or None; present on every return
         - workers_serial: True when the resolved or pre-set -n auto worker count is 0; present on every return
         - timed_out: True when pytest hit timeout_seconds, else False; present on every return
+        - error_message: The exception text without the appended stderr/stdout snippets, or None on success; present on every return
+        - stderr: pytest's full stderr on an exception, or None (success, no stderr, or failure before pytest ran); present on every return
     """
     logger.debug(
         "Starting pytest code check",
@@ -565,6 +568,8 @@ def check_code_with_pytest(
             "workers_note": plan.note,
             "workers_serial": plan.serial,
             "timed_out": False,
+            "error_message": None,
+            "stderr": None,
         }
 
     except Exception as e:
@@ -579,10 +584,14 @@ def check_code_with_pytest(
                     "test_folder": test_folder,
                 },
             )
-        problems = [str(e)]
+        message = str(e)
+        problems = [message]
         command = getattr(e, _COMMAND_ATTR, None)
         if command:
             problems.append(f"Command: {command}")
+        # Exceptions raised before pytest ran carry neither attribute.
+        detail = getattr(e, _DETAIL_ATTR, "")
+        error_message = message.removesuffix(detail) if detail else message
         return {
             "verdict": RunVerdict(RunStatus.ERROR, problems, 0),
             "test_paths_note": note,
@@ -592,4 +601,6 @@ def check_code_with_pytest(
             "workers_note": plan.note,
             "workers_serial": plan.serial,
             "timed_out": isinstance(e, TimeoutError),
+            "error_message": error_message,
+            "stderr": getattr(e, _STDERR_ATTR, "") or None,
         }

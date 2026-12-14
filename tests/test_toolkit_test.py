@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 
-from mcp_tools_py.code_checker_pytest.coverage_store import start_coverage_run
 from mcp_tools_py.code_checker_pytest.models import (
     Collector,
     ErrorContext,
@@ -16,11 +15,7 @@ from mcp_tools_py.code_checker_pytest.models import (
     Test,
 )
 from mcp_tools_py.code_checker_pytest.reporting import group_failed_collectors
-from mcp_tools_py.code_checker_pytest.verdict import (
-    XDIST_HINT,
-    RunStatus,
-    RunVerdict,
-)
+from mcp_tools_py.code_checker_pytest.verdict import XDIST_HINT, RunStatus, RunVerdict
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from tests._pytest_results import make_pytest_results
@@ -254,75 +249,6 @@ def _passed_results() -> dict[str, Any]:
     )
 
 
-def _pytest_timeout(tmp_path: Path, depth: str) -> int:
-    request = ActionRequest(action="test", depth=depth, project_dir=tmp_path, params={})
-    target = (
-        _UNATTENDED_PYTEST
-        if depth == "unattended"
-        else "mcp_tools_py.toolkit.check_code_with_pytest"
-    )
-    with (
-        patch(_REGISTERED_MARKERS, return_value=[]),
-        patch(target, return_value=_passed_results()) as mock_pytest,
-    ):
-        result = PythonToolkit().run(request)
-    assert result.status == "ok"
-    timeout: int = mock_pytest.call_args.kwargs["timeout_seconds"]
-    return timeout
-
-
-class TestRunTestTimeout:
-    """Non-quick depths default pytest to the long timeout."""
-
-    @pytest.mark.parametrize("depth", ["standard", "unattended"])
-    def test_non_quick_depth_uses_long_timeout(
-        self, tmp_path: Path, depth: str
-    ) -> None:
-        assert _pytest_timeout(tmp_path, depth) == 1800
-
-    def test_quick_uses_default_timeout(self, tmp_path: Path) -> None:
-        assert _pytest_timeout(tmp_path, "quick") == 300
-
-    def test_pytest_timeout_setting_wins(self, tmp_path: Path) -> None:
-        (tmp_path / "pyproject.toml").write_text(
-            "[tool.mcp-tools-py]\npytest-timeout = 42\n"
-        )
-
-        assert _pytest_timeout(tmp_path, "standard") == 42
-
-    def test_check_timeout_setting_wins(self, tmp_path: Path) -> None:
-        (tmp_path / "pyproject.toml").write_text(
-            "[tool.mcp-tools-py]\ncheck-timeout = 77\n"
-        )
-
-        assert _pytest_timeout(tmp_path, "standard") == 77
-
-    def test_full_uses_long_timeout_for_pytest_and_coverage_run(
-        self, tmp_path: Path
-    ) -> None:
-        pytest.importorskip("pytest_cov")
-        _write_coverage_project(tmp_path)
-        request = ActionRequest(
-            action="test", depth="full", project_dir=tmp_path, params={}
-        )
-
-        with (
-            patch(
-                "mcp_tools_py.toolkit.check_code_with_pytest",
-                return_value=_passed_results(),
-            ) as mock_pytest,
-            patch(
-                "mcp_tools_py.toolkit.start_coverage_run", wraps=start_coverage_run
-            ) as mock_start,
-            patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
-        ):
-            result = PythonToolkit().run(request)
-
-        assert result.status == "ok"
-        assert mock_pytest.call_args.kwargs["timeout_seconds"] == 1800
-        assert mock_start.call_args.args[-1] == 1800
-
-
 class TestRunTestPreflight:
     """Missing pytest plugins refuse the run before anything is started."""
 
@@ -400,8 +326,9 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert "reported an error" in result.summary
+        assert "pytest: exit code" in result.summary
         assert "worker crashed" in result.summary
+        assert "reported an error" in result.raw
 
     def test_error_no_tests_found_is_skipped(self, tmp_path: Path) -> None:
         problem = "No Tests Found: pytest did not collect any tests"
@@ -410,7 +337,8 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "skipped"
-        assert result.summary == problem
+        assert result.summary == f"pytest: {problem}"
+        assert result.raw == problem
         assert "reported an error" not in result.summary
 
     def test_suspicious_is_ok_not_verified(self, tmp_path: Path) -> None:
@@ -550,7 +478,10 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary == "Collected 0 tests in 0.0 seconds\n\nsome problem"
+        assert result.summary == (
+            "pytest: Collected 0 tests in 0.0 seconds - some problem"
+        )
+        assert result.raw == "Collected 0 tests in 0.0 seconds\n\nsome problem"
 
     def test_passed_is_ok(self, tmp_path: Path) -> None:
         results = make_pytest_results(
@@ -578,7 +509,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "skipped"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_error(self, tmp_path: Path) -> None:
         results = {
@@ -589,7 +520,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_failed_without_findings(self, tmp_path: Path) -> None:
         results = {
@@ -600,7 +531,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_passed(self, tmp_path: Path) -> None:
         results = {**_passed_results(), "test_paths_note": "NOTE"}

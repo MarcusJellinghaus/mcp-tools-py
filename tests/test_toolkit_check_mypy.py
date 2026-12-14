@@ -172,23 +172,25 @@ class TestStatusSummaryRaw:
         assert result.raw == raw
         assert "\n" not in result.summary
 
-    def test_timeout_keeps_newlines_and_advice(
+    def test_timeout_names_the_limit_and_keeps_details_in_raw(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         error = (
-            "mypy timed out after 5 seconds\n"
-            "Retry with a larger timeout_seconds (this run used 5)."
+            "timed out after 600 seconds\n"
+            "Cache: .mypy_cache\n"
+            "Retry with a larger timeout_seconds (this run used 600)."
         )
 
         result = _run_check(
             tmp_path,
             monkeypatch,
-            MypyResult(return_code=1, messages=[], error=error),
+            MypyResult(return_code=1, messages=[], error=error, timed_out=True),
         )
 
         assert result.status == "error"
-        assert result.summary == error
-        assert result.raw == ""
+        assert result.summary == "mypy timed out after 600 s (check default 600 s)"
+        assert "Retry" not in result.summary
+        assert result.raw == error
 
 
 class TestFindings:

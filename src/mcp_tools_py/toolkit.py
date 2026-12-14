@@ -63,6 +63,12 @@ from mcp_tools_py.toolkit_pytest import (
     run_unattended,
     unattended_groups,
 )
+from mcp_tools_py.toolkit_summaries import (
+    _last_line,
+    _named,
+    _one_line,
+    timeout_text,
+)
 from mcp_tools_py.utils.cpu_workers import workers_verify
 from mcp_tools_py.utils.environment_info import TOOL_MODULES
 from mcp_tools_py.utils.project_config import (
@@ -205,14 +211,26 @@ def _with_note(result: ActionResult, note: str | None) -> ActionResult:
     return result
 
 
-def _registered_markers(context: ToolContext) -> list[str] | str:
+def _marker_read_error(summary: str, message: str) -> ActionResult:
+    """The result of a failed marker read.
+
+    Returns:
+        status="error" with the one-line `summary`; `raw` holds `message`,
+        the full text `verify` shows in its "marker groups" item.
+    """
+    return ActionResult(status="error", summary=summary, raw=message)
+
+
+def _registered_markers(context: ToolContext) -> list[str] | ActionResult:
     """Names of the markers registered in the project, read via `pytest --markers`.
 
     Returns:
-        The marker names, or an error message when the list can't be read:
-        timeout, run failure, non-zero exit, or exit 0 with no marker lines
-        (pytest's built-in markers always print, so no lines means the output
-        wasn't understood).
+        The marker names, or an "error" ActionResult when the list can't be
+        read: timeout, run failure, non-zero exit, or exit 0 with no marker
+        lines (pytest's built-in markers always print, so no lines means the
+        output wasn't understood). Its summary is one line naming pytest (on
+        a timeout, the limit and its source); its `raw` is the full message,
+        led by `_MARKER_READ_FAILED`.
     """
     timeout_seconds = context.resolve_timeout("pytest")
     # Same PATH as the real run's venv_bin, so conftest.py loads alike.
@@ -233,15 +251,27 @@ def _registered_markers(context: ToolContext) -> list[str] | str:
         env={"PATH": f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"},
     )
     if result.timed_out:
-        return f"{_MARKER_READ_FAILED}: timed out after {timeout_seconds} seconds."
+        message = f"{_MARKER_READ_FAILED}: timed out after {timeout_seconds} seconds."
+        return _marker_read_error(
+            f"pytest (marker read) {timeout_text(context, 'pytest')}", message
+        )
     if result.execution_error:
-        return f"{_MARKER_READ_FAILED}: {result.execution_error}"
+        message = f"{_MARKER_READ_FAILED}: {result.execution_error}"
+        return _marker_read_error(_named("pytest", message), message)
     if result.return_code != 0:
         output = (result.stderr or result.stdout).strip()
         tail = "\n".join(output.splitlines()[-20:])
-        return f"{_MARKER_READ_FAILED}: exit code {result.return_code}\n{tail}"
+        cause = f"{_MARKER_READ_FAILED}: exit code {result.return_code}"
+        last = _last_line(output)
+        return _marker_read_error(
+            _named("pytest", f"{cause} - {last}" if last else cause),
+            f"{cause}\n{tail}",
+        )
     names = [name.strip() for name in _MARKER_LINE.findall(result.stdout)]
-    return names or f"{_MARKER_READ_FAILED}: no marker lines in the output."
+    if names:
+        return names
+    message = f"{_MARKER_READ_FAILED}: no marker lines in the output."
+    return _marker_read_error(_named("pytest", message), message)
 
 
 def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
@@ -256,8 +286,10 @@ def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
     if not context.is_tool_available("pytest"):
         return []
     names = _registered_markers(context)
-    if isinstance(names, str):
-        return [VerifyItem(name="marker groups", status="warning", message=names)]
+    if isinstance(names, ActionResult):
+        return [
+            VerifyItem(name="marker groups", status="warning", message=names.raw or "")
+        ]
     groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
     integration = [name for name, _ in groups[1:]]
     if not integration:
@@ -299,7 +331,8 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
         is unavailable, or `quick`/`unattended` can't read the registered
         markers; `run_unattended`'s merged result at `unattended`;
         otherwise the `pytest_action_result` mapping of the run, led by
-        the workers and test-paths notes.
+        the workers and test-paths notes; an `error` or `skipped` summary
+        stays one line, its headline followed by the notes, joined by "; ".
     """
     if not context.is_tool_available("pytest"):
         return ActionResult(
@@ -312,11 +345,11 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
                 status="error", summary=context.unavailable_message(name)
             )
     if depth != "quick":
-        context = replace(context, check_timeout=_LONG_TEST_TIMEOUT)
+        context = replace(context, toolkit_default_timeout=_LONG_TEST_TIMEOUT)
     if depth == "unattended":
         names = _registered_markers(context)
-        if isinstance(names, str):
-            return ActionResult(status="error", summary=names)
+        if isinstance(names, ActionResult):
+            return names
         groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
         return run_unattended(
             context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
@@ -327,8 +360,8 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     markers: list[str] | None = None
     if depth == "quick":
         names = _registered_markers(context)
-        if isinstance(names, str):
-            return ActionResult(status="error", summary=names)
+        if isinstance(names, ActionResult):
+            return names
         markers = [f"not {n}" for n in names if n.endswith("integration")] or None
 
     extra_args: list[str] = []
@@ -339,9 +372,9 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     effective: EffectiveConfig | None = None
     try:
         if depth == "full":
-            sources = resolve_coverage_source(project_dir, None)
+            sources = resolve_coverage_source(project_dir, None, hint=False)
             if isinstance(sources, str):
-                return ActionResult(status="error", summary=sources)
+                return ActionResult(status="error", summary=_named("pytest", sources))
             temp_dir = tempfile.mkdtemp(prefix="pytest_cov_")
             cov_args, cov_env = coverage_args(sources, temp_dir)
             extra_args.extend(cov_args)
@@ -375,7 +408,7 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
             effective=effective,
         )
 
-        # The workers note first; `_with_note` prepends the joined lines.
+        # The workers note first, then the test paths note.
         notes = [result.get("workers_note"), result.get("test_paths_note")]
         note = "\n".join(filter(None, notes)) or None
         verdict: RunVerdict = result["verdict"]
@@ -390,7 +423,7 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
             )
             finished = finish_coverage_run(coverage_run, data, report, verdict)
 
-        action_result = pytest_action_result(result)
+        action_result = pytest_action_result(result, context)
         # Only "ok"/"findings" carry the digest; skipped/error never did.
         if (
             finished is not None
@@ -404,6 +437,11 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
                 **finished.outcome,
             )
             action_result.raw = "\n".join([digest, *finished.notes])
+        if action_result.status in ("error", "skipped"):
+            # One line: the headline first, then the notes.
+            parts = [action_result.summary, *notes]
+            action_result.summary = "; ".join(_one_line(p) for p in parts if p)
+            return action_result
         return _with_note(action_result, note)
     finally:
         if temp_dir is not None and not context.keep_temp_files:

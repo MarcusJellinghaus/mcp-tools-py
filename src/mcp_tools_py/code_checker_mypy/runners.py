@@ -285,6 +285,7 @@ def run_mypy_check(
                     f"(this run used {timeout_seconds}).",
                 ]
             ),
+            timed_out=True,
         )
 
     # Handle execution errors
