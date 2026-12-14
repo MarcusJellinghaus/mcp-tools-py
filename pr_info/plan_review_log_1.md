@@ -25,3 +25,23 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-14
+
+**Findings**:
+
+`pr_info/steps/step_6.md:83` — medium — The "Update pinned tests" list leaves out `tests/test_toolkit_test.py::TestRunTestVerdictMapping::test_error_with_report_is_error` (lines 402–404). That test asserts `"reported an error" in result.summary`, but under step 6's new "ERROR with a report" headline (`pytest: exit code N (<meaning>) - <last problem line>`) that text moves to `raw`. The test fails after step 6 unless it is listed and rewritten (e.g. assert the `pytest: exit code` headline and `"worker crashed"`, plus `"reported an error" in result.raw`).
+`pr_info/steps/step_5.md:20` — low — Step 5 adds a `stdout` key (`_STDOUT_ATTR`) to the `check_code_with_pytest` result, but no later step reads it. Step 6 builds `raw` from `format_error_text`, which already contains the snippets through the exception text. Only `error_message` and `stderr` are used. Drop the `stdout` key and its attribute (YAGNI), or have step 6 use it.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_6.md (~line 83), add tests/test_toolkit_test.py::TestRunTestVerdictMapping::test_error_with_report_is_error (lines ~402-404) to the 'Update pinned tests' list. Rewrite it to assert that result.summary contains the new 'pytest: exit code' headline and 'worker crashed', and that 'reported an error' is in result.raw.
+- In pr_info/steps/step_5.md (~line 20), remove the stdout key and the _STDOUT_ATTR attribute from the check_code_with_pytest result, since no later step reads them. Update any step-5 tests or later step references that mention them.
+
+**Changes**:
+
+applied
+applied
+applied
