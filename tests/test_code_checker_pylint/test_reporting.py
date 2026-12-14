@@ -4,6 +4,8 @@ import os
 import sys
 from unittest.mock import patch
 
+import pytest
+
 from mcp_tools_py.code_checker_pylint.models import PylintMessage, PylintResult
 from mcp_tools_py.code_checker_pylint.reporting import (
     _group_and_sort_issues,
@@ -309,7 +311,7 @@ class TestGetPylintPrompt:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt("/project", python_executable=sys.executable)
+            prompt, _ = get_pylint_prompt("/project", python_executable=sys.executable)
 
         assert prompt is not None
         assert "W0613" in prompt
@@ -348,7 +350,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            result = get_pylint_prompt("/project", python_executable=sys.executable)
+            result, _ = get_pylint_prompt("/project", python_executable=sys.executable)
         assert result is None
 
     def test_max_issues_default_one_detail_plus_summary(self) -> None:
@@ -366,7 +368,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt("/project", python_executable=sys.executable)
+            prompt, _ = get_pylint_prompt("/project", python_executable=sys.executable)
 
         assert prompt is not None
         assert prompt.startswith("pylint found 9 issues across 3 rules\n\n")
@@ -395,7 +397,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=0
             )
 
@@ -421,7 +423,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=0
             )
 
@@ -437,8 +439,8 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt("/project", python_executable=sys.executable)
-            stats = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt("/project", python_executable=sys.executable)
+            stats, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=0
             )
 
@@ -460,7 +462,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt("/project", python_executable=sys.executable)
+            prompt, _ = get_pylint_prompt("/project", python_executable=sys.executable)
 
         assert prompt is not None
         assert (
@@ -478,7 +480,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt("/project", python_executable=sys.executable)
+            prompt, _ = get_pylint_prompt("/project", python_executable=sys.executable)
 
         assert prompt is not None
         assert (
@@ -496,7 +498,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=0
             )
 
@@ -517,7 +519,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=5
             )
 
@@ -543,7 +545,7 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            prompt = get_pylint_prompt(
+            prompt, _ = get_pylint_prompt(
                 "/project", python_executable=sys.executable, max_issues=1
             )
 
@@ -566,7 +568,53 @@ class TestGetPylintPromptMaxIssues:
             "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
             return_value=mock_result,
         ):
-            result = get_pylint_prompt("/project", python_executable=sys.executable)
+            result, _ = get_pylint_prompt("/project", python_executable=sys.executable)
 
         assert result is not None
         assert "Pylint timed out" in result
+
+
+class TestGetPylintPromptWorkersNote:
+    """The second element of get_pylint_prompt is the run's workers note."""
+
+    @pytest.mark.parametrize(
+        ("messages", "error"),
+        [
+            ([_make_message()], None),
+            ([], None),
+            ([], "Pylint timed out"),
+        ],
+        ids=["issues", "no-issues", "error"],
+    )
+    def test_workers_note_returned(
+        self, messages: list[PylintMessage], error: str | None
+    ) -> None:
+        """Issues, no-issues and error results all return the note."""
+        note = "workers: 4 (auto, Windows, CPU load 48 %)"
+        mock_result = PylintResult(
+            return_code=4 if messages else 0,
+            messages=messages,
+            error=error,
+            workers_note=note,
+        )
+        with patch(
+            "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
+            return_value=mock_result,
+        ):
+            _, workers_note = get_pylint_prompt(
+                "/project", python_executable=sys.executable
+            )
+
+        assert workers_note == note
+
+    def test_workers_note_none(self) -> None:
+        """A result without a note returns None as the second element."""
+        mock_result = PylintResult(return_code=0, messages=[])
+        with patch(
+            "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
+            return_value=mock_result,
+        ):
+            assert get_pylint_prompt("/project", python_executable=sys.executable) == (
+                None,
+                None,
+            )

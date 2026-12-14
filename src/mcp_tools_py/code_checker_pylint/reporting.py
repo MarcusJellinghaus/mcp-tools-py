@@ -209,7 +209,7 @@ def get_pylint_prompt(
     target_directories: list[str] | None = None,
     max_issues: int = 1,
     timeout_seconds: int = DEFAULT_CHECK_TIMEOUT,
-) -> str | None:
+) -> tuple[str | None, str | None]:
     """Generate a prompt for fixing pylint issues based on the analysis of a project.
 
     Args:
@@ -221,8 +221,10 @@ def get_pylint_prompt(
         timeout_seconds: Maximum seconds to wait for pylint.
 
     Returns:
-        A prompt string with issue details and instructions, or None if no issues were found.
-        Returns the error message as a prompt if pylint execution failed (e.g., timeout).
+        A ``(prompt, workers_note)`` pair. ``prompt`` holds the issue details
+        and instructions, None if no issues were found, or the error message
+        if pylint execution failed (e.g., timeout). ``workers_note`` is the
+        run's one-line ``workers:`` note, or None when the run has none.
     """
     logger.debug(
         "Starting pylint prompt generation",
@@ -246,14 +248,17 @@ def get_pylint_prompt(
                 "return_code": pylint_results.return_code,
             },
         )
-        return f"Pylint analysis failed: {pylint_results.error}"
+        return (
+            f"Pylint analysis failed: {pylint_results.error}",
+            pylint_results.workers_note,
+        )
 
     max_issues = max(0, max_issues)
     groups = _group_and_sort_issues(pylint_results.messages)
 
     if not groups:
         logger.debug("No pylint issues found", extra={"project_dir": project_dir})
-        return None
+        return None, pylint_results.workers_note
 
     total_types = len(groups)
     total_occurrences = sum(len(g.messages) for g in groups)
@@ -267,7 +272,7 @@ def get_pylint_prompt(
             *render_summary(_summary_rows(groups, project_dir), top=None),
         ]
         lines.append("\nUse max_issues>=1 to see details for one or more issue types.")
-        return "\n".join(lines)
+        return "\n".join(lines), pylint_results.workers_note
 
     logger.debug(
         "Pylint issues found, generating prompt",
@@ -304,4 +309,4 @@ def get_pylint_prompt(
         summary = render_summary(_summary_rows(remaining, project_dir), title=title)
         sections.append("\n".join(summary))
 
-    return "\n\n".join(sections)
+    return "\n\n".join(sections), pylint_results.workers_note

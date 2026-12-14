@@ -63,7 +63,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 },
             )
 
-            pylint_prompt = get_pylint_prompt(
+            pylint_prompt, workers_note = get_pylint_prompt(
                 str(context.project_dir),
                 python_executable=str(context.environment.interpreter),
                 extra_args=extra_args,
@@ -73,6 +73,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
 
             result = checker_tools._format_pylint_result(pylint_prompt)
+            if workers_note:
+                result = f"{workers_note}\n\n{result}"
 
             logger.info(
                 "Pylint check completed",

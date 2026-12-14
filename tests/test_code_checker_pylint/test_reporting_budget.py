@@ -26,7 +26,7 @@ def _msg(message_id: str, msg_type: str, line: int, path: str) -> PylintMessage:
 
 def _prompt(messages: list[PylintMessage], max_issues: int = 1) -> str:
     with patch(_PATCH, return_value=PylintResult(return_code=4, messages=messages)):
-        prompt = get_pylint_prompt(
+        prompt, _ = get_pylint_prompt(
             "/project", python_executable=sys.executable, max_issues=max_issues
         )
     assert prompt is not None

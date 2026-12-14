@@ -237,7 +237,8 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
 
     Returns:
         "error" if target directories cannot be resolved or pylint itself
-        errored; "findings" with one Finding per message; else "ok".
+        errored; "findings" with one Finding per message; else "ok". The
+        run's one-line `workers:` note, when set, ends the summary.
     """
     del depth
     project_dir = str(context.project_dir)
@@ -260,13 +261,16 @@ def _run_pylint(context: ToolContext, depth: str) -> ActionResult:
         )
         for message in result.messages
     ]
-    return _result_from_findings(
+    action = _result_from_findings(
         error=result.error,
         findings=findings,
         ok_summary="pylint found no issues.",
         findings_summary=f"pylint found {len(findings)} issue(s).",
         locations=[f"{message.path}:{message.line}" for message in result.messages],
     )
+    if result.workers_note:
+        action = replace(action, summary=f"{action.summary} {result.workers_note}")
+    return action
 
 
 def _run_vulture(context: ToolContext, depth: str) -> ActionResult:
