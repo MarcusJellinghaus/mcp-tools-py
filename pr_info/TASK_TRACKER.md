@@ -27,9 +27,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 See [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation (parametrized test in `tests/test_toolkit_check.py` + `[Info:` skip in `_run_lint_imports`)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (parametrized test in `tests/test_toolkit_check.py` + `[Info:` skip in `_run_lint_imports`)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
