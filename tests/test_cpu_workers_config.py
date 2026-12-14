@@ -1,4 +1,4 @@
-"""Tests for the pytest_workers loader and its verify data in workers.py."""
+"""Tests for the workers-setting loader and its verify data in cpu_workers.py."""
 
 import logging
 from collections.abc import Callable
@@ -7,19 +7,20 @@ from typing import NoReturn
 
 import pytest
 
-from mcp_tools_py.code_checker_pytest import workers
-from mcp_tools_py.code_checker_pytest.workers import (
+from mcp_tools_py.utils import cpu_workers
+from mcp_tools_py.utils.cpu_workers import (
     VALID_VALUES_HINT,
     WorkersSetting,
-    pytest_workers_verify,
-    read_pytest_workers,
+    read_workers_setting,
+    workers_verify,
 )
 
 # Captured at import time, before the autouse fixture replaces it.
-from mcp_tools_py.code_checker_pytest.workers import _config_path as real_config_path
+from mcp_tools_py.utils.cpu_workers import _config_path as real_config_path
 
 UserConfig = Callable[[str], Path]
-_WORKERS_LOGGER = "mcp_tools_py.code_checker_pytest.workers"
+_WORKERS_LOGGER = "mcp_tools_py.utils.cpu_workers"
+_KEYS = ("pytest_workers", "pylint_workers")
 
 
 def _raise_runtime_error(*_args: object) -> NoReturn:
@@ -34,14 +35,15 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     ]
 
 
-class TestReadPytestWorkers:
-    """read_pytest_workers() reads [mcp_tools_py] pytest_workers."""
+@pytest.mark.parametrize("key", _KEYS)
+class TestReadWorkersSetting:
+    """read_workers_setting(key) reads [mcp_tools_py] <key>."""
 
     def test_missing_file_is_default_without_warning(
-        self, caplog: pytest.LogCaptureFixture
+        self, key: str, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        assert read_pytest_workers() == WorkersSetting("auto", False, None)
+        assert read_workers_setting(key) == WorkersSetting("auto", False, None)
         assert not _warnings(caplog)
 
     @pytest.mark.parametrize(
@@ -56,14 +58,15 @@ class TestReadPytestWorkers:
     )
     def test_valid_values(
         self,
+        key: str,
         user_config: UserConfig,
         caplog: pytest.LogCaptureFixture,
         toml_value: str,
         expected: str | int,
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        user_config(f"[mcp_tools_py]\npytest_workers = {toml_value}\n")
-        assert read_pytest_workers() == WorkersSetting(expected, True, None)
+        user_config(f"[mcp_tools_py]\n{key} = {toml_value}\n")
+        assert read_workers_setting(key) == WorkersSetting(expected, True, None)
         assert not _warnings(caplog)
 
     @pytest.mark.parametrize(
@@ -78,15 +81,16 @@ class TestReadPytestWorkers:
     )
     def test_invalid_values_fall_back_to_auto(
         self,
+        key: str,
         user_config: UserConfig,
         caplog: pytest.LogCaptureFixture,
         toml_value: str,
         shown: str,
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        user_config(f"[mcp_tools_py]\npytest_workers = {toml_value}\n")
-        assert read_pytest_workers() == WorkersSetting(
-            "auto", True, f"pytest_workers = {shown} in config.toml"
+        user_config(f"[mcp_tools_py]\n{key} = {toml_value}\n")
+        assert read_workers_setting(key) == WorkersSetting(
+            "auto", True, f"{key} = {shown} in config.toml"
         )
         assert _warnings(caplog)
 
@@ -94,54 +98,64 @@ class TestReadPytestWorkers:
         "text",
         [
             "",
-            "[other]\npytest_workers = 4\n",
+            "[other]\n{key} = 4\n",
             "[mcp_tools_py]\nother_key = 4\n",
             'mcp_tools_py = "not a table"\n',
             "mcp_tools_py = [1, 2]\n",
         ],
     )
     def test_section_or_key_missing_is_default(
-        self, user_config: UserConfig, text: str
+        self, key: str, user_config: UserConfig, text: str
     ) -> None:
-        user_config(text)
-        assert read_pytest_workers() == WorkersSetting("auto", False, None)
+        user_config(text.format(key=key))
+        assert read_workers_setting(key) == WorkersSetting("auto", False, None)
 
     def test_invalid_toml(
-        self, user_config: UserConfig, caplog: pytest.LogCaptureFixture
+        self, key: str, user_config: UserConfig, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        user_config("[mcp_tools_py\npytest_workers = 4\n")
-        assert read_pytest_workers() == WorkersSetting(
+        user_config(f"[mcp_tools_py\n{key} = 4\n")
+        assert read_workers_setting(key) == WorkersSetting(
             "auto", True, "config.toml: invalid TOML"
         )
         assert _warnings(caplog)
 
     def test_non_utf8_file_is_invalid_toml(
-        self, user_config: UserConfig, caplog: pytest.LogCaptureFixture
+        self, key: str, user_config: UserConfig, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
         path = user_config("")
         path.write_bytes(b'[mcp_tools_py]\nname = "\xff\xfe"\n')
-        assert read_pytest_workers() == WorkersSetting(
+        assert read_workers_setting(key) == WorkersSetting(
             "auto", True, "config.toml: invalid TOML"
         )
         assert _warnings(caplog)
 
     def test_config_path_raising_is_unreadable(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        self,
+        key: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        monkeypatch.setattr(workers, "_config_path", _raise_runtime_error)
-        assert read_pytest_workers() == WorkersSetting(
+        monkeypatch.setattr(cpu_workers, "_config_path", _raise_runtime_error)
+        assert read_workers_setting(key) == WorkersSetting(
             "auto", True, "config.toml: unreadable"
         )
         assert _warnings(caplog)
 
-    def test_changed_file_is_read_again(self, user_config: UserConfig) -> None:
-        user_config("[mcp_tools_py]\npytest_workers = 2\n")
-        assert read_pytest_workers().value == 2
-        user_config('[mcp_tools_py]\npytest_workers = "all"\n')
-        assert read_pytest_workers().value == "all"
+    def test_changed_file_is_read_again(
+        self, key: str, user_config: UserConfig
+    ) -> None:
+        user_config(f"[mcp_tools_py]\n{key} = 2\n")
+        assert read_workers_setting(key).value == 2
+        user_config(f'[mcp_tools_py]\n{key} = "all"\n')
+        assert read_workers_setting(key).value == "all"
+
+
+def test_other_key_is_ignored(user_config: UserConfig) -> None:
+    user_config("[mcp_tools_py]\npytest_workers = 4\n")
+    assert read_workers_setting("pylint_workers") == WorkersSetting("auto", False, None)
 
 
 class TestRealConfigPath:
@@ -156,7 +170,7 @@ class TestRealConfigPath:
             calls.append(app_name)
             return tmp_path
 
-        monkeypatch.setattr(workers, "get_user_app_data_dir", fake_app_data_dir)
+        monkeypatch.setattr(cpu_workers, "get_user_app_data_dir", fake_app_data_dir)
         assert real_config_path() == tmp_path / "config.toml"
         assert calls == ["mcp_coder"]
 
@@ -164,39 +178,40 @@ class TestRealConfigPath:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.WARNING, logger=_WORKERS_LOGGER)
-        monkeypatch.setattr(workers, "_config_path", real_config_path)
-        monkeypatch.setattr(workers, "get_user_app_data_dir", _raise_runtime_error)
-        assert read_pytest_workers() == WorkersSetting(
+        monkeypatch.setattr(cpu_workers, "_config_path", real_config_path)
+        monkeypatch.setattr(cpu_workers, "get_user_app_data_dir", _raise_runtime_error)
+        assert read_workers_setting("pytest_workers") == WorkersSetting(
             "auto", True, "config.toml: unreadable"
         )
         assert _warnings(caplog)
 
 
-class TestPytestWorkersVerify:
-    """pytest_workers_verify() returns (status, message, hint)."""
+@pytest.mark.parametrize("key", _KEYS)
+class TestWorkersVerify:
+    """workers_verify(key) returns (status, message, hint)."""
 
-    def test_default(self) -> None:
-        assert pytest_workers_verify() == ("ok", "auto (default)", None)
+    def test_default(self, key: str) -> None:
+        assert workers_verify(key) == ("ok", "auto (default)", None)
 
-    def test_all_from_config(self, user_config: UserConfig) -> None:
-        user_config('[mcp_tools_py]\npytest_workers = "all"\n')
-        assert pytest_workers_verify() == ("ok", "all (config.toml)", None)
+    def test_all_from_config(self, key: str, user_config: UserConfig) -> None:
+        user_config(f'[mcp_tools_py]\n{key} = "all"\n')
+        assert workers_verify(key) == ("ok", "all (config.toml)", None)
 
-    def test_integer_from_config(self, user_config: UserConfig) -> None:
-        user_config("[mcp_tools_py]\npytest_workers = 4\n")
-        assert pytest_workers_verify() == ("ok", "4 (config.toml)", None)
+    def test_integer_from_config(self, key: str, user_config: UserConfig) -> None:
+        user_config(f"[mcp_tools_py]\n{key} = 4\n")
+        assert workers_verify(key) == ("ok", "4 (config.toml)", None)
 
-    def test_invalid_value(self, user_config: UserConfig) -> None:
-        user_config('[mcp_tools_py]\npytest_workers = "x"\n')
-        assert pytest_workers_verify() == (
+    def test_invalid_value(self, key: str, user_config: UserConfig) -> None:
+        user_config(f'[mcp_tools_py]\n{key} = "x"\n')
+        assert workers_verify(key) == (
             "warning",
-            'ignored pytest_workers = "x" in config.toml; using auto',
+            f'ignored {key} = "x" in config.toml; using auto',
             VALID_VALUES_HINT,
         )
 
-    def test_invalid_toml(self, user_config: UserConfig) -> None:
+    def test_invalid_toml(self, key: str, user_config: UserConfig) -> None:
         user_config("[mcp_tools_py\n")
-        assert pytest_workers_verify() == (
+        assert workers_verify(key) == (
             "warning",
             "ignored config.toml: invalid TOML; using auto",
             "Fix or remove ~/.mcp_coder/config.toml.",

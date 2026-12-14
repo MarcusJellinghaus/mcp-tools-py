@@ -45,7 +45,6 @@ from mcp_tools_py.code_checker_pytest.pytest_config import (
 )
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.verdict import RunVerdict
-from mcp_tools_py.code_checker_pytest.workers import pytest_workers_verify
 from mcp_tools_py.formatter.runner import (
     resolve_steps,
     run_format_code,
@@ -64,6 +63,7 @@ from mcp_tools_py.toolkit_pytest import (
     run_unattended,
     unattended_groups,
 )
+from mcp_tools_py.utils.cpu_workers import workers_verify
 from mcp_tools_py.utils.environment_info import TOOL_MODULES
 from mcp_tools_py.utils.project_config import (
     resolve_coverage_source,
@@ -625,7 +625,7 @@ class PythonToolkit(Toolkit):
         distribution_items = (
             [
                 *_distribution_items(context),
-                VerifyItem("pytest_workers", *pytest_workers_verify()),
+                VerifyItem("pytest_workers", *workers_verify("pytest_workers")),
             ]
             if action in (None, "test")
             else []
