@@ -6,12 +6,14 @@ from unittest.mock import patch
 
 from mcp_tools_py.code_checker_lint_imports.runners import (
     _CONTRACT_HINT,
+    LintImportsReport,
     _classify_state,
     _format_report,
     _parse_broken_contracts,
     _parse_summary,
     _parse_warnings,
     _strip_verbose_flags,
+    lint_imports_report,
     run_lint_imports_check_impl,
 )
 from tests.conftest import make_command_result
@@ -495,3 +497,74 @@ class TestRunLintImportsTimeout:
         )
 
         assert mock_exec.call_args.kwargs["timeout_seconds"] == 120
+
+
+class TestLintImportsReport:
+    """lint_imports_report returns the report text and the timeout flag."""
+
+    @patch(f"{MODULE_PATH}.execute_command")
+    def test_timeout_sets_timed_out(self, mock_exec: Any) -> None:
+        """A killed run is flagged, with the same text the public runner returns."""
+        mock_exec.return_value = make_command_result(
+            timed_out=True,
+            execution_error="Process timed out after 5 seconds",
+        )
+
+        report = lint_imports_report(
+            "/usr/bin/lint-imports",
+            "/project",
+            timeout_seconds=5,
+            python_executable=sys.executable,
+        )
+
+        assert report == LintImportsReport(
+            text="=== ERROR: lint-imports timed out after 5 seconds ===",
+            timed_out=True,
+        )
+
+    @patch(f"{MODULE_PATH}.execute_command")
+    def test_passed_run_is_not_timed_out(self, mock_exec: Any) -> None:
+        """A completed run is not flagged."""
+        mock_exec.return_value = make_command_result(return_code=0, stdout=CLEAN_OUTPUT)
+
+        report = lint_imports_report(
+            "/usr/bin/lint-imports",
+            "/project",
+            python_executable=sys.executable,
+        )
+
+        assert report.timed_out is False
+        assert report.text.splitlines()[0] == "=== PASSED ==="
+
+    @patch(f"{MODULE_PATH}.execute_command")
+    def test_execution_error_is_not_timed_out(self, mock_exec: Any) -> None:
+        """An execution error that is not a timeout is not flagged."""
+        mock_exec.return_value = make_command_result(
+            timed_out=False,
+            execution_error="FileNotFoundError: lint-imports",
+        )
+
+        report = lint_imports_report(
+            "/usr/bin/lint-imports",
+            "/project",
+            python_executable=sys.executable,
+        )
+
+        assert report.timed_out is False
+        assert "FileNotFoundError: lint-imports" in report.text
+
+    @patch(f"{MODULE_PATH}.execute_command")
+    def test_public_runner_returns_report_text(self, mock_exec: Any) -> None:
+        """run_lint_imports_check_impl returns exactly the report text."""
+        mock_exec.return_value = make_command_result(
+            return_code=1, stdout=BROKEN_OUTPUT
+        )
+        kwargs: dict[str, Any] = {
+            "lint_imports_binary": "/usr/bin/lint-imports",
+            "project_dir": "/project",
+            "python_executable": sys.executable,
+        }
+
+        assert run_lint_imports_check_impl(**kwargs) == (
+            lint_imports_report(**kwargs).text
+        )
