@@ -567,15 +567,56 @@ def get_check_timeout(
     if explicit is not None:
         return validate_timeout(explicit, "timeout_seconds")
 
-    section = _read_mcp_tools_section(project_dir)
-    for key in (f"{tool}-timeout", _SHARED_TIMEOUT_KEY):
-        if key in section:
-            return validate_timeout(section[key], f"[tool.{_CONFIG_SECTION}] {key}")
+    configured = _configured_key(_read_mcp_tools_section(project_dir), tool)
+    if configured is not None:
+        return configured[1]
 
     if cli_timeout is not None:
         return validate_timeout(cli_timeout, "--check-timeout")
 
     return DEFAULT_PYTEST_TIMEOUT if tool == "pytest" else DEFAULT_CHECK_TIMEOUT
+
+
+def _configured_key(
+    section: dict[str, object], tool: ToolName
+) -> tuple[str, int] | None:
+    """Find the ``[tool.mcp-tools-py]`` key that sets *tool*'s timeout.
+
+    ``<tool>-timeout`` is consulted before ``check-timeout``.
+
+    Args:
+        section: The ``[tool.mcp-tools-py]`` table.
+        tool: Name of the program the timeout applies to.
+
+    Returns:
+        ``(key, seconds)`` for the first key present, or None.  A
+        ``ValueError`` from :func:`validate_timeout` propagates when that
+        key's value is not a positive integer.
+    """
+    for key in (f"{tool}-timeout", _SHARED_TIMEOUT_KEY):
+        if key in section:
+            seconds = validate_timeout(section[key], f"[tool.{_CONFIG_SECTION}] {key}")
+            return key, seconds
+    return None
+
+
+def configured_timeout(project_dir: str, tool: ToolName) -> str | None:
+    """Describe the pyproject.toml key that sets *tool*'s timeout.
+
+    Args:
+        project_dir: Path to the project being checked.
+        tool: Name of the program the timeout applies to.
+
+    Returns:
+        E.g. ``"pylint-timeout = 300 in pyproject.toml [tool.mcp-tools-py]"``,
+        or None when neither ``<tool>-timeout`` nor ``check-timeout`` is set.
+        A ``ValueError`` propagates exactly as from :func:`get_check_timeout`.
+    """
+    configured = _configured_key(_read_mcp_tools_section(project_dir), tool)
+    if configured is None:
+        return None
+    key, seconds = configured
+    return f"{key} = {seconds} in pyproject.toml [tool.{_CONFIG_SECTION}]"
 
 
 def _load_pyproject(project_dir: str) -> dict[str, object]:

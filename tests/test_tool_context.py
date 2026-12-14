@@ -343,6 +343,32 @@ class TestResolveTimeout:
 
         assert context.resolve_timeout("mypy", 90) == 90
 
+    def test_toolkit_default_replaces_built_in_default(self, tmp_path: Path) -> None:
+        """Without configuration, the toolkit default is used."""
+        context = dataclasses.replace(_context(tmp_path), toolkit_default_timeout=600)
+
+        assert context.resolve_timeout("mypy") == 600
+
+    def test_cli_timeout_beats_toolkit_default(self, tmp_path: Path) -> None:
+        """--check-timeout outranks the toolkit default."""
+        context = dataclasses.replace(
+            _context(tmp_path, check_timeout=50), toolkit_default_timeout=600
+        )
+
+        assert context.resolve_timeout("mypy") == 50
+
+    def test_pyproject_value_beats_toolkit_default(self, tmp_path: Path) -> None:
+        """A per-tool pyproject value outranks the toolkit default."""
+        (tmp_path / "pyproject.toml").write_text(
+            textwrap.dedent("""\
+                [tool.mcp-tools-py]
+                mypy-timeout = 30
+                """)
+        )
+        context = dataclasses.replace(_context(tmp_path), toolkit_default_timeout=600)
+
+        assert context.resolve_timeout("mypy") == 30
+
 
 def test_context_is_frozen(tmp_path: Path) -> None:
     """A registrar cannot rewrite what the server configured."""

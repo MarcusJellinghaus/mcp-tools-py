@@ -312,7 +312,7 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
                 status="error", summary=context.unavailable_message(name)
             )
     if depth != "quick":
-        context = replace(context, check_timeout=_LONG_TEST_TIMEOUT)
+        context = replace(context, toolkit_default_timeout=_LONG_TEST_TIMEOUT)
     if depth == "unattended":
         names = _registered_markers(context)
         if isinstance(names, str):

@@ -15,6 +15,10 @@ from mcp_tools_py.code_checker_tach.reporting import format_tach_report
 from mcp_tools_py.code_checker_tach.runners import run_tach_check
 from mcp_tools_py.code_checker_vulture.runners import run_vulture_check
 from mcp_tools_py.utils.project_config import (
+    DEFAULT_CHECK_TIMEOUT,
+    DEFAULT_PYTEST_TIMEOUT,
+    ToolName,
+    configured_timeout,
     resolve_source_directories,
     resolve_target_directories,
 )
@@ -170,6 +174,33 @@ def _one_line(text: str) -> str:
         `text` with every run of whitespace replaced by a single space.
     """
     return " ".join(text.split())
+
+
+def timeout_text(context: ToolContext, tool: ToolName) -> str:
+    """Describe the timeout `context` gives `tool` and where it came from.
+
+    The default label is taken from `check_timeout` (`--check-timeout`), then
+    `toolkit_default_timeout`, then the built-in default; a pyproject.toml
+    key that set the limit is named before it.
+
+    Returns:
+        E.g. "timed out after 300 s (pylint-timeout = 300 in pyproject.toml
+        [tool.mcp-tools-py]; check default 600 s)".  A ``ValueError``
+        propagates when pyproject.toml is malformed.
+    """
+    seconds = context.resolve_timeout(tool)
+    kind = "test" if tool == "pytest" else "check"
+    if context.check_timeout is not None:
+        default = f"--check-timeout {context.check_timeout} s"
+    elif context.toolkit_default_timeout is not None:
+        default = f"{kind} default {context.toolkit_default_timeout} s"
+    elif tool == "pytest":
+        default = f"pytest default {DEFAULT_PYTEST_TIMEOUT} s"
+    else:
+        default = f"default {DEFAULT_CHECK_TIMEOUT} s"
+    setting = configured_timeout(str(context.project_dir), tool)
+    source = f"{setting}; {default}" if setting else default
+    return f"timed out after {seconds} s ({source})"
 
 
 def _run_mypy(context: ToolContext, depth: str) -> ActionResult:
@@ -662,7 +693,7 @@ def _run_check(context: ToolContext, depth: str) -> ActionResult:
             return ActionResult(
                 status="error", summary=context.unavailable_message(tool)
             )
-    long_context = replace(context, check_timeout=_LONG_CHECK_TIMEOUT)
+    long_context = replace(context, toolkit_default_timeout=_LONG_CHECK_TIMEOUT)
     results = [
         _CHECK_RUNNERS[tool](
             long_context if tool in _LONG_CHECK_TOOLS else context, depth

@@ -10,7 +10,9 @@ import pytest
 from mcp_tools_py.utils.project_config import (
     DEFAULT_CHECK_TIMEOUT,
     DEFAULT_PYTEST_TIMEOUT,
+    ToolName,
     check_line_length_conflicts,
+    configured_timeout,
     get_check_timeout,
     get_target_directories,
     get_test_directories,
@@ -493,6 +495,88 @@ class TestGetCheckTimeout:
 
         with pytest.raises(ValueError, match="Invalid pyproject.toml"):
             get_check_timeout(path, "mypy")
+
+
+class TestConfiguredTimeout:
+    """Tests for the configured_timeout function."""
+
+    def test_no_pyproject_returns_none(self, tmp_path: Path) -> None:
+        """Without pyproject.toml no key sets the timeout."""
+        assert configured_timeout(str(tmp_path), "mypy") is None
+
+    def test_no_section_returns_none(self, tmp_path: Path) -> None:
+        """A pyproject.toml without [tool.mcp-tools-py] sets nothing."""
+        _write_pyproject(
+            str(tmp_path),
+            """\
+            [tool.other]
+            x = 1
+            """,
+        )
+        assert configured_timeout(str(tmp_path), "mypy") is None
+
+    def test_tool_key_named_for_its_tool_only(self, tmp_path: Path) -> None:
+        """pylint-timeout is named for pylint; mypy has no key."""
+        path = str(tmp_path)
+        _write_pyproject(
+            path,
+            """\
+            [tool.mcp-tools-py]
+            pylint-timeout = 300
+            """,
+        )
+        assert (
+            configured_timeout(path, "pylint")
+            == "pylint-timeout = 300 in pyproject.toml [tool.mcp-tools-py]"
+        )
+        assert configured_timeout(path, "mypy") is None
+
+    def test_tool_key_beats_shared_key(self, tmp_path: Path) -> None:
+        """With both keys present, the tool's own key is named."""
+        path = str(tmp_path)
+        _write_pyproject(
+            path,
+            """\
+            [tool.mcp-tools-py]
+            check-timeout = 30
+            pylint-timeout = 300
+            """,
+        )
+        assert (
+            configured_timeout(path, "pylint")
+            == "pylint-timeout = 300 in pyproject.toml [tool.mcp-tools-py]"
+        )
+
+    @pytest.mark.parametrize("tool", ["mypy", "pytest", "lint-imports"])
+    def test_shared_key_applies_to_any_tool(
+        self, tmp_path: Path, tool: ToolName
+    ) -> None:
+        """check-timeout alone is named for every tool."""
+        path = str(tmp_path)
+        _write_pyproject(
+            path,
+            """\
+            [tool.mcp-tools-py]
+            check-timeout = 30
+            """,
+        )
+        assert (
+            configured_timeout(path, tool)
+            == "check-timeout = 30 in pyproject.toml [tool.mcp-tools-py]"
+        )
+
+    def test_invalid_value_raises_naming_key(self, tmp_path: Path) -> None:
+        """An invalid value raises ValueError naming the key."""
+        path = str(tmp_path)
+        _write_pyproject(
+            path,
+            """\
+            [tool.mcp-tools-py]
+            pylint-timeout = 0
+            """,
+        )
+        with pytest.raises(ValueError, match="pylint-timeout"):
+            configured_timeout(path, "pylint")
 
 
 class TestReadPyprojectToolTables:

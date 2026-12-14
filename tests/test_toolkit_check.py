@@ -1,6 +1,7 @@
 """Tests for PythonToolkit's `check` action, at each depth."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,9 @@ from mcp_tools_py.code_checker_pylint.models import PylintResult
 from mcp_tools_py.code_checker_tach.runners import TachResult
 from mcp_tools_py.code_checker_vulture.runners import VultureResult
 from mcp_tools_py.toolkit import PythonToolkit
-from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS
+from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS, timeout_text
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT, ToolName
+from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.ruff_parsing import RuffMessage
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests.conftest import make_command_result
@@ -722,3 +724,54 @@ class TestRunCheckTimeout:
 
         assert recorded["pylint"] == [30]
         assert recorded["mypy"] == [30]
+
+
+def _timeout_context(tmp_path: Path, toolkit_default: int | None = None) -> ToolContext:
+    """Build a context over `tmp_path` with the given toolkit default timeout.
+
+    Returns:
+        A ToolContext over the running interpreter.
+    """
+    context = ToolContext(project_dir=tmp_path, environment=PythonEnvironment.resolve())
+    return replace(context, toolkit_default_timeout=toolkit_default)
+
+
+class TestTimeoutText:
+    """`timeout_text` names the limit and the setting it came from."""
+
+    def test_check_default(self, tmp_path: Path) -> None:
+        context = _timeout_context(tmp_path, 600)
+
+        assert timeout_text(context, "mypy") == (
+            "timed out after 600 s (check default 600 s)"
+        )
+
+    def test_built_in_check_default(self, tmp_path: Path) -> None:
+        context = _timeout_context(tmp_path)
+
+        assert timeout_text(context, "ruff") == "timed out after 120 s (default 120 s)"
+
+    def test_built_in_pytest_default(self, tmp_path: Path) -> None:
+        context = _timeout_context(tmp_path)
+
+        assert timeout_text(context, "pytest") == (
+            "timed out after 300 s (pytest default 300 s)"
+        )
+
+    def test_test_default(self, tmp_path: Path) -> None:
+        context = _timeout_context(tmp_path, 1800)
+
+        assert timeout_text(context, "pytest") == (
+            "timed out after 1800 s (test default 1800 s)"
+        )
+
+    def test_pyproject_key_named_before_default(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.mcp-tools-py]\npylint-timeout = 300\n"
+        )
+        context = _timeout_context(tmp_path, 600)
+
+        assert timeout_text(context, "pylint") == (
+            "timed out after 300 s (pylint-timeout = 300 in pyproject.toml "
+            "[tool.mcp-tools-py]; check default 600 s)"
+        )
