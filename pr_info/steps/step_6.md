@@ -11,7 +11,9 @@
 
 - `src/mcp_tools_py/toolkit_pytest.py` — `pytest_action_result`
 - `src/mcp_tools_py/toolkit.py` — `_run_test`
-- Tests: `tests/test_toolkit_test.py`, `tests/test_toolkit_workers.py`
+- Tests: `tests/test_toolkit_test.py`, `tests/test_toolkit_workers.py`,
+  `tests/test_toolkit_unattended.py` (`run_unattended` takes its failure text
+  from `pytest_action_result`, so its pinned timeout assertions change here)
 
 ## WHAT
 
@@ -29,7 +31,12 @@ already exists in `toolkit_pytest`.
 
 ## HOW
 
-Only the `error` and `skipped` branches of `pytest_action_result` change:
+Only the `error` and `skipped` branches of `pytest_action_result` change.
+Scope: the advice rule (decisions 11/19) covers `error` and `skipped`
+summaries only. The `findings` path is out of scope and unchanged:
+`findings_summary=failed_summary` (when a collector count line exists) still
+goes through `cap_problems`, which can append `PROBLEMS_HINT` when the
+problems are cut.
 
 | Case | summary | raw |
 |------|---------|-----|
@@ -66,7 +73,8 @@ return ActionResult(status, summary=headline, raw=<details>)
 - standard timeout → `"pytest timed out after 1800 s (test default 1800 s)"`
 - skipped → `"pytest: No Tests Found: Pytest did not find any tests to run.; NOTE"`
 - FAILED without findings → `"pytest: Collected 0 tests in 0.0 seconds - some problem"`
-- No `PROBLEMS_HINT`, `XDIST_HINT`, `Command:` or `"Pass coverage_source"` in any summary.
+- No `PROBLEMS_HINT`, `XDIST_HINT`, `Command:` or `"Pass coverage_source"` in any
+  `error` or `skipped` summary (`findings` summaries are out of scope, see HOW).
 
 ## Tests (write first)
 
@@ -88,3 +96,12 @@ return ActionResult(status, summary=headline, raw=<details>)
 - `tests/test_toolkit_workers.py`: `test_error_carries_workers_note` and
   `test_skipped_carries_workers_note` → summary ends with `f"; {_NOTE}"`, no `\n`.
 - full coverage-source error → starts with `"pytest: Error resolving coverage source"`, no `"Pass coverage_source"`.
+- `tests/test_toolkit_unattended.py::test_timeout_stops_run_and_keeps_earlier_findings`:
+  replace the assertions `"Subprocess timed out" in result.summary` and
+  `"Command:" in result.summary` (≈ lines 175–176) with
+  `"pytest timed out after 1800 s (test default 1800 s)" in result.summary`
+  and `"Command:" not in result.summary` (`run_unattended` still passes the
+  default label `"pytest"` here; it gets no `raw` until step 8). Keep the
+  other assertions. Update any other `test_toolkit_unattended.py` assertion
+  on a group's error text that the new headline breaks the same way.
+  Step 6 ends with the whole test suite green.

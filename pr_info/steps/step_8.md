@@ -51,11 +51,15 @@ Non-timeout group error → `"pytest (group integration): <error>; …"`.
 
 ## Tests (write first)
 
-- **Done when:** update `test_timeout_stops_run_and_keeps_earlier_findings`:
-  summary starts with `"pytest (group integration) timed out after 1800 s (test default 1800 s)"`,
-  contains `"unit: 1 tests, findings"` and `"Not run: git_integration"`,
-  no `"integration: timed out"` line, no `"Command:"`, no `\n`;
-  `"Command:"` in `raw`; findings/fix_text unchanged.
+- **Done when:** extend `test_timeout_stops_run_and_keeps_earlier_findings`
+  (step 6 already replaced its `"Subprocess timed out"` / `"Command:"`
+  summary assertions; don't redo that): summary now starts with
+  `"pytest (group integration) timed out after 1800 s (test default 1800 s)"`
+  (replace step 6's `"pytest timed out after 1800 s …" in summary` check,
+  which the group label no longer matches, with this `startswith`), still contains
+  `"unit: 1 tests, findings"` and `"Not run: git_integration"`; remove the
+  `"integration: timed out"` assertion and assert that line is absent;
+  add no `\n` in summary and `"Command:"` in `raw`; findings/fix_text unchanged.
 - non-timeout group error (e.g. exception with `error_message`) → `"pytest (group integration): …"`.
 - **Done when:** all-skipped (`test_every_group_skipped_is_skipped`) → one-line
   summary starting with `"pytest: no tests selected in any group"` that still

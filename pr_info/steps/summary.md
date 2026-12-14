@@ -37,14 +37,19 @@ explicitly.", "Pass target_directories explicitly." (they may remain in `raw`).
 
 ## Architectural / design changes
 
-1. **Timeout source without a new type.** `get_check_timeout` keeps returning
+1. **Timeout source; resolvers keep returning `int`.** `get_check_timeout` keeps returning
    `int` (≈25 callers untouched). A new `configured_timeout(project_dir, tool)`
    in `project_config` returns the text of the pyproject key that won, or
    `None`; both functions share one private lookup so the precedence is written
-   once. The default's label is derived in the toolkit from
-   `context.check_timeout`: in the toolkit path that slot only ever holds the
-   toolkit's own default (600 s / 1800 s), because `_build_context` never sets
-   `--check-timeout`. No new `ToolContext` field. One helper
+   once. The toolkit's own defaults get their own slot (issue decisions 4
+   and 13): a new last field `ToolContext.toolkit_default_timeout: int | None
+   = None`, consulted by `resolve_timeout` only when `check_timeout`
+   (`--check-timeout`) is `None`. Precedence stays explicit → `<tool>-timeout`
+   → `check-timeout` → `--check-timeout` → toolkit default → built-in default.
+   `_run_check` sets it to `_LONG_CHECK_TIMEOUT` (600 s) for mypy/pylint and
+   `_run_test` to `_LONG_TEST_TIMEOUT` (1800 s) instead of overloading
+   `check_timeout`, so the default label comes from
+   `toolkit_default_timeout`, never from `check_timeout`. One helper
    `timeout_text(context, tool)` in `toolkit_checks` renders
    `timed out after N s (<source>)` for every caller.
 2. **Timeout detection by flag, never by text.** `timed_out: bool = False` is
@@ -78,6 +83,7 @@ explicitly.", "Pass target_directories explicitly." (they may remain in `raw`).
 
 Modified (source):
 - `src/mcp_tools_py/utils/project_config.py` — `configured_timeout`, shared lookup, `hint` flag on source-dir resolvers
+- `src/mcp_tools_py/utils/tool_context.py` — `toolkit_default_timeout` field, used by `resolve_timeout`
 - `src/mcp_tools_py/code_checker_mypy/models.py`, `code_checker_pylint/models.py`, `code_checker_bandit/models.py` — `timed_out`
 - `src/mcp_tools_py/code_checker_mypy/runners.py`, `code_checker_pylint/runners.py`, `code_checker_bandit/runners.py`, `code_checker_deptry/runners.py`, `code_checker_vulture/runners.py`, `code_checker_tach/runners.py` — set `timed_out`
 - `src/mcp_tools_py/code_checker_lint_imports/runners.py` — `LintImportsReport`, `lint_imports_report`
@@ -86,7 +92,8 @@ Modified (source):
 - `src/mcp_tools_py/toolkit_pytest.py` — `pytest_action_result` headlines, `collect_marks` timeout source, `run_unattended` shape
 - `src/mcp_tools_py/toolkit.py` — `_run_test` join, `_registered_markers` return type, verify
 
-Modified (tests): `tests/test_project_config.py`, `tests/test_toolkit_check.py`,
+Modified (tests): `tests/test_project_config.py`, `tests/test_tool_context.py`,
+`tests/test_toolkit_check.py`,
 `tests/test_toolkit_check_mypy.py`, `tests/test_toolkit_check_tach.py`,
 `tests/test_toolkit_check_vulture.py`, `tests/test_toolkit_test.py`,
 `tests/test_toolkit_workers.py`, `tests/test_toolkit_markers.py`,
@@ -106,7 +113,7 @@ No new modules or folders.
 
 ## Steps
 
-1. Timeout source: `configured_timeout` + `timeout_text`
+1. Timeout source: `configured_timeout`, `ToolContext.toolkit_default_timeout`, `timeout_text`
 2. `timed_out` flag on six runner result models
 3. lint-imports structured report
 4. `check@*` error summaries

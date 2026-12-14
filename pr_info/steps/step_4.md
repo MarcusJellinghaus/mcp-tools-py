@@ -86,7 +86,10 @@ line = " ".join(text.split()); return line if line.lower().startswith(label.lowe
   `"pylint: line one line two"`, raw `"line one\nline two"`.
 - deptry with no source dirs outside tests → summary starts with
   `"deptry: Error resolving source directories"` and has no `"Pass target_directories"`.
-- lint-imports ERROR report with an `[Info: …]` line before
-  `=== ERROR: lint-imports output could not be parsed ===` → summary
-  `"lint-imports: ERROR: lint-imports output could not be parsed"`.
+- lint-imports ERROR report that starts with
+  `=== ERROR: lint-imports output could not be parsed ===` (no `[Info: …]`
+  line before it — state-header detection with info lines is #331's scope)
+  followed by body lines → summary
+  `"lint-imports: ERROR: lint-imports output could not be parsed"`, raw = the
+  full report.
 - `resolve_source_directories(..., hint=False)` omits the hint; default keeps it.
