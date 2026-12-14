@@ -754,6 +754,16 @@ class TestResolveSourceDirectories:
         assert "Pass target_directories explicitly." in result
         assert "coverage" not in result
 
+    def test_hint_false_omits_pass_sentence(self, tmp_path: object) -> None:
+        """With hint=False the error ends at the directory lists."""
+        path = str(tmp_path)
+        _write_layout(path, '["."]', '["tests"]', ["tests"])
+        result = resolve_source_directories(path, None, hint=False)
+        assert isinstance(result, str)
+        assert result.startswith("Error resolving source directories:")
+        assert "Pass" not in result
+        assert result.endswith("tests: ['tests']).")
+
     def test_malformed_pyproject_is_error(self, tmp_path: object) -> None:
         """Invalid TOML yields an error string, not an exception."""
         path = str(tmp_path)

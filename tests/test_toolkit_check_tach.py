@@ -126,9 +126,11 @@ def test_failed_unparsed_run_is_degraded_finding(
 
 
 def test_timeout_is_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    timed_out = TachResult("tach check timed out after 5 seconds.", -1, [], None)
+    error = "tach check timed out after 120 seconds."
+    timed_out = TachResult(error, -1, [], None, timed_out=True)
 
     result = _run_full(tmp_path, monkeypatch, timed_out)
 
     assert result.status == "error"
-    assert "tach check timed out after 5 seconds." in result.summary
+    assert "tach timed out after 120 s (default 120 s)" in result.summary.split("; ")
+    assert error in result.raw

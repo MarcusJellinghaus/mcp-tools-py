@@ -9,6 +9,7 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 
 from mcp_tools_py.code_checker_bandit.models import BanditMessage, BanditResult
 from mcp_tools_py.code_checker_deptry.runners import DeptryMessage, DeptryResult
+from mcp_tools_py.code_checker_lint_imports.runners import LintImportsReport
 from mcp_tools_py.code_checker_mypy.models import MypyResult
 from mcp_tools_py.code_checker_pylint.models import PylintResult
 from mcp_tools_py.code_checker_tach.runners import TachResult
@@ -160,8 +161,10 @@ def _patch_full_depth_clean(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda *args, **kwargs: VultureResult(error=None, messages=[], unparsed=[]),
     )
     monkeypatch.setattr(
-        "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
-        lambda *args, **kwargs: "=== PASSED ===\nContracts: 0 kept, 0 broken",
+        "mcp_tools_py.toolkit_checks.lint_imports_report",
+        lambda *args, **kwargs: LintImportsReport(
+            "=== PASSED ===\nContracts: 0 kept, 0 broken"
+        ),
     )
     monkeypatch.setattr(
         "mcp_tools_py.toolkit_checks.run_tach_check",
@@ -248,8 +251,8 @@ class TestRunCheckFull:
         _write_check_project(tmp_path, _CLEAN_SRC)
         _patch_full_depth_clean(monkeypatch)
         monkeypatch.setattr(
-            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
-            lambda *args, **kwargs: (
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
+            lambda *args, **kwargs: LintImportsReport(
                 "=== BROKEN: 1 of 2 contracts failed ===\n"
                 "Contracts: 1 kept, 1 broken\n"
                 "Broken contracts:\n  - Layered Architecture\n"
@@ -271,11 +274,15 @@ class TestRunCheckFull:
     ) -> None:
         _write_check_project(tmp_path, _CLEAN_SRC)
         _patch_full_depth_clean(monkeypatch)
+        report = (
+            "=== ERROR: lint-imports output could not be parsed ===\n"
+            "\n"
+            "Traceback (most recent call last):\n"
+            "ValueError: bad config"
+        )
         monkeypatch.setattr(
-            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
-            lambda *args, **kwargs: (
-                "=== ERROR: lint-imports output could not be parsed ==="
-            ),
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
+            lambda *args, **kwargs: LintImportsReport(report),
         )
         request = ActionRequest(
             action="check", depth="full", project_dir=tmp_path, params={}
@@ -284,6 +291,34 @@ class TestRunCheckFull:
         result = PythonToolkit().run(request)
 
         assert result.status == "error"
+        assert (
+            "lint-imports: ERROR: lint-imports output could not be parsed"
+            in result.summary.split("; ")
+        )
+        assert report in result.raw
+
+    def test_lint_imports_timeout_names_the_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
+        report = "=== ERROR: lint-imports timed out after 120 seconds ==="
+        monkeypatch.setattr(
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
+            lambda *args, **kwargs: LintImportsReport(report, timed_out=True),
+        )
+        request = ActionRequest(
+            action="check", depth="full", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        assert (
+            "lint-imports timed out after 120 s (default 120 s)"
+            in result.summary.split("; ")
+        )
+        assert report in result.raw
 
     @pytest.mark.parametrize(
         ("report", "expected_status"),
@@ -334,8 +369,8 @@ class TestRunCheckFull:
         _write_check_project(tmp_path, _CLEAN_SRC)
         _patch_full_depth_clean(monkeypatch)
         monkeypatch.setattr(
-            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
-            lambda *args, **kwargs: report,
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
+            lambda *args, **kwargs: LintImportsReport(report),
         )
         request = ActionRequest(
             action="check", depth="full", project_dir=tmp_path, params={}
@@ -561,7 +596,7 @@ class TestRunCheckFull:
             lambda *args, **kwargs: calls.append("vulture"),
         )
         monkeypatch.setattr(
-            "mcp_tools_py.toolkit_checks.run_lint_imports_check_impl",
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
             lambda *args, **kwargs: calls.append("lint-imports"),
         )
         monkeypatch.setattr(
@@ -775,3 +810,101 @@ class TestTimeoutText:
             "timed out after 300 s (pylint-timeout = 300 in pyproject.toml "
             "[tool.mcp-tools-py]; check default 600 s)"
         )
+
+
+def _patch_mypy_clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "mcp_tools_py.toolkit_checks.run_mypy_check",
+        lambda *args, **kwargs: MypyResult(return_code=0, messages=[]),
+    )
+
+
+def _patch_pylint(monkeypatch: pytest.MonkeyPatch, result: PylintResult) -> None:
+    monkeypatch.setattr(
+        "mcp_tools_py.toolkit_checks.get_pylint_results",
+        lambda *args, **kwargs: result,
+    )
+
+
+class TestCheckErrorSummaries:
+    """Error summaries of `check@*` are one line and name their tool."""
+
+    def test_pylint_timeout_names_the_setting(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.mcp-tools-py]\npylint-timeout = 300\n"
+        )
+        _patch_mypy_clean(monkeypatch)
+        _patch_pylint(
+            monkeypatch,
+            PylintResult(1, [], error="timed out after 300 seconds", timed_out=True),
+        )
+        request = ActionRequest(
+            action="check", depth="standard", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        assert result.summary == (
+            "mypy found no issues.; pylint timed out after 300 s (pylint-timeout "
+            "= 300 in pyproject.toml [tool.mcp-tools-py]; check default 600 s)"
+        )
+        assert "\n" not in result.summary
+
+    def test_multi_line_error_is_one_named_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_mypy_clean(monkeypatch)
+        _patch_pylint(monkeypatch, PylintResult(1, [], error="line one\nline two"))
+        request = ActionRequest(
+            action="check", depth="standard", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        assert result.summary == "mypy found no issues.; pylint: line one line two"
+        assert result.raw == "line one\nline two"
+
+    def test_error_already_naming_the_tool_is_unchanged(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_mypy_clean(monkeypatch)
+        _patch_pylint(
+            monkeypatch, PylintResult(1, [], error="Pylint exited with code 32")
+        )
+        request = ActionRequest(
+            action="check", depth="standard", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.summary == "mypy found no issues.; Pylint exited with code 32"
+
+    def test_deptry_without_source_dirs_has_no_argument_hint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.setuptools.packages.find]\nwhere = ["."]\n\n'
+            '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+        )
+        _patch_full_depth_clean(monkeypatch)
+        _patch_mypy_clean(monkeypatch)
+        _patch_pylint(monkeypatch, PylintResult(0, []))
+        request = ActionRequest(
+            action="check", depth="full", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        deptry_part = result.summary.split("; ")[-1]
+        assert deptry_part.startswith("deptry: Error resolving source directories")
+        assert "Pass target_directories" not in result.summary

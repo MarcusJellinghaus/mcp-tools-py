@@ -321,7 +321,12 @@ def _read_script_dirs(
 
 
 def _resolve_source_dirs(
-    project_dir: str, explicit: list[str] | None, label: str, arg_name: str
+    project_dir: str,
+    explicit: list[str] | None,
+    label: str,
+    arg_name: str,
+    *,
+    hint: bool = True,
 ) -> list[str] | str:
     """Resolve source directories that exist on disk and contain no test path.
 
@@ -330,11 +335,13 @@ def _resolve_source_dirs(
         explicit: Explicit directories, or None to auto-detect.
         label: What is being resolved, used in error messages.
         arg_name: Argument name the error tells the caller to pass.
+        hint: Whether the error ends with "Pass <arg_name> explicitly." —
+            off for callers that have no such argument to pass.
 
     Returns:
         *explicit* as-is when given; otherwise the source directories from
         pyproject.toml that exist on disk and contain no test path.  An error
-        message string naming *arg_name* when none remain.
+        message string when none remain, naming *arg_name* when *hint* is set.
     """
     if explicit is not None:
         return explicit
@@ -359,48 +366,57 @@ def _resolve_source_dirs(
     ]
     if keep:
         return keep
-    return (
+    message = (
         f"Error resolving {label}: no source directory outside the test "
-        f"paths (source: {src_dirs}, tests: {test_dirs}). "
-        f"Pass {arg_name} explicitly."
+        f"paths (source: {src_dirs}, tests: {test_dirs})."
     )
+    return f"{message} Pass {arg_name} explicitly." if hint else message
 
 
 def resolve_source_directories(
-    project_dir: str, target_directories: list[str] | None
+    project_dir: str, target_directories: list[str] | None, *, hint: bool = True
 ) -> list[str] | str:
     """Resolve the source directories, excluding test paths.
 
     Args:
         project_dir: Path to project root.
         target_directories: Explicit directories, or None to auto-detect.
+        hint: Whether the error tells the caller to pass
+            ``target_directories``.
 
     Returns:
         *target_directories* as-is when given; otherwise the source directories
         from pyproject.toml that exist on disk and contain no test path.  An
-        error message string naming ``target_directories`` when none remain.
+        error message string when none remain, naming ``target_directories``
+        when *hint* is set.
     """
     return _resolve_source_dirs(
-        project_dir, target_directories, "source directories", "target_directories"
+        project_dir,
+        target_directories,
+        "source directories",
+        "target_directories",
+        hint=hint,
     )
 
 
 def resolve_coverage_source(
-    project_dir: str, coverage_source: list[str] | None
+    project_dir: str, coverage_source: list[str] | None, *, hint: bool = True
 ) -> list[str] | str:
     """Resolve the directories to measure coverage for.
 
     Args:
         project_dir: Path to project root.
         coverage_source: Explicit directories, or None to auto-detect.
+        hint: Whether the error tells the caller to pass ``coverage_source``.
 
     Returns:
         *coverage_source* as-is when given; otherwise the source directories
         from pyproject.toml that exist on disk and contain no test path.  An
-        error message string naming ``coverage_source`` when none remain.
+        error message string when none remain, naming ``coverage_source``
+        when *hint* is set.
     """
     return _resolve_source_dirs(
-        project_dir, coverage_source, "coverage source", "coverage_source"
+        project_dir, coverage_source, "coverage source", "coverage_source", hint=hint
     )
 
 
