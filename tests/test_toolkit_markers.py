@@ -103,12 +103,20 @@ class TestQuickMarkerSelection:
         assert mock_pytest.call_args.kwargs["markers"] is None
 
     def test_nonzero_exit_is_error(self, tmp_path: Path) -> None:
-        command_result = make_command_result(return_code=4, stderr="ERROR: usage error")
+        stderr = "Traceback (most recent call last):\n  boom\nERROR: usage error\n"
+        command_result = make_command_result(return_code=4, stderr=stderr)
 
         result, mock_pytest = _run_quick(tmp_path, command_result)
 
         assert result.status == "error"
-        assert "usage error" in result.summary
+        assert result.summary == (
+            "pytest: Could not read the project's pytest markers: exit code 4"
+            " - ERROR: usage error"
+        )
+        assert result.raw == (
+            "Could not read the project's pytest markers: exit code 4\n"
+            "Traceback (most recent call last):\n  boom\nERROR: usage error"
+        )
         mock_pytest.assert_not_called()
 
     def test_exit_zero_without_marker_lines_is_error(self, tmp_path: Path) -> None:
@@ -117,6 +125,10 @@ class TestQuickMarkerSelection:
         )
 
         assert result.status == "error"
+        assert result.summary == (
+            "pytest: Could not read the project's pytest markers:"
+            " no marker lines in the output."
+        )
         mock_pytest.assert_not_called()
 
     def test_timeout_is_error(self, tmp_path: Path) -> None:
@@ -125,7 +137,35 @@ class TestQuickMarkerSelection:
         )
 
         assert result.status == "error"
-        assert "timed out" in result.summary
+        assert result.summary == (
+            "pytest (marker read) timed out after 300 s (pytest default 300 s)"
+        )
+        assert "\n" not in result.summary
+        assert result.raw == (
+            "Could not read the project's pytest markers: timed out after 300 seconds."
+        )
+        mock_pytest.assert_not_called()
+
+    def test_unattended_timeout_is_error(self, tmp_path: Path) -> None:
+        request = ActionRequest(
+            action="test", depth="unattended", project_dir=tmp_path, params={}
+        )
+        with (
+            patch(
+                "mcp_tools_py.toolkit.execute_command",
+                return_value=make_command_result(return_code=-1, timed_out=True),
+            ),
+            patch("mcp_tools_py.toolkit_pytest.check_code_with_pytest") as mock_pytest,
+        ):
+            result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        assert result.summary == (
+            "pytest (marker read) timed out after 1800 s (test default 1800 s)"
+        )
+        assert result.raw == (
+            "Could not read the project's pytest markers: timed out after 1800 seconds."
+        )
         mock_pytest.assert_not_called()
 
 
@@ -381,9 +421,10 @@ class TestCollectMarks:
         ):
             marks = collect_marks(context, ["integration"], [])
 
-        assert isinstance(marks, str)
-        assert marks.startswith(_MARKS_FAILED)
-        assert "timed out" in marks
+        assert marks == (
+            "could not collect the tests' markers:"
+            " timed out after 300 s (pytest default 300 s)"
+        )
 
 
 class TestQuickMarkerRealRun:

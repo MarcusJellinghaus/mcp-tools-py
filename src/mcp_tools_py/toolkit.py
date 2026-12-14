@@ -57,8 +57,10 @@ from mcp_tools_py.toolkit_checks import (
     _one_line,
     _result_from_findings,
     _run_check,
+    timeout_text,
 )
 from mcp_tools_py.toolkit_pytest import (
+    _last_line,
     collect_marks,
     diagnose_group,
     pytest_action_result,
@@ -207,14 +209,26 @@ def _with_note(result: ActionResult, note: str | None) -> ActionResult:
     return result
 
 
-def _registered_markers(context: ToolContext) -> list[str] | str:
+def _marker_read_error(summary: str, message: str) -> ActionResult:
+    """The result of a failed marker read.
+
+    Returns:
+        status="error" with the one-line `summary`; `raw` holds `message`,
+        the full text `verify` shows in its "marker groups" item.
+    """
+    return ActionResult(status="error", summary=summary, raw=message)
+
+
+def _registered_markers(context: ToolContext) -> list[str] | ActionResult:
     """Names of the markers registered in the project, read via `pytest --markers`.
 
     Returns:
-        The marker names, or an error message when the list can't be read:
-        timeout, run failure, non-zero exit, or exit 0 with no marker lines
-        (pytest's built-in markers always print, so no lines means the output
-        wasn't understood).
+        The marker names, or an "error" ActionResult when the list can't be
+        read: timeout, run failure, non-zero exit, or exit 0 with no marker
+        lines (pytest's built-in markers always print, so no lines means the
+        output wasn't understood). Its summary is one line naming pytest (on
+        a timeout, the limit and its source); its `raw` is the full message,
+        led by `_MARKER_READ_FAILED`.
     """
     timeout_seconds = context.resolve_timeout("pytest")
     # Same PATH as the real run's venv_bin, so conftest.py loads alike.
@@ -235,15 +249,27 @@ def _registered_markers(context: ToolContext) -> list[str] | str:
         env={"PATH": f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"},
     )
     if result.timed_out:
-        return f"{_MARKER_READ_FAILED}: timed out after {timeout_seconds} seconds."
+        message = f"{_MARKER_READ_FAILED}: timed out after {timeout_seconds} seconds."
+        return _marker_read_error(
+            f"pytest (marker read) {timeout_text(context, 'pytest')}", message
+        )
     if result.execution_error:
-        return f"{_MARKER_READ_FAILED}: {result.execution_error}"
+        message = f"{_MARKER_READ_FAILED}: {result.execution_error}"
+        return _marker_read_error(_named("pytest", message), message)
     if result.return_code != 0:
         output = (result.stderr or result.stdout).strip()
         tail = "\n".join(output.splitlines()[-20:])
-        return f"{_MARKER_READ_FAILED}: exit code {result.return_code}\n{tail}"
+        cause = f"{_MARKER_READ_FAILED}: exit code {result.return_code}"
+        last = _last_line(output)
+        return _marker_read_error(
+            _named("pytest", f"{cause} - {last}" if last else cause),
+            f"{cause}\n{tail}",
+        )
     names = [name.strip() for name in _MARKER_LINE.findall(result.stdout)]
-    return names or f"{_MARKER_READ_FAILED}: no marker lines in the output."
+    if names:
+        return names
+    message = f"{_MARKER_READ_FAILED}: no marker lines in the output."
+    return _marker_read_error(_named("pytest", message), message)
 
 
 def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
@@ -258,8 +284,10 @@ def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
     if not context.is_tool_available("pytest"):
         return []
     names = _registered_markers(context)
-    if isinstance(names, str):
-        return [VerifyItem(name="marker groups", status="warning", message=names)]
+    if isinstance(names, ActionResult):
+        return [
+            VerifyItem(name="marker groups", status="warning", message=names.raw or "")
+        ]
     groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
     integration = [name for name, _ in groups[1:]]
     if not integration:
@@ -318,8 +346,8 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
         context = replace(context, toolkit_default_timeout=_LONG_TEST_TIMEOUT)
     if depth == "unattended":
         names = _registered_markers(context)
-        if isinstance(names, str):
-            return ActionResult(status="error", summary=names)
+        if isinstance(names, ActionResult):
+            return names
         groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
         return run_unattended(
             context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
@@ -330,8 +358,8 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     markers: list[str] | None = None
     if depth == "quick":
         names = _registered_markers(context)
-        if isinstance(names, str):
-            return ActionResult(status="error", summary=names)
+        if isinstance(names, ActionResult):
+            return names
         markers = [f"not {n}" for n in names if n.endswith("integration")] or None
 
     extra_args: list[str] = []

@@ -401,7 +401,7 @@ def collect_marks(
             env={"PATH": f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"},
         )
         if result.timed_out:
-            return f"{_MARKS_FAILED}: timed out after {timeout_seconds} seconds"
+            return f"{_MARKS_FAILED}: {timeout_text(context, 'pytest')}"
         if result.execution_error:
             return f"{_MARKS_FAILED}: {result.execution_error}"
         if result.return_code not in (0, 5):

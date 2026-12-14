@@ -101,7 +101,7 @@ def _collector(nodeid: str, longrepr: str = "E   ImportError: boom") -> Collecto
 
 def _run(
     tmp_path: Path,
-    registered: list[str] | str,
+    registered: list[str] | ActionResult,
     results: list[dict[str, Any]],
     marks: dict[str, list[str]] | str | None = None,
 ) -> tuple[ActionResult, MagicMock, MagicMock]:
@@ -225,12 +225,19 @@ class TestRunUnattended:
         assert [f.key for f in result.findings] == ["pytest|collection|xdist"]
 
     def test_marker_read_failure_is_error_without_pytest(self, tmp_path: Path) -> None:
-        message = "Could not read the registered markers: boom"
+        failed = ActionResult(
+            status="error",
+            summary="pytest: Could not read the project's pytest markers: boom",
+            raw="Could not read the project's pytest markers: boom",
+        )
 
-        result, mock_pytest, _ = _run(tmp_path, message, [])
+        result, mock_pytest, _ = _run(tmp_path, failed, [])
 
         assert result.status == "error"
-        assert result.summary == message
+        assert result.summary == (
+            "pytest: Could not read the project's pytest markers: boom"
+        )
+        assert result.raw == "Could not read the project's pytest markers: boom"
         mock_pytest.assert_not_called()
 
     def test_logs_plan_then_one_record_per_group(
