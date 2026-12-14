@@ -9,6 +9,7 @@ from mcp_coder_utils.toolkit import VerifyItem
 
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
 from mcp_tools_py.toolkit_pytest import diagnose_group
+from mcp_tools_py.utils.cpu_workers import VALID_VALUES_HINT
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests.conftest import make_environment_info
@@ -38,11 +39,12 @@ class TestVerify:
         with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
             items = PythonToolkit().verify(tmp_path)
 
-        assert len(items) == 15
+        assert len(items) == 16
         assert all(item.status == "ok" for item in items)
         names = {item.name for item in items}
         assert names == {
             "pytest_workers",
+            "pylint_workers",
             "mypy",
             "pylint",
             "pytest",
@@ -147,6 +149,7 @@ class TestVerifyAction:
             "ruff",
             "bandit",
             "deptry",
+            "pylint_workers",
         }
 
     def test_test_reports_pytest(self, tmp_path: Path) -> None:
@@ -171,6 +174,17 @@ class TestVerifyAction:
         items = PythonToolkit().verify(tmp_path, action)
 
         assert "pytest_workers" not in {item.name for item in items}
+
+    @pytest.mark.parametrize("action", ["format", "test"])
+    def test_non_check_actions_omit_pylint_workers(
+        self, tmp_path: Path, action: str
+    ) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+
+        with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
+            items = PythonToolkit().verify(tmp_path, action)
+
+        assert "pylint_workers" not in {item.name for item in items}
 
     @pytest.mark.parametrize("action", [None, "test"])
     def test_missing_plugins_are_error_and_warning(
@@ -281,6 +295,58 @@ class TestVerifyPytestWorkers:
 
         assert item.status == "warning"
         assert "invalid TOML" in item.message
+
+
+class TestVerifyPylintWorkers:
+    """verify() reports the pylint_workers setting for actions None and "check"."""
+
+    @staticmethod
+    def _item(tmp_path: Path, action: str | None) -> VerifyItem:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
+            items = PythonToolkit().verify(tmp_path, action)
+        by_name = {item.name: item for item in items}
+        return by_name["pylint_workers"]
+
+    @pytest.mark.parametrize("action", [None, "check"])
+    def test_no_config_is_auto_default(
+        self, tmp_path: Path, action: str | None
+    ) -> None:
+        item = self._item(tmp_path, action)
+
+        assert (item.status, item.message, item.hint) == (
+            "ok",
+            "auto (default)",
+            None,
+        )
+
+    @pytest.mark.parametrize("action", [None, "check"])
+    def test_integer_from_config(
+        self,
+        tmp_path: Path,
+        action: str | None,
+        user_config: Callable[[str], Path],
+    ) -> None:
+        user_config("[mcp_tools_py]\npylint_workers = 2\n")
+
+        item = self._item(tmp_path, action)
+
+        assert item.status == "ok"
+        assert item.message == "2 (config.toml)"
+
+    @pytest.mark.parametrize("action", [None, "check"])
+    def test_invalid_value_is_warning_with_valid_values(
+        self,
+        tmp_path: Path,
+        action: str | None,
+        user_config: Callable[[str], Path],
+    ) -> None:
+        user_config('[mcp_tools_py]\npylint_workers = "x"\n')
+
+        item = self._item(tmp_path, action)
+
+        assert item.status == "warning"
+        assert item.hint == VALID_VALUES_HINT
 
 
 class TestVerifyMarkerGroups:
