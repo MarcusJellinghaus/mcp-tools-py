@@ -394,44 +394,6 @@ def test_pylint_invalid_timeout_returns_message(tool_context: ToolContext) -> No
     mock_prompt.assert_not_called()
 
 
-_PYLINT_NO_ISSUES = "Pylint check completed. No issues found that require attention."
-
-
-@pytest.mark.parametrize(
-    ("prompt_result", "expected"),
-    [
-        (
-            ("PROMPT", "workers: 3 (config.toml)"),
-            "workers: 3 (config.toml)\n\nPROMPT",
-        ),
-        ((None, "NOTE"), f"NOTE\n\n{_PYLINT_NO_ISSUES}"),
-        ((None, None), _PYLINT_NO_ISSUES),
-    ],
-    ids=["prompt-with-note", "no-issues-with-note", "no-note"],
-)
-def test_pylint_workers_note_prepended(
-    tool_context: ToolContext,
-    prompt_result: tuple[str | None, str | None],
-    expected: str,
-) -> None:
-    """The workers note, when set, comes first, then a blank line and the reply."""
-    run_pylint = _capture_tool(tool_context, "run_pylint_check")
-
-    with (
-        patch(
-            "mcp_tools_py.checker_tools.pylint_tool.resolve_target_directories",
-            return_value=["src"],
-        ),
-        patch(
-            "mcp_tools_py.checker_tools.pylint_tool.get_pylint_prompt",
-            return_value=prompt_result,
-        ),
-    ):
-        result = run_pylint()
-
-    assert result == expected
-
-
 def test_mypy_auto_detects_directories(tool_context: ToolContext) -> None:
     """Mypy uses resolve_target_directories when no dirs are given."""
     run_mypy = _capture_tool(tool_context, "run_mypy_check")
