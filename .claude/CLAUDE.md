@@ -102,7 +102,7 @@ All checks must pass before proceeding.
 
 **Pytest:** while working, run only the tests of the modules you changed, as relative test-file paths in `extra_args` (an absolute path is ignored and the whole suite runs). Run the full unit suite once before you finish. If that run fails, fix and re-run only the failed tests and the changed modules' tests, not the full suite again.
 
-**Pylint:** not run per change. It runs in the `implement_final` gate, in `mcp-coder rebase` and in CI. Run `mcp__mcp-tools-py__run_pylint_check` only when one of these reports a pylint finding, or when the issue or the user asks for it. A check list in a plan step or tracker sub-task does not count as asking.
+**Pylint:** runs in CI only, on every push — not per change, and not in the local check gates (`implement_final`, `mcp-coder rebase`). Run `mcp__mcp-tools-py__run_pylint_check` only when CI reports a pylint finding, or when the issue or the user asks for it. A check list in a plan step or tracker sub-task does not count as asking.
 
 **Ruff:** use `mcp__mcp-tools-py__run_ruff_check`. Do not call `ruff` directly.
 

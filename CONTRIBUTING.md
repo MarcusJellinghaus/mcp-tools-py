@@ -204,7 +204,7 @@ pytest -m integration
 1. **Run the checks** in [Quality Assurance Process](#quality-assurance-process).
    All must pass.
 
-2. **Run pylint** before opening a PR; CI runs it too:
+2. **pylint** runs in CI on every push; to run it locally:
    ```bash
    pylint ./src ./tests
    ```
