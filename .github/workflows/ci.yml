@@ -1,8 +1,8 @@
 name: Python CI
 
 # Which job runs on which event:
-#   Feature push  → first-line checks + tests: fast, catch most errors early.
-#   Pull request  → backup checks + tests: slow, or redundant with earlier gates.
+#   Feature push  → first-line checks + tests: catch most errors early.
+#   Pull request  → backup checks + tests: rarely triggered, or redundant with earlier gates.
 #   Main push / dispatch → both sets (post-merge safety net).
 # Every check runs at least once before merge, on push or on PR.
 # Job names are required-check names: don't rename them, and never skip a check with a step-level `if`.
@@ -91,6 +91,7 @@ jobs:
           - {name: "no-url-deps", cmd: "python tools/check_no_url_deps.py"}
           - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && lint-imports"}
           - {name: "vulture", cmd: "vulture --version && vulture src tests vulture_whitelist.py --min-confidence 60"}
+          - {name: "pylint", cmd: "pylint --version && pylint --jobs 0 ./src ./tests"}  # configuration via pyproject.toml; --jobs 0: runners aren't shared
     name: ${{ matrix.check.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,7 +129,6 @@ jobs:
       fail-fast: false
       matrix:
         check:
-          - {name: "pylint", cmd: "pylint --version && pylint ./src ./tests"}  # configuration via pyproject.toml
           - {name: "tach", cmd: "tach --version && tach check"}
           - {name: "deptry", cmd: "deptry --version && deptry src"}
     name: ${{ matrix.check.name }}

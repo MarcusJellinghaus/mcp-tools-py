@@ -22,8 +22,8 @@ def parse_mypy_json_output(output: str) -> tuple[list[MypyMessage], str | None]:
     messages = []
     parse_errors = []
 
-    for line_num, line in enumerate(output.splitlines(), 1):
-        line = line.strip()
+    for line_num, raw_line in enumerate(output.splitlines(), 1):
+        line = raw_line.strip()
         if not line:
             continue
 
