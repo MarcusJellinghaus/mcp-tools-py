@@ -19,6 +19,8 @@
   - `tests/test_code_checker_pytest/test_workers_cpu.py` → `tests/test_cpu_workers_sampling.py`
   - `tests/test_code_checker_pytest/test_workers_config.py` → `tests/test_cpu_workers_config.py`
 - Modify `tests/test_code_checker_pytest/test_workers_resolve.py`
+- Modify `vulture_whitelist.py`: the autouse-fixture entry `_isolate_pytest_workers`
+  (line 69) becomes `_isolate_cpu_workers`, following the rename below
 
 ## WHAT — `utils/cpu_workers.py`
 

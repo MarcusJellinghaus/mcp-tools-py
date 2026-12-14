@@ -16,7 +16,8 @@ never sample the CPU):
 
 1. `--jobs` / `-j` in `extra_args` (spellings: `--jobs N`, `--jobs=N`, prefixes
    `--j`/`--jo`/`--job` with or without `=`, `-j N`, `-jN`).
-2. `jobs` in any `[tool.pylint.*]` sub-table of the project's `pyproject.toml`.
+2. `jobs` in the project's `pyproject.toml`: directly under `[tool.pylint]` or
+   in any `[tool.pylint.*]` sub-table.
 3. `pylint_workers` in `~/.mcp_coder/config.toml` `[mcp_tools_py]`:
    - `"all"` → `--jobs=0` (pylint's own CPU detection)
    - integer `N` → `--jobs=max(N, 1)` (`0` = serial; never `--jobs=0` for serial)
@@ -97,6 +98,7 @@ Modified:
 - `src/mcp_tools_py/toolkit_checks.py`
 - `src/mcp_tools_py/toolkit.py`
 - `tests/conftest.py`
+- `vulture_whitelist.py`
 - `tests/test_code_checker_pytest/test_workers_resolve.py`
 - `tests/test_code_checker_pylint/test_reporting.py`, `tests/test_code_checker_pylint/test_reporting_budget.py`
 - `tests/test_checker_tools.py`, `tests/test_server_params.py`

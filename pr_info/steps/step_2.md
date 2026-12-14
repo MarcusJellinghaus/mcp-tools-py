@@ -58,8 +58,12 @@ return found
 
 `_jobs_in_pyproject`: `read_pyproject_tool_tables(Path(project_dir))`
 (from `utils.project_config`), catching `(ValueError, OSError)` → None; take
-`tools["pylint"]` if a dict; return `str(table["jobs"])` of the first dict
-sub-table containing `"jobs"`, else None.
+`tools["pylint"]` if a dict. pylint reads `jobs` both as a plain key directly
+under `[tool.pylint]` and inside any sub-table (`[tool.pylint.main]` etc.), so:
+if `pylint["jobs"]` exists and is not a dict, return `str(pylint["jobs"])`;
+otherwise return `str(table["jobs"])` of the first dict sub-table containing
+`"jobs"`; else None. Either way a project-set `jobs` means no `--jobs=N` is
+added.
 
 `resolve_pylint_jobs`:
 
@@ -106,8 +110,9 @@ and `user_config` fixtures; `tmp_path` as project dir):
   "workers: --jobs=2 (extra_args)")`; last of two wins; unrelated args
   (`["--disable=C"]`) → not detected. On Windows the sampler is not called.
 - pyproject `[tool.pylint.main] jobs = 2` → `(None, "workers: jobs = 2 (pyproject.toml)")`,
-  sampler not called; `extra_args` wins over pyproject; invalid TOML in
-  pyproject → treated as not set.
+  sampler not called; top-level `[tool.pylint]` `jobs = 2` (plain key, no
+  sub-table) → same result, no `--jobs`; `extra_args` wins over pyproject;
+  invalid TOML in pyproject → treated as not set.
 - `pylint_workers` integer does not override pyproject `jobs`.
 
 `tests/test_code_checker_pylint/test_runner_jobs.py` (patch
