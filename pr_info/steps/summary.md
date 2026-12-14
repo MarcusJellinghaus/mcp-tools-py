@@ -67,8 +67,9 @@ explicitly.", "Pass target_directories explicitly." (they may remain in `raw`).
 4. **pytest error details as data (decision 21).** `run_tests` computes the
    stdout/stderr detail once and attaches it to the raised exception;
    `check_code_with_pytest` returns new keys `error_message` (exception text
-   without the appended detail), `stdout` (snippet) and `stderr` (full stderr,
-   so its last line is the real last line). The exception text — and so
+   without the appended detail) and `stderr` (full stderr, so its last line
+   is the real last line). No `stdout` key: the stdout snippet reaches `raw`
+   through `format_error_text`'s problems. The exception text — and so
    `run_pytest_check` output — is unchanged.
 5. **pytest summaries built in the toolkit.** `pytest_action_result(result,
    context, label="pytest")` builds one-line error/skipped headlines and puts

@@ -92,7 +92,10 @@ return ActionResult(status, summary=headline, raw=<details>)
 - Update pinned tests: `test_failed_without_collector_keeps_summary` (new exact
   text), `test_error_no_tests_found_is_skipped` (headline + raw),
   `TestRunTestPathsNote.test_skipped/test_error/test_failed_without_findings`
-  (summary ends with `"; NOTE"`; `test_passed` unchanged).
+  (summary ends with `"; NOTE"`; `test_passed` unchanged),
+  `TestRunTestVerdictMapping.test_error_with_report_is_error` (≈ lines 402–404:
+  assert `"pytest: exit code"` and `"worker crashed"` in `result.summary`, and
+  `"reported an error"` in `result.raw`).
 - `tests/test_toolkit_workers.py`: `test_error_carries_workers_note` and
   `test_skipped_carries_workers_note` → summary ends with `f"; {_NOTE}"`, no `\n`.
 - full coverage-source error → starts with `"pytest: Error resolving coverage source"`, no `"Pass coverage_source"`.

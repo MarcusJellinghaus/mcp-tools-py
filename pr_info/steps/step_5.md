@@ -15,28 +15,29 @@
 
 ```python
 _DETAIL_ATTR = "pytest_detail"   # the " stderr: … stdout: …" text appended to the message
-_STDOUT_ATTR = "pytest_stdout"   # stdout snippet (truncate_stderr), "" when none
 _STDERR_ATTR = "pytest_stderr"   # full stderr, "" when none
 ```
 
-`check_code_with_pytest` return dict gains three keys on **every** return:
+`check_code_with_pytest` return dict gains two keys on **every** return:
 
 | key | success | exception |
 |-----|---------|-----------|
 | `error_message` | `None` | `str(e).removesuffix(detail)` |
-| `stdout` | `None` | stdout snippet or `None` |
 | `stderr` | `None` | full stderr or `None` |
+
+No `stdout` key: the toolkit's `raw` comes from `format_error_text`, whose
+problems already carry the stdout snippet via the exception text.
 
 ## HOW
 
-- In `run_tests`, initialise `detail = stdout_snippet = stderr_text = ""`
+- In `run_tests`, initialise `detail = stderr_text = ""`
   before the inner `try`. Right after `execute_command` returns, compute
   `detail = _build_error_detail(subprocess_result.stdout, subprocess_result.stderr)`
   once and reuse `detail` at every raise site that today calls
-  `_build_error_detail(...)` (same inputs → same text). Also keep the stdout
-  snippet and the full stderr.
+  `_build_error_detail(...)` (same inputs → same text). Also keep the full
+  stderr.
 - The existing inner `except Exception as e:` handler, next to `_COMMAND_ATTR`,
-  sets the three new attributes.
+  sets the two new attributes.
 - `check_code_with_pytest`'s `except` reads them with `getattr(e, …, "")`;
   exceptions raised before the subprocess (e.g. `resolve_test_paths`) have no
   attrs → `error_message == str(e)`.
@@ -48,7 +49,6 @@ _STDERR_ATTR = "pytest_stderr"   # full stderr, "" when none
 detail = getattr(e, _DETAIL_ATTR, "")
 message = str(e)
 error_message = message.removesuffix(detail) if detail else message
-stdout = getattr(e, _STDOUT_ATTR, "") or None
 stderr = getattr(e, _STDERR_ATTR, "") or None
 ```
 
@@ -60,9 +60,9 @@ Timeout with stderr `"boom\nlast"` → `error_message == "Subprocess timed out a
 ## Tests (write first)
 
 Mock `execute_command` (follow the file's existing pattern):
-- timeout with stdout/stderr → new keys as above; `verdict.problems` unchanged.
+- timeout with stdout/stderr → new keys as above, no `stdout` key; `verdict.problems` unchanged.
 - exit 4 usage error with stderr → `error_message` starts with `"Usage Error:"`
   and contains no `" stderr: "`; `stderr` is the full text.
-- success → all three keys present and `None`.
+- success → both keys present and `None`.
 - `resolve_test_paths` raising `ValueError` → `error_message == str(exc)`,
-  `stdout`/`stderr` `None`.
+  `stderr` `None`.
