@@ -172,8 +172,8 @@ class TestRunUnattended:
         assert "unit: 1 tests, findings" in result.summary
         assert "integration: timed out" in result.summary
         assert "Not run: git_integration" in result.summary
-        assert "Subprocess timed out" in result.summary
-        assert "Command:" in result.summary
+        assert "pytest timed out after 1800 s (test default 1800 s)" in result.summary
+        assert "Command:" not in result.summary
         assert [f.key for f in result.findings] == ["tests/test_a.py::test_x"]
         assert "tests/test_a.py::test_x" in result.fix_text
 

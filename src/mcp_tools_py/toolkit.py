@@ -53,6 +53,8 @@ from mcp_tools_py.formatter.runner import (
 )
 from mcp_tools_py.toolkit_checks import (
     _CHECK_DEPTHS,
+    _named,
+    _one_line,
     _result_from_findings,
     _run_check,
 )
@@ -299,7 +301,8 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
         is unavailable, or `quick`/`unattended` can't read the registered
         markers; `run_unattended`'s merged result at `unattended`;
         otherwise the `pytest_action_result` mapping of the run, led by
-        the workers and test-paths notes.
+        the workers and test-paths notes; an `error` or `skipped` summary
+        stays one line, its headline followed by the notes, joined by "; ".
     """
     if not context.is_tool_available("pytest"):
         return ActionResult(
@@ -339,9 +342,9 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     effective: EffectiveConfig | None = None
     try:
         if depth == "full":
-            sources = resolve_coverage_source(project_dir, None)
+            sources = resolve_coverage_source(project_dir, None, hint=False)
             if isinstance(sources, str):
-                return ActionResult(status="error", summary=sources)
+                return ActionResult(status="error", summary=_named("pytest", sources))
             temp_dir = tempfile.mkdtemp(prefix="pytest_cov_")
             cov_args, cov_env = coverage_args(sources, temp_dir)
             extra_args.extend(cov_args)
@@ -375,7 +378,7 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
             effective=effective,
         )
 
-        # The workers note first; `_with_note` prepends the joined lines.
+        # The workers note first, then the test paths note.
         notes = [result.get("workers_note"), result.get("test_paths_note")]
         note = "\n".join(filter(None, notes)) or None
         verdict: RunVerdict = result["verdict"]
@@ -390,7 +393,7 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
             )
             finished = finish_coverage_run(coverage_run, data, report, verdict)
 
-        action_result = pytest_action_result(result)
+        action_result = pytest_action_result(result, context)
         # Only "ok"/"findings" carry the digest; skipped/error never did.
         if (
             finished is not None
@@ -404,6 +407,11 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
                 **finished.outcome,
             )
             action_result.raw = "\n".join([digest, *finished.notes])
+        if action_result.status in ("error", "skipped"):
+            # One line: the headline first, then the notes.
+            parts = [action_result.summary, *notes]
+            action_result.summary = "; ".join(_one_line(p) for p in parts if p)
+            return action_result
         return _with_note(action_result, note)
     finally:
         if temp_dir is not None and not context.keep_temp_files:

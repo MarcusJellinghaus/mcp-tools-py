@@ -43,5 +43,8 @@ def test_toolkit_summary_has_no_warnings_count(
     )
     with patch("mcp_tools_py.toolkit.check_code_with_pytest", return_value=results):
         result = PythonToolkit().run(request)
-    assert "Passed: 3" in result.summary
+    # An error summary is one line; its counts line is in raw.
+    counts = result.raw if status is RunStatus.ERROR else result.summary
+    assert "Passed: 3" in counts
     assert "⚠️ Warnings" not in result.summary
+    assert "⚠️ Warnings" not in result.raw

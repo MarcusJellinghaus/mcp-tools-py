@@ -17,6 +17,7 @@ from mcp_tools_py.code_checker_pytest.models import (
 )
 from mcp_tools_py.code_checker_pytest.reporting import group_failed_collectors
 from mcp_tools_py.code_checker_pytest.verdict import (
+    PROBLEMS_HINT,
     XDIST_HINT,
     RunStatus,
     RunVerdict,
@@ -400,8 +401,9 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert "reported an error" in result.summary
+        assert "pytest: exit code" in result.summary
         assert "worker crashed" in result.summary
+        assert "reported an error" in result.raw
 
     def test_error_no_tests_found_is_skipped(self, tmp_path: Path) -> None:
         problem = "No Tests Found: pytest did not collect any tests"
@@ -410,7 +412,8 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "skipped"
-        assert result.summary == problem
+        assert result.summary == f"pytest: {problem}"
+        assert result.raw == problem
         assert "reported an error" not in result.summary
 
     def test_suspicious_is_ok_not_verified(self, tmp_path: Path) -> None:
@@ -550,7 +553,10 @@ class TestRunTestVerdictMapping:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary == "Collected 0 tests in 0.0 seconds\n\nsome problem"
+        assert result.summary == (
+            "pytest: Collected 0 tests in 0.0 seconds - some problem"
+        )
+        assert result.raw == "Collected 0 tests in 0.0 seconds\n\nsome problem"
 
     def test_passed_is_ok(self, tmp_path: Path) -> None:
         results = make_pytest_results(
@@ -578,7 +584,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "skipped"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_error(self, tmp_path: Path) -> None:
         results = {
@@ -589,7 +595,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_failed_without_findings(self, tmp_path: Path) -> None:
         results = {
@@ -600,7 +606,7 @@ class TestRunTestPathsNote:
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
-        assert result.summary.startswith("NOTE")
+        assert result.summary.endswith("; NOTE")
 
     def test_passed(self, tmp_path: Path) -> None:
         results = {**_passed_results(), "test_paths_note": "NOTE"}
@@ -721,3 +727,140 @@ class TestRunTestCollectors:
         assert finding.key == "pytest|collection|xdist"
         assert finding.path is None
         assert result.fix_text.count(XDIST_HINT) == 1
+
+
+_COMMAND = "Command: python -m pytest"
+
+
+def _timeout_results() -> dict[str, Any]:
+    message = "Subprocess timed out after 300 seconds."
+    return {
+        "verdict": RunVerdict(RunStatus.ERROR, [message, _COMMAND], 0),
+        "timed_out": True,
+        "error_message": message,
+        "stderr": None,
+    }
+
+
+def _run_depth(tmp_path: Path, depth: str, results: dict[str, Any]) -> ActionResult:
+    request = ActionRequest(action="test", depth=depth, project_dir=tmp_path, params={})
+    with (
+        patch(_REGISTERED_MARKERS, return_value=[]),
+        patch("mcp_tools_py.toolkit.check_code_with_pytest", return_value=results),
+        patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
+    ):
+        return PythonToolkit().run(request)
+
+
+def _assert_one_line(result: ActionResult) -> None:
+    assert "\n" not in result.summary
+    for advice in (_COMMAND, XDIST_HINT, PROBLEMS_HINT, "Pass coverage_source"):
+        assert advice not in result.summary
+
+
+class TestRunTestErrorSummaries:
+    """`error` and `skipped` summaries are one line naming pytest; details in raw."""
+
+    def test_quick_timeout_names_pytest_default(self, tmp_path: Path) -> None:
+        result = _run_depth(tmp_path, "quick", _timeout_results())
+
+        assert result.status == "error"
+        assert result.summary == "pytest timed out after 300 s (pytest default 300 s)"
+        _assert_one_line(result)
+        assert _COMMAND in result.raw
+
+    def test_standard_timeout_names_test_default(self, tmp_path: Path) -> None:
+        result = _run_depth(tmp_path, "standard", _timeout_results())
+
+        assert result.status == "error"
+        assert result.summary == "pytest timed out after 1800 s (test default 1800 s)"
+        _assert_one_line(result)
+        assert _COMMAND in result.raw
+
+    def test_full_timeout_names_test_default(self, tmp_path: Path) -> None:
+        pytest.importorskip("pytest_cov")
+        _write_coverage_project(tmp_path)
+
+        result = _run_depth(tmp_path, "full", _timeout_results())
+
+        assert result.status == "error"
+        assert result.summary == "pytest timed out after 1800 s (test default 1800 s)"
+        _assert_one_line(result)
+        assert _COMMAND in result.raw
+
+    def test_timeout_names_pytest_timeout_setting(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.mcp-tools-py]\npytest-timeout = 42\n"
+        )
+
+        result = _run_depth(tmp_path, "standard", _timeout_results())
+
+        assert result.summary == (
+            "pytest timed out after 42 s (pytest-timeout = 42 in pyproject.toml"
+            " [tool.mcp-tools-py]; test default 1800 s)"
+        )
+        _assert_one_line(result)
+
+    def test_skipped_is_one_line_with_details_in_raw(self, tmp_path: Path) -> None:
+        message = "No Tests Found: Pytest did not find any tests to run."
+        problem = f"{message}\nstdout:\ncollected 0 items"
+        results = {
+            "verdict": RunVerdict(RunStatus.ERROR, [problem, _COMMAND], 0),
+            "error_message": message,
+            "stderr": None,
+        }
+
+        result = _run_depth(tmp_path, "standard", results)
+
+        assert result.status == "skipped"
+        assert result.summary.startswith("pytest: No Tests Found")
+        _assert_one_line(result)
+        assert _COMMAND in result.raw
+        assert "collected 0 items" in result.raw
+
+    def test_exception_error_names_last_stderr_line(self, tmp_path: Path) -> None:
+        message = "Usage Error: pytest rejected the arguments"
+        results = {
+            "verdict": RunVerdict(
+                RunStatus.ERROR, [f"{message}\nstderr: ...", _COMMAND], 0
+            ),
+            "error_message": message,
+            "stderr": "usage: pytest\nERROR: Unknown marker\n",
+        }
+
+        result = _run_depth(tmp_path, "standard", results)
+
+        assert result.status == "error"
+        assert result.summary == f"pytest: {message} - ERROR: Unknown marker"
+        _assert_one_line(result)
+        assert _COMMAND in result.raw
+
+    def test_xdist_problem_keeps_hint_out_of_summary(self, tmp_path: Path) -> None:
+        results = _error_results(3, "INTERNALERROR> boom", [])
+        results["verdict"] = RunVerdict(
+            RunStatus.ERROR, ["Different tests were collected between gw0 and gw1."], 3
+        )
+
+        result = _run_with(tmp_path, results)
+
+        assert result.status == "error"
+        assert result.summary.startswith("pytest: exit code 3 (Internal pytest error)")
+        _assert_one_line(result)
+        assert XDIST_HINT in result.raw
+
+    def test_full_coverage_source_error_is_one_line(self, tmp_path: Path) -> None:
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.setuptools.packages.find]\nwhere = ["tests"]\n\n'
+            '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+        )
+        info = make_environment_info(
+            distributions={"pytest-json-report": "1.5.0", "pytest-cov": "5.0.0"}
+        )
+
+        with patch(_GET_ENVIRONMENT_INFO, return_value=info):
+            result = _run_depth(tmp_path, "full", _passed_results())
+
+        assert result.status == "error"
+        assert result.summary.startswith("pytest: Error resolving coverage source")
+        _assert_one_line(result)
