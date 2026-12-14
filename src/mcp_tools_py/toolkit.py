@@ -53,6 +53,7 @@ from mcp_tools_py.formatter.runner import (
 )
 from mcp_tools_py.toolkit_checks import (
     _CHECK_DEPTHS,
+    _last_line,
     _named,
     _one_line,
     _result_from_findings,
@@ -60,7 +61,6 @@ from mcp_tools_py.toolkit_checks import (
     timeout_text,
 )
 from mcp_tools_py.toolkit_pytest import (
-    _last_line,
     collect_marks,
     diagnose_group,
     pytest_action_result,

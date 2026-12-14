@@ -176,12 +176,26 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def _last_line(*outputs: str) -> str:
+    """The last non-empty line of the first output that has one.
+
+    Returns:
+        That line, stripped, or "" when every output is blank.
+    """
+    for output in outputs:
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if lines:
+            return lines[-1]
+    return ""
+
+
 def timeout_text(context: ToolContext, tool: ToolName) -> str:
     """Describe the timeout `context` gives `tool` and where it came from.
 
-    The default label is taken from `check_timeout` (`--check-timeout`), then
-    `toolkit_default_timeout`, then the built-in default; a pyproject.toml
-    key that set the limit is named before it.
+    The default label is taken from `toolkit_default_timeout`, else the
+    built-in default; a pyproject.toml key that set the limit is named
+    before it.  `check_timeout` is not consulted: PythonToolkit never sets
+    it.
 
     Returns:
         E.g. "timed out after 300 s (pylint-timeout = 300 in pyproject.toml
@@ -190,9 +204,7 @@ def timeout_text(context: ToolContext, tool: ToolName) -> str:
     """
     seconds = context.resolve_timeout(tool)
     kind = "test" if tool == "pytest" else "check"
-    if context.check_timeout is not None:
-        default = f"--check-timeout {context.check_timeout} s"
-    elif context.toolkit_default_timeout is not None:
+    if context.toolkit_default_timeout is not None:
         default = f"{kind} default {context.toolkit_default_timeout} s"
     elif tool == "pytest":
         default = f"pytest default {DEFAULT_PYTEST_TIMEOUT} s"
@@ -464,11 +476,12 @@ def _run_lint_imports(context: ToolContext, depth: str) -> ActionResult:
         "",
     )
     if "ERROR" in header:
-        # `[Info: …]` lines may precede the state line, so it is looked up.
-        state = next(
-            (line for line in report.splitlines() if line.startswith("===")), header
-        )
-        return ActionResult(status="error", summary=state.strip("= "), raw=report)
+        # Without "ERROR: ", `_name_error` sees that a cause like "lint-imports
+        # failed to run" already names the tool.
+        cause = header.strip("= ").removeprefix("ERROR: ")
+        last = _last_line(outcome.output)
+        summary = f"{cause} - {last}" if last else cause
+        return ActionResult(status="error", summary=summary, raw=report)
     if "BROKEN" in header:
         finding = Finding(key=f"lint-imports|{depth}", message=report)
         return ActionResult(

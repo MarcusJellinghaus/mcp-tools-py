@@ -537,6 +537,21 @@ class TestLintImportsReport:
         assert report.text.splitlines()[0] == "=== PASSED ==="
 
     @patch(f"{MODULE_PATH}.execute_command")
+    def test_completed_run_carries_its_output(self, mock_exec: Any) -> None:
+        """`output` is lint-imports' combined output, uncapped."""
+        mock_exec.return_value = make_command_result(
+            return_code=1, stdout="out line", stderr="ValueError: bad config"
+        )
+
+        report = lint_imports_report(
+            "/usr/bin/lint-imports",
+            "/project",
+            python_executable=sys.executable,
+        )
+
+        assert report.output == "out line\nValueError: bad config"
+
+    @patch(f"{MODULE_PATH}.execute_command")
     def test_execution_error_is_not_timed_out(self, mock_exec: Any) -> None:
         """An execution error that is not a timeout is not flagged."""
         mock_exec.return_value = make_command_result(

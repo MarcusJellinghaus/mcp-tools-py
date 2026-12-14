@@ -33,6 +33,7 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_suspicious_text,
 )
 from mcp_tools_py.toolkit_checks import (
+    _last_line,
     _named,
     _one_line,
     _result_from_findings,
@@ -345,19 +346,6 @@ def diagnose_group(
         f"{head}of its {len(carriers)} tests, {n_excluded} also {carry}"
         f" {names} (excluded), {n_ran} {ran}"
     )
-
-
-def _last_line(*outputs: str) -> str:
-    """The last non-empty line of the first output that has one.
-
-    Returns:
-        That line, stripped, or "" when every output is blank.
-    """
-    for output in outputs:
-        lines = [line.strip() for line in output.splitlines() if line.strip()]
-        if lines:
-            return lines[-1]
-    return ""
 
 
 def collect_marks(

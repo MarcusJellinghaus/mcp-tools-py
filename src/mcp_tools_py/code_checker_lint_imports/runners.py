@@ -418,10 +418,15 @@ def _format_report(
 
 
 class LintImportsReport(NamedTuple):
-    """The report text of one lint-imports run, and whether it timed out."""
+    """The report text of one lint-imports run, and whether it timed out.
+
+    `output` is lint-imports' own combined stdout/stderr, uncapped; empty
+    when lint-imports did not run to completion.
+    """
 
     text: str
     timed_out: bool = False
+    output: str = ""
 
 
 @log_function_call
@@ -489,7 +494,8 @@ def lint_imports_report(
 
     Returns:
         The report text, with `timed_out` set only when lint-imports was
-        killed at `timeout_seconds`.
+        killed at `timeout_seconds`, and `output` holding lint-imports'
+        combined output once it ran to completion.
     """
     cleaned_args, stripped = _strip_verbose_flags(extra_args)
     info_lines = ["[Info: stripped --verbose/-v from extra_args]"] if stripped else []
@@ -553,5 +559,8 @@ def lint_imports_report(
     state = _classify_state(result.return_code, summary)
 
     return LintImportsReport(
-        _format_report(state, summary, broken_contracts, warnings, combined, info_lines)
+        _format_report(
+            state, summary, broken_contracts, warnings, combined, info_lines
+        ),
+        output=combined,
     )

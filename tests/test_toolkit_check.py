@@ -267,12 +267,48 @@ class TestRunCheckFull:
     ) -> None:
         _write_check_project(tmp_path, _CLEAN_SRC)
         _patch_full_depth_clean(monkeypatch)
-        report = (
-            "=== ERROR: lint-imports output could not be parsed ===\n"
-            "\n"
-            "Traceback (most recent call last):\n"
-            "ValueError: bad config"
+        output = "Traceback (most recent call last):\nValueError: bad config\n"
+        report = f"=== ERROR: lint-imports output could not be parsed ===\n\n{output}"
+        monkeypatch.setattr(
+            "mcp_tools_py.toolkit_checks.lint_imports_report",
+            lambda *args, **kwargs: LintImportsReport(report, output=output),
         )
+        request = ActionRequest(
+            action="check", depth="full", project_dir=tmp_path, params={}
+        )
+
+        result = PythonToolkit().run(request)
+
+        assert result.status == "error"
+        assert (
+            "lint-imports output could not be parsed - ValueError: bad config"
+            in result.summary.split("; ")
+        )
+        assert report in result.raw
+
+    @pytest.mark.parametrize(
+        ("report", "expected"),
+        [
+            (
+                "=== ERROR: lint-imports failed to run: boom ===",
+                "lint-imports failed to run: boom",
+            ),
+            (
+                "=== ERROR: could not locate mypkg: not installed ===",
+                "lint-imports: could not locate mypkg: not installed",
+            ),
+        ],
+        ids=["failed-to-run", "could-not-locate"],
+    )
+    def test_lint_imports_error_names_the_tool_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        report: str,
+        expected: str,
+    ) -> None:
+        _write_check_project(tmp_path, _CLEAN_SRC)
+        _patch_full_depth_clean(monkeypatch)
         monkeypatch.setattr(
             "mcp_tools_py.toolkit_checks.lint_imports_report",
             lambda *args, **kwargs: LintImportsReport(report),
@@ -284,11 +320,8 @@ class TestRunCheckFull:
         result = PythonToolkit().run(request)
 
         assert result.status == "error"
-        assert (
-            "lint-imports: ERROR: lint-imports output could not be parsed"
-            in result.summary.split("; ")
-        )
-        assert report in result.raw
+        assert expected in result.summary.split("; ")
+        assert result.summary.count("lint-imports") == 1
 
     def test_lint_imports_timeout_names_the_limit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
