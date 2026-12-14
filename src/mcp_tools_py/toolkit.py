@@ -693,9 +693,9 @@ class PythonToolkit(Toolkit):
                 "path is ignored and the whole suite runs). Run the full unit suite "
                 "once before you finish, as the project's rules define it; if it "
                 "fails, fix and re-run only the failed tests and the changed modules' "
-                "tests. Run `run_pylint_check` only when a check gate or CI reports a "
-                "pylint finding, or when the issue or the user asks for it; a check "
-                "list in a plan step or tracker sub-task does not count as asking."
+                "tests. Run `run_pylint_check` only when CI reports a pylint "
+                "finding, or when the issue or the user asks for it; a check list in "
+                "a plan step or tracker sub-task does not count as asking."
             ),
             "check_instructions.unattended": (
                 "When you run `mcp__mcp-tools-py__run_pytest_check`, pass "

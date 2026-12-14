@@ -106,6 +106,7 @@ class TestPromptFragments:
         assert "`run_pylint_check` only when" in text
         for phrase in ("full depth", "deptry", "final gate"):
             assert phrase not in text
+        assert "check gate" not in text
         assert "\n" not in text
 
     def test_unattended_instructions(self) -> None:
