@@ -32,7 +32,12 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_error_text,
     format_suspicious_text,
 )
-from mcp_tools_py.toolkit_checks import _named, _result_from_findings, timeout_text
+from mcp_tools_py.toolkit_checks import (
+    _named,
+    _one_line,
+    _result_from_findings,
+    timeout_text,
+)
 from mcp_tools_py.utils.project_config import resolve_test_paths
 from mcp_tools_py.utils.subprocess_runner import execute_command
 from mcp_tools_py.utils.tool_context import ToolContext
@@ -515,8 +520,13 @@ def run_unattended(
 
     Returns:
         "skipped" when every group was skipped; otherwise "error" > "findings"
-        > "ok". The summary holds the test-paths note once, one line per
-        finished group, "Not run: ..." and the failed group's error text.
+        > "ok". An "ok" or "findings" summary holds the test-paths note once,
+        then one line per group. An "error" or "skipped" summary is one line,
+        joined with "; ": the failed group's headline (labelled
+        `pytest (group <name>)`) or "pytest: no tests selected in any group",
+        the test-paths note, each finished group's line and "Not run: ...".
+        An "error" result keeps the earlier groups' findings and `fix_text`;
+        its `raw` holds the failed group's details.
     """
     logger.info(
         "test@unattended: %d pytest groups: %s",
@@ -528,6 +538,7 @@ def run_unattended(
     findings: dict[str, Finding] = {}
     paths_note: str | None = None
     failure: str | None = None
+    failure_raw = ""
     not_run: list[str] = []
     for i, (name, markers) in enumerate(groups):
         start = time.monotonic()
@@ -542,18 +553,19 @@ def run_unattended(
             timeout_seconds=context.resolve_timeout("pytest"),
         )
         elapsed = time.monotonic() - start
-        action = pytest_action_result(result, context)
+        action = pytest_action_result(result, context, label=f"pytest (group {name})")
         paths_note = paths_note or result.get("test_paths_note")
         line = _group_line(name, result, action.status, elapsed)
-        lines.append(line)
         logger.info(line)
         statuses.append(action.status)
         for finding in action.findings:
             findings.setdefault(finding.key, finding)
         if action.status == "error":
-            failure = action.summary
+            # The headline names the group; its line would repeat it.
+            failure, failure_raw = action.summary, action.raw
             not_run = [later for later, _ in groups[i + 1 :]]
             break
+        lines.append(line)
 
     empty = [
         i
@@ -565,10 +577,17 @@ def run_unattended(
         for i, message in zip(empty, messages, strict=True):
             logger.warning(message)
             lines[i] += f" - {message}"
-    if not_run:
-        lines.append(f"Not run: {', '.join(not_run)}")
-    summary = "\n\n".join(filter(None, [paths_note, "\n".join(lines), failure]))
-    if all(status == "skipped" for status in statuses):
+    not_run_line = f"Not run: {', '.join(not_run)}" if not_run else None
+    all_skipped = all(status == "skipped" for status in statuses)
+    head = failure or (
+        "pytest: no tests selected in any group" if all_skipped else None
+    )
+    if head:
+        parts = [head, paths_note, *lines, not_run_line]
+        summary = "; ".join(_one_line(p) for p in parts if p)
+    else:
+        summary = "\n\n".join(filter(None, [paths_note, "\n".join(lines)]))
+    if all_skipped:
         return ActionResult(status="skipped", summary=summary)
     merged = list(findings.values())
     # Built without `error` so fix_text renders the earlier groups' findings.
@@ -580,5 +599,5 @@ def run_unattended(
         locations=[f.key if f.path else None for f in merged],
     )
     if failure is not None:
-        return replace(merged_result, status="error")
+        return replace(merged_result, status="error", raw=failure_raw)
     return merged_result

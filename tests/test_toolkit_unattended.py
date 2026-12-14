@@ -159,6 +159,12 @@ class TestRunUnattended:
         result, _, _ = _run(tmp_path, ["integration"], [_skipped(), _skipped()])
 
         assert result.status == "skipped"
+        assert "\n" not in result.summary
+        assert result.summary.startswith("pytest: no tests selected in any group")
+        assert (
+            'pytest marker "integration": registered, but no test uses it'
+            in result.summary
+        )
 
     def test_timeout_stops_run_and_keeps_earlier_findings(self, tmp_path: Path) -> None:
         result, mock_pytest, _ = _run(
@@ -169,13 +175,35 @@ class TestRunUnattended:
 
         assert result.status == "error"
         assert mock_pytest.call_count == 2
+        assert result.summary.startswith(
+            "pytest (group integration) timed out after 1800 s (test default 1800 s)"
+        )
         assert "unit: 1 tests, findings" in result.summary
-        assert "integration: timed out" in result.summary
         assert "Not run: git_integration" in result.summary
-        assert "pytest timed out after 1800 s (test default 1800 s)" in result.summary
+        assert "integration: timed out" not in result.summary
+        assert "\n" not in result.summary
         assert "Command:" not in result.summary
+        assert "Command:" in result.raw
         assert [f.key for f in result.findings] == ["tests/test_a.py::test_x"]
         assert "tests/test_a.py::test_x" in result.fix_text
+
+    def test_group_error_is_named_by_group(self, tmp_path: Path) -> None:
+        crashed = make_pytest_results(
+            RunStatus.ERROR,
+            ["Error running pytest: boom"],
+            error_message="Error running pytest: boom",
+            stderr="",
+        )
+
+        result, mock_pytest, _ = _run(tmp_path, ["integration"], [_passed(), crashed])
+
+        assert result.status == "error"
+        assert mock_pytest.call_count == 2
+        assert result.summary.startswith(
+            "pytest (group integration): Error running pytest: boom"
+        )
+        assert "unit: 1 tests, ok" in result.summary
+        assert "\n" not in result.summary
 
     def test_suspicious_group_is_ok_not_verified(self, tmp_path: Path) -> None:
         suspicious = make_pytest_results(
