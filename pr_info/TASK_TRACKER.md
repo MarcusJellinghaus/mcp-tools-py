@@ -33,9 +33,9 @@ See [step_1.md](./steps/step_1.md)
 ### Step 2: CI: pylint runs on every push with `--jobs 0`
 See [step_2.md](./steps/step_2.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ### Step 3: rules text: pylint runs in CI only
 See [step_3.md](./steps/step_3.md)
