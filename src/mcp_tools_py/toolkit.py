@@ -53,12 +53,8 @@ from mcp_tools_py.formatter.runner import (
 )
 from mcp_tools_py.toolkit_checks import (
     _CHECK_DEPTHS,
-    _last_line,
-    _named,
-    _one_line,
     _result_from_findings,
     _run_check,
-    timeout_text,
 )
 from mcp_tools_py.toolkit_pytest import (
     collect_marks,
@@ -66,6 +62,12 @@ from mcp_tools_py.toolkit_pytest import (
     pytest_action_result,
     run_unattended,
     unattended_groups,
+)
+from mcp_tools_py.toolkit_summaries import (
+    _last_line,
+    _named,
+    _one_line,
+    timeout_text,
 )
 from mcp_tools_py.utils.cpu_workers import workers_verify
 from mcp_tools_py.utils.environment_info import TOOL_MODULES

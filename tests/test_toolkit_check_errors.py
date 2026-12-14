@@ -10,7 +10,8 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 from mcp_tools_py.code_checker_mypy.models import MypyResult
 from mcp_tools_py.code_checker_pylint.models import PylintResult
 from mcp_tools_py.toolkit import PythonToolkit
-from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS, timeout_text
+from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS
+from mcp_tools_py.toolkit_summaries import timeout_text
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT, ToolName
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext

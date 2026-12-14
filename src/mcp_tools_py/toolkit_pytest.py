@@ -32,11 +32,11 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_error_text,
     format_suspicious_text,
 )
-from mcp_tools_py.toolkit_checks import (
+from mcp_tools_py.toolkit_checks import _result_from_findings
+from mcp_tools_py.toolkit_summaries import (
     _last_line,
     _named,
     _one_line,
-    _result_from_findings,
     timeout_text,
 )
 from mcp_tools_py.utils.project_config import resolve_test_paths
