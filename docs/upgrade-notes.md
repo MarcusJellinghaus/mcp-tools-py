@@ -4,6 +4,19 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit test@unattended: excluded markers configurable per project (#344)
+
+`external-markers` in `[tool.mcp-coder.toolkit.mcp-tools-py]` replaces the
+list of pytest markers `test@unattended` excludes; `check_instructions.unattended`
+follows it. Unset, the built-in list applies unchanged, so mcp_coder needs no
+setting. An invalid value makes `test@unattended` return `error`. New verify
+item `external-markers`: an `error` for an invalid value, and from
+`verify("test")` a `warning` naming listed markers the project does not
+register. See
+[Project Configuration](pyproject-configuration.md#toolmcp-codertoolkitmcp-tools-py-external-markers--testunattended-exclusions).
+
+---
+
 ## Toolkit check depths: `quick` and `standard` run mypy + ruff (#335)
 
 `check@quick` now runs mypy and ruff (was mypy); `check@standard` runs mypy

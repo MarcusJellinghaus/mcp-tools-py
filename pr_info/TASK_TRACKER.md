@@ -45,9 +45,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 4: Docs for `external-markers` — [step_4.md](./steps/step_4.md)
 
-- [ ] Implementation (docs only: `pyproject-configuration.md`, `upgrade-notes.md`)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (docs only: `pyproject-configuration.md`, `upgrade-notes.md`)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
