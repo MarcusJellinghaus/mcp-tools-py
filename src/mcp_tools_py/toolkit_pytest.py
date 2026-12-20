@@ -1,15 +1,17 @@
 """The pytest side of PythonToolkit's `test` action.
 
-Maps a `check_code_with_pytest` result onto an `ActionResult`, and runs the
-marker groups of `test@unattended`. Sits below `mcp_tools_py.toolkit` and
-never imports it.
+Maps a `check_code_with_pytest` result onto an `ActionResult`, resolves the
+markers `test@unattended` excludes from the toolkit config, and runs its
+marker groups. Sits below `mcp_tools_py.toolkit` and never imports it.
 """
 
 import json
+import keyword
 import logging
 import os
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -54,6 +56,7 @@ _COLLECT_SCRIPT = (
     Path(__file__).parent / "utils" / "target_scripts" / "collect_markers.py"
 )
 _MARKS_FAILED = "could not collect the tests' markers"
+EXTERNAL_MARKERS_KEY = "external-markers"
 
 
 def _test_failure_summary(test: Test) -> str:
@@ -238,6 +241,39 @@ def pytest_action_result(
     )
 
 
+def resolve_excluded_markers(
+    config: Mapping[str, Any], default: list[str]
+) -> list[str] | str:
+    """The `test@unattended` exclusion filter entries, from the toolkit config.
+
+    The key's value overrides `default`, it does not extend it. Each entry
+    must be a plain marker name (an identifier, not a Python keyword), as the
+    entries are joined into a pytest `-m` expression.
+
+    Args:
+        config: The toolkit's own config section.
+        default: Filter entries of the form "not <name>", used when the key
+            is unset.
+
+    Returns:
+        A copy of `default` when the key is unset; `["not <name>", ...]` for a
+        valid value (`[]` excludes nothing); otherwise one error message naming
+        `[tool.mcp-coder.toolkit.mcp-tools-py] external-markers`.
+    """
+    if EXTERNAL_MARKERS_KEY not in config:
+        return list(default)
+    value = config[EXTERNAL_MARKERS_KEY]
+    if not isinstance(value, list) or not all(
+        isinstance(e, str) and e.isidentifier() and not keyword.iskeyword(e)
+        for e in value
+    ):
+        return (
+            f"[tool.mcp-coder.toolkit.mcp-tools-py] {EXTERNAL_MARKERS_KEY}:"
+            f" {value!r} is not a list of plain marker names"
+        )
+    return [f"not {name}" for name in value]
+
+
 def unattended_groups(
     registered: list[str], excluded: list[str]
 ) -> list[tuple[str, list[str]]]:
@@ -302,7 +338,8 @@ def diagnose_group(
     Args:
         name: The group's marker.
         earlier: The integration group markers that run before it, in run order.
-        excluded: Filter entries of the form "not <name>" (UNATTENDED_EXCLUDED_MARKERS).
+        excluded: Filter entries of the form "not <name>", the effective list
+            from `resolve_excluded_markers`.
         marks: Marker names per collected test node id.
 
     Returns:

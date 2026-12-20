@@ -60,6 +60,7 @@ from mcp_tools_py.toolkit_pytest import (
     collect_marks,
     diagnose_group,
     pytest_action_result,
+    resolve_excluded_markers,
     run_unattended,
     unattended_groups,
 )
@@ -308,7 +309,9 @@ def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
     ]
 
 
-def _run_test(context: ToolContext, depth: str) -> ActionResult:
+def _run_test(
+    context: ToolContext, depth: str, excluded: list[str] | str
+) -> ActionResult:
     """Run pytest at `depth` and map the outcome onto an ActionResult.
 
     `full` additionally measures coverage, saves or clears the saved coverage
@@ -326,9 +329,16 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     `_LONG_TEST_TIMEOUT` (per group at `unattended`); `pytest-timeout` and
     `check-timeout` in `[tool.mcp-tools-py]` still win.
 
+    Args:
+        context: The project and its Python environment.
+        depth: The declared depth of the `test` action.
+        excluded: `resolve_excluded_markers` output; only `unattended` uses
+            it, an error message there is returned as `error` before any run.
+
     Returns:
         "error" if pytest, pytest-json-report or (at `full`) pytest-cov
-        is unavailable, or `quick`/`unattended` can't read the registered
+        is unavailable, `unattended` has an invalid `excluded`, or
+        `quick`/`unattended` can't read the registered
         markers; `run_unattended`'s merged result at `unattended`;
         otherwise the `pytest_action_result` mapping of the run, led by
         the workers and test-paths notes; an `error` or `skipped` summary
@@ -347,13 +357,13 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     if depth != "quick":
         context = replace(context, toolkit_default_timeout=_LONG_TEST_TIMEOUT)
     if depth == "unattended":
+        if isinstance(excluded, str):
+            return ActionResult(status="error", summary=excluded)
         names = _registered_markers(context)
         if isinstance(names, ActionResult):
             return names
-        groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
-        return run_unattended(
-            context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
-        )
+        groups = unattended_groups(names, excluded)
+        return run_unattended(context, groups, _STRICT_MARKERS_OFF, excluded)
 
     project_dir = str(context.project_dir)
     interpreter = str(context.environment.interpreter)
@@ -597,7 +607,10 @@ class PythonToolkit(Toolkit):
         except FileNotFoundError as exc:
             return ActionResult(status="error", summary=str(exc))
         if request.action == "test":
-            return _run_test(context, request.depth)
+            excluded = resolve_excluded_markers(
+                self.config, UNATTENDED_EXCLUDED_MARKERS
+            )
+            return _run_test(context, request.depth, excluded)
         if request.action == "format":
             return _run_format(context, request.depth)
         return _run_check(context, request.depth)
