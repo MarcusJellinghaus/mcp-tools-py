@@ -23,6 +23,13 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Contract test for PythonToolkit — [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation: create `tests/test_toolkit_contract.py` (sample-project helper + contract test)
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: review all changes against the issue and summary
+- [ ] PR summary prepared
