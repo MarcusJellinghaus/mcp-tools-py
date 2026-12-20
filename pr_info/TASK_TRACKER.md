@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: Contract test for PythonToolkit — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation: create `tests/test_toolkit_contract.py` (sample-project helper + contract test)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: create `tests/test_toolkit_contract.py` (sample-project helper + contract test)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
