@@ -292,15 +292,21 @@ class TestRunUnattended:
         config = {"external-markers": ["mssql_integration"]}
 
         result, mock_pytest, _ = _run(
-            tmp_path, ["integration"], [_passed(), _passed()], config=config
+            tmp_path,
+            ["integration", "mssql_integration"],
+            [_passed(), _passed()],
+            config=config,
         )
 
         assert result.status == "ok"
-        assert mock_pytest.call_count == 2
-        for call in mock_pytest.call_args_list:
-            markers = call.kwargs["markers"]
-            assert "not mssql_integration" in markers
-            assert not set(UNATTENDED_EXCLUDED_MARKERS) & set(markers)
+        assert [c.kwargs["markers"] for c in mock_pytest.call_args_list] == [
+            ["not integration", "not mssql_integration"],
+            ["integration", "not mssql_integration"],
+        ]
+        assert [line.split(":")[0] for line in _group_lines(result.summary)] == [
+            "unit",
+            "integration",
+        ]
 
     def test_empty_external_markers_excludes_nothing(self, tmp_path: Path) -> None:
         result, mock_pytest, _ = _run(
