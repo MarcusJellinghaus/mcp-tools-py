@@ -362,6 +362,7 @@ class TestVerifyMarkerGroups:
         registered: list[str] | ActionResult,
         marks: dict[str, list[str]] | str,
         action: str | None = "test",
+        config: dict[str, object] | None = None,
     ) -> tuple[list[VerifyItem], MagicMock, MagicMock]:
         (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
         with (
@@ -369,7 +370,7 @@ class TestVerifyMarkerGroups:
             patch(_REGISTERED_MARKERS, return_value=registered) as read,
             patch(_COLLECT_MARKS, return_value=marks) as collect,
         ):
-            items = PythonToolkit().verify(tmp_path, action)
+            items = PythonToolkit(config or {}).verify(tmp_path, action)
         return items, read, collect
 
     def test_group_of_excluded_carriers_is_warning(self, tmp_path: Path) -> None:
@@ -456,3 +457,83 @@ class TestVerifyMarkerGroups:
         read.assert_not_called()
         collect.assert_not_called()
         assert not [i for i in items if i.name.startswith("marker")]
+
+
+class TestVerifyExternalMarkers:
+    """verify() reports an invalid `external-markers` value and unregistered names."""
+
+    @pytest.mark.parametrize("action", [None, "test"])
+    def test_invalid_value_is_single_error_item(
+        self, tmp_path: Path, action: str | None
+    ) -> None:
+        items, _, collect = TestVerifyMarkerGroups._verify(
+            tmp_path,
+            ["integration"],
+            {},
+            action,
+            config={"external-markers": "mssql_integration"},
+        )
+
+        config_items = [i for i in items if i.name == "external-markers"]
+        assert len(config_items) == 1
+        assert config_items[0].status == "error"
+        assert "external-markers" in config_items[0].message
+        collect.assert_not_called()
+        assert not [i for i in items if i.name.startswith("marker")]
+
+    def test_format_ignores_invalid_value(self, tmp_path: Path) -> None:
+        items, _, _ = TestVerifyMarkerGroups._verify(
+            tmp_path, ["integration"], {}, "format", config={"external-markers": 1}
+        )
+
+        assert "external-markers" not in {i.name for i in items}
+
+    def test_unregistered_name_is_warning(self, tmp_path: Path) -> None:
+        items, _, _ = TestVerifyMarkerGroups._verify(
+            tmp_path,
+            ["integration"],
+            {},
+            config={"external-markers": ["mssql_integration", "integration"]},
+        )
+
+        config_items = [i for i in items if i.name == "external-markers"]
+        assert len(config_items) == 1
+        assert config_items[0].status == "warning"
+        assert config_items[0].message == (
+            "not registered pytest markers: mssql_integration - check for a typo"
+        )
+
+    def test_registered_names_have_no_item(self, tmp_path: Path) -> None:
+        items, _, _ = TestVerifyMarkerGroups._verify(
+            tmp_path,
+            ["integration", "mssql_integration"],
+            {},
+            config={"external-markers": ["mssql_integration", "integration"]},
+        )
+
+        assert "external-markers" not in {i.name for i in items}
+
+    def test_default_list_is_not_checked(self, tmp_path: Path) -> None:
+        items, _, _ = TestVerifyMarkerGroups._verify(tmp_path, ["integration"], {})
+
+        assert "external-markers" not in {i.name for i in items}
+
+    def test_override_drives_group_diagnosis(self, tmp_path: Path) -> None:
+        marks = {
+            "tests/test_a.py::test_one": ["integration", "slow"],
+            "tests/test_a.py::test_two": ["integration", "slow"],
+        }
+
+        items, _, _ = TestVerifyMarkerGroups._verify(
+            tmp_path,
+            ["integration", "slow"],
+            marks,
+            config={"external-markers": ["slow"]},
+        )
+
+        by_name = {i.name: i for i in items}
+        assert "external-markers" not in by_name
+        assert by_name["marker:integration"].status == "warning"
+        assert by_name["marker:integration"].message == diagnose_group(
+            "integration", [], ["not slow"], marks
+        )

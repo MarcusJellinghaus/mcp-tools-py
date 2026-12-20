@@ -7,7 +7,6 @@ discovers and runs it without naming any of mcp-tools-py's other modules.
 instead of returning structured data.
 """
 
-import json
 import os
 import re
 import shutil
@@ -57,11 +56,15 @@ from mcp_tools_py.toolkit_checks import (
     _run_check,
 )
 from mcp_tools_py.toolkit_pytest import (
+    EXTERNAL_MARKERS_KEY,
     collect_marks,
     diagnose_group,
     pytest_action_result,
+    resolve_excluded_markers,
     run_unattended,
     unattended_groups,
+    unattended_instructions,
+    unregistered_items,
 )
 from mcp_tools_py.toolkit_summaries import (
     _last_line,
@@ -274,14 +277,25 @@ def _registered_markers(context: ToolContext) -> list[str] | ActionResult:
     return _marker_read_error(_named("pytest", message), message)
 
 
-def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
+def _marker_group_items(
+    context: ToolContext, excluded: list[str], check_registered: bool
+) -> list[VerifyItem]:
     """Report the `test@unattended` integration groups that select no tests.
 
+    Args:
+        context: The project's tool context.
+        excluded: The effective `test@unattended` filter entries.
+        check_registered: Whether to warn about `excluded` names the project
+            does not register; only for a configured list, so the default
+            list never warns.
+
     Returns:
-        One "warning" item `marker:<name>` per empty group, carrying the
-        `diagnose_group` message; one "warning" item `marker groups` when the
-        markers can't be read or collected; nothing when pytest is unavailable,
-        no integration group exists, or every group selects tests.
+        A "warning" item `external-markers` naming the unregistered names when
+        `check_registered` is set and any exist; one "warning" item
+        `marker:<name>` per empty group, carrying the `diagnose_group`
+        message; one "warning" item `marker groups` when the markers can't
+        be read or collected; nothing more when pytest is unavailable, no
+        integration group exists, or every group selects tests.
     """
     if not context.is_tool_available("pytest"):
         return []
@@ -290,25 +304,26 @@ def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
         return [
             VerifyItem(name="marker groups", status="warning", message=names.raw or "")
         ]
-    groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
+    warning = unregistered_items(excluded, names) if check_registered else []
+    groups = unattended_groups(names, excluded)
     integration = [name for name, _ in groups[1:]]
     if not integration:
-        return []
+        return warning
     marks = collect_marks(context, integration, _STRICT_MARKERS_OFF)
     if isinstance(marks, str):
-        return [VerifyItem(name="marker groups", status="warning", message=marks)]
-    return [
+        return warning + [
+            VerifyItem(name="marker groups", status="warning", message=marks)
+        ]
+    return warning + [
         VerifyItem(name=f"marker:{name}", status="warning", message=message)
         for i, name in enumerate(integration)
-        if (
-            message := diagnose_group(
-                name, integration[:i], UNATTENDED_EXCLUDED_MARKERS, marks
-            )
-        )
+        if (message := diagnose_group(name, integration[:i], excluded, marks))
     ]
 
 
-def _run_test(context: ToolContext, depth: str) -> ActionResult:
+def _run_test(
+    context: ToolContext, depth: str, excluded: list[str] | str
+) -> ActionResult:
     """Run pytest at `depth` and map the outcome onto an ActionResult.
 
     `full` additionally measures coverage, saves or clears the saved coverage
@@ -326,9 +341,16 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     `_LONG_TEST_TIMEOUT` (per group at `unattended`); `pytest-timeout` and
     `check-timeout` in `[tool.mcp-tools-py]` still win.
 
+    Args:
+        context: The project and its Python environment.
+        depth: The declared depth of the `test` action.
+        excluded: `resolve_excluded_markers` output; only `unattended` uses
+            it, an error message there is returned as `error` before any run.
+
     Returns:
         "error" if pytest, pytest-json-report or (at `full`) pytest-cov
-        is unavailable, or `quick`/`unattended` can't read the registered
+        is unavailable, `unattended` has an invalid `excluded`, or
+        `quick`/`unattended` can't read the registered
         markers; `run_unattended`'s merged result at `unattended`;
         otherwise the `pytest_action_result` mapping of the run, led by
         the workers and test-paths notes; an `error` or `skipped` summary
@@ -347,13 +369,13 @@ def _run_test(context: ToolContext, depth: str) -> ActionResult:
     if depth != "quick":
         context = replace(context, toolkit_default_timeout=_LONG_TEST_TIMEOUT)
     if depth == "unattended":
+        if isinstance(excluded, str):
+            return ActionResult(status="error", summary=excluded)
         names = _registered_markers(context)
         if isinstance(names, ActionResult):
             return names
-        groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
-        return run_unattended(
-            context, groups, _STRICT_MARKERS_OFF, UNATTENDED_EXCLUDED_MARKERS
-        )
+        groups = unattended_groups(names, excluded)
+        return run_unattended(context, groups, _STRICT_MARKERS_OFF, excluded)
 
     project_dir = str(context.project_dir)
     interpreter = str(context.environment.interpreter)
@@ -597,7 +619,10 @@ class PythonToolkit(Toolkit):
         except FileNotFoundError as exc:
             return ActionResult(status="error", summary=str(exc))
         if request.action == "test":
-            return _run_test(context, request.depth)
+            excluded = resolve_excluded_markers(
+                self.config, UNATTENDED_EXCLUDED_MARKERS
+            )
+            return _run_test(context, request.depth, excluded)
         if request.action == "format":
             return _run_format(context, request.depth)
         return _run_check(context, request.depth)
@@ -612,7 +637,12 @@ class PythonToolkit(Toolkit):
         - "check": the tools of the `full` check depth, plus pylint_workers.
         - "test": pytest, pytest-json-report, pytest-cov, pytest_workers,
           plus one "warning" item per empty `test@unattended` integration
-          group (see `_marker_group_items`).
+          group, and an `external-markers` "warning" naming configured
+          markers the project does not register (see `_marker_group_items`).
+
+        For None and "test", an invalid `external-markers` config value adds
+        one "error" item named `external-markers`, and "test" then reports
+        no marker groups.
 
         Returns:
             One VerifyItem per tool, plus one named "formatter" for whether a
@@ -663,12 +693,23 @@ class PythonToolkit(Toolkit):
             if action in (None, "check")
             else []
         )
-        marker_items = _marker_group_items(context) if action == "test" else []
+        excluded = resolve_excluded_markers(self.config, UNATTENDED_EXCLUDED_MARKERS)
+        config_items = (
+            [VerifyItem(EXTERNAL_MARKERS_KEY, "error", excluded)]
+            if isinstance(excluded, str) and action in (None, "test")
+            else []
+        )
+        marker_items = (
+            _marker_group_items(context, excluded, EXTERNAL_MARKERS_KEY in self.config)
+            if action == "test" and not isinstance(excluded, str)
+            else []
+        )
         return (
             [_tool_item(context, tool) for tool in tools]
             + workers_items
             + distribution_items
             + formatter_items
+            + config_items
             + marker_items
         )
 
@@ -681,9 +722,11 @@ class PythonToolkit(Toolkit):
             `unattended` test depth — `fix.check` — fix the findings of any
             checker — and `fix.test` — fix the failing tests and re-run only
             those. Neither fix prompt has a placeholder: the actual output
-            travels via `ActionResult.fix_text`.
+            travels via `ActionResult.fix_text`. The unattended filter
+            follows the config's `external-markers`, and is "" when that
+            value is invalid.
         """
-        names = ", ".join(m.removeprefix("not ") for m in UNATTENDED_EXCLUDED_MARKERS)
+        excluded = resolve_excluded_markers(self.config, UNATTENDED_EXCLUDED_MARKERS)
         return {
             "language_context": "This is a Python project.",
             "check_instructions": (
@@ -697,13 +740,8 @@ class PythonToolkit(Toolkit):
                 "finding, or when the issue or the user asks for it; a check list in "
                 "a plan step or tracker sub-task does not count as asking."
             ),
-            "check_instructions.unattended": (
-                "When you run `mcp__mcp-tools-py__run_pytest_check`, pass "
-                f"markers={json.dumps(UNATTENDED_EXCLUDED_MARKERS)} and "
-                f"extra_args={json.dumps(_STRICT_MARKERS_OFF)}. This deselects "
-                f"tests marked {names}; the -o option stops projects using "
-                "--strict-markers from rejecting marker names they do not "
-                "register."
+            "check_instructions.unattended": unattended_instructions(
+                excluded, _STRICT_MARKERS_OFF
             ),
             "fix.check": _FIX_CHECK_PROMPT,
             "fix.test": _FIX_TEST_PROMPT,

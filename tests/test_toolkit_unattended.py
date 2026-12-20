@@ -17,7 +17,7 @@ from mcp_tools_py.code_checker_pytest.models import (
 )
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
-from mcp_tools_py.toolkit_pytest import unattended_groups
+from mcp_tools_py.toolkit_pytest import resolve_excluded_markers, unattended_groups
 from tests._pytest_results import make_pytest_results
 
 _REGISTERED_MARKERS = "mcp_tools_py.toolkit._registered_markers"
@@ -104,8 +104,11 @@ def _run(
     registered: list[str] | ActionResult,
     results: list[dict[str, Any]],
     marks: dict[str, list[str]] | str | None = None,
+    config: dict[str, Any] | None = None,
 ) -> tuple[ActionResult, MagicMock, MagicMock]:
     """Run `test@unattended` with pytest and the marker collection mocked.
+
+    `config` is the toolkit's own config section.
 
     Returns:
         The result, the `check_code_with_pytest` mock and the `collect_marks` mock.
@@ -120,7 +123,7 @@ def _run(
             _COLLECT_MARKS, return_value=marks if marks is not None else {}
         ) as mock_marks,
     ):
-        result = PythonToolkit().run(request)
+        result = PythonToolkit(config).run(request)
     return result, mock_pytest, mock_marks
 
 
@@ -284,6 +287,88 @@ class TestRunUnattended:
         assert "unit, integration" in messages[0]
         assert messages[1].startswith("unit: 1 tests, ok")
         assert messages[2].startswith("integration: 2 tests, ok")
+
+    def test_external_markers_override_replaces_default(self, tmp_path: Path) -> None:
+        config = {"external-markers": ["mssql_integration"]}
+
+        result, mock_pytest, _ = _run(
+            tmp_path,
+            ["integration", "mssql_integration"],
+            [_passed(), _passed()],
+            config=config,
+        )
+
+        assert result.status == "ok"
+        assert [c.kwargs["markers"] for c in mock_pytest.call_args_list] == [
+            ["not integration", "not mssql_integration"],
+            ["integration", "not mssql_integration"],
+        ]
+        assert [line.split(":")[0] for line in _group_lines(result.summary)] == [
+            "unit",
+            "integration",
+        ]
+
+    def test_empty_external_markers_excludes_nothing(self, tmp_path: Path) -> None:
+        result, mock_pytest, _ = _run(
+            tmp_path,
+            ["integration"],
+            [_passed(), _passed()],
+            config={"external-markers": []},
+        )
+
+        assert result.status == "ok"
+        unit_call = mock_pytest.call_args_list[0]
+        assert unit_call.kwargs["markers"] == ["not integration"]
+
+    def test_invalid_external_markers_is_error_without_pytest(
+        self, tmp_path: Path
+    ) -> None:
+        result, mock_pytest, _ = _run(
+            tmp_path,
+            ["integration"],
+            [],
+            config={"external-markers": "mssql_integration"},
+        )
+
+        assert result.status == "error"
+        assert "external-markers" in result.summary
+        mock_pytest.assert_not_called()
+
+
+class TestResolveExcludedMarkers:
+    """`resolve_excluded_markers` reads `external-markers` from the toolkit config."""
+
+    def test_unset_key_gives_copy_of_default(self) -> None:
+        resolved = resolve_excluded_markers({}, UNATTENDED_EXCLUDED_MARKERS)
+
+        assert resolved == UNATTENDED_EXCLUDED_MARKERS
+        assert resolved is not UNATTENDED_EXCLUDED_MARKERS
+
+    def test_names_become_not_entries(self) -> None:
+        resolved = resolve_excluded_markers(
+            {"external-markers": ["mssql_integration"]}, UNATTENDED_EXCLUDED_MARKERS
+        )
+
+        assert resolved == ["not mssql_integration"]
+
+    def test_empty_list_excludes_nothing(self) -> None:
+        resolved = resolve_excluded_markers(
+            {"external-markers": []}, UNATTENDED_EXCLUDED_MARKERS
+        )
+
+        assert resolved == []
+
+    @pytest.mark.parametrize(
+        "value",
+        ["mssql_integration", [1], [""], ["a or b"], ["not x"], ["and"]],
+    )
+    def test_invalid_value_gives_error_message(self, value: object) -> None:
+        resolved = resolve_excluded_markers(
+            {"external-markers": value}, UNATTENDED_EXCLUDED_MARKERS
+        )
+
+        assert isinstance(resolved, str)
+        assert "external-markers" in resolved
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:

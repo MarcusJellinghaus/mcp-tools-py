@@ -2,9 +2,10 @@
 
 The checked project's `pyproject.toml` drives several parts of this server: the
 `[tool.mcp-tools-py]` section it owns itself (timeouts, `formatter`,
-`script-directories`), the sections the checkers read for
-themselves (`[tool.pylint]`, `[tool.mypy]`), and the keys it reads to auto-detect
-target directories.
+`script-directories`), the toolkit's own section
+`[tool.mcp-coder.toolkit.mcp-tools-py]` (`external-markers`), the sections the
+checkers read for themselves (`[tool.pylint]`, `[tool.mypy]`), and the keys it
+reads to auto-detect target directories.
 
 ---
 
@@ -170,6 +171,58 @@ that is a `[tool.mypy]` concern; see
 [Import resolution](#import-resolution-is-yours-too--and-it-fails-loudly).
 
 **Older versions.** mcp-tools-py versions without this key ignore it silently.
+
+---
+
+## `[tool.mcp-coder.toolkit.mcp-tools-py] external-markers` — test@unattended exclusions
+
+```toml
+[tool.mcp-coder.toolkit.mcp-tools-py]
+external-markers = ["mssql_integration"]
+```
+
+Read by the mcp-coder toolkit only: `test@unattended`, `verify("test")` and
+`check_instructions.unattended`. The MCP tools ignore it.
+
+### Value
+
+- Unset → the built-in list: `claude_cli_integration`, `copilot_cli_integration`,
+  `langchain_integration`, `llm_integration`, `jenkins_integration`,
+  `install_integration`.
+- Set → replaces the built-in list, never extends it.
+- `[]` → excludes nothing.
+
+Entries are bare marker names — `"mssql_integration"`, not
+`"not mssql_integration"`. Each becomes a `not <name>` filter on every
+`test@unattended` group.
+
+### Errors
+
+Not a list, a non-string entry, `""`, or anything other than a plain identifier
+(`"a or b"`, a Python keyword such as `not`) is an error naming the key:
+
+- `test@unattended` returns `error` and runs no tests;
+- `verify` reports an `error` item named `external-markers`;
+- `check_instructions.unattended` is empty.
+
+Every other action and depth ignores the key.
+
+### Typo guard
+
+With the key set, `verify("test")` warns, in an `external-markers` item, about
+listed names the project does not register. A misspelt name filters nothing, so
+the group it was meant to exclude would run.
+
+### Groups
+
+`test@unattended` forms its groups only from registered `*integration` markers;
+listed names are pure filters and never add a group.
+
+`test@quick` is unaffected: it excludes every registered `*integration` marker.
+A listed marker whose name does not end in `integration` (e.g. `performance`)
+still runs at `test@quick`.
+
+**Older versions.** mcp-tools-py versions without this key ignore it.
 
 ---
 
