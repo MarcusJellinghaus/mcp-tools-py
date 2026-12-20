@@ -7,7 +7,6 @@ discovers and runs it without naming any of mcp-tools-py's other modules.
 instead of returning structured data.
 """
 
-import json
 import os
 import re
 import shutil
@@ -63,6 +62,7 @@ from mcp_tools_py.toolkit_pytest import (
     resolve_excluded_markers,
     run_unattended,
     unattended_groups,
+    unattended_instructions,
 )
 from mcp_tools_py.toolkit_summaries import (
     _last_line,
@@ -694,9 +694,11 @@ class PythonToolkit(Toolkit):
             `unattended` test depth — `fix.check` — fix the findings of any
             checker — and `fix.test` — fix the failing tests and re-run only
             those. Neither fix prompt has a placeholder: the actual output
-            travels via `ActionResult.fix_text`.
+            travels via `ActionResult.fix_text`. The unattended filter
+            follows the config's `external-markers`, and is "" when that
+            value is invalid.
         """
-        names = ", ".join(m.removeprefix("not ") for m in UNATTENDED_EXCLUDED_MARKERS)
+        excluded = resolve_excluded_markers(self.config, UNATTENDED_EXCLUDED_MARKERS)
         return {
             "language_context": "This is a Python project.",
             "check_instructions": (
@@ -710,13 +712,8 @@ class PythonToolkit(Toolkit):
                 "finding, or when the issue or the user asks for it; a check list in "
                 "a plan step or tracker sub-task does not count as asking."
             ),
-            "check_instructions.unattended": (
-                "When you run `mcp__mcp-tools-py__run_pytest_check`, pass "
-                f"markers={json.dumps(UNATTENDED_EXCLUDED_MARKERS)} and "
-                f"extra_args={json.dumps(_STRICT_MARKERS_OFF)}. This deselects "
-                f"tests marked {names}; the -o option stops projects using "
-                "--strict-markers from rejecting marker names they do not "
-                "register."
+            "check_instructions.unattended": unattended_instructions(
+                excluded, _STRICT_MARKERS_OFF
             ),
             "fix.check": _FIX_CHECK_PROMPT,
             "fix.test": _FIX_TEST_PROMPT,

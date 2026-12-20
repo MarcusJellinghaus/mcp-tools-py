@@ -117,6 +117,28 @@ class TestPromptFragments:
         assert 'extra_args=["-o", "strict_markers=false"]' in text
         assert "external" not in text
 
+    def test_unattended_instructions_follow_configured_markers(self) -> None:
+        toolkit = PythonToolkit({"external-markers": ["mssql_integration"]})
+        text = toolkit.prompt_fragments()["check_instructions.unattended"]
+
+        assert "not mssql_integration" in text
+        assert "not claude_cli_integration" not in text
+        assert "external" not in text
+
+    def test_unattended_instructions_without_markers(self) -> None:
+        toolkit = PythonToolkit({"external-markers": []})
+        text = toolkit.prompt_fragments()["check_instructions.unattended"]
+
+        assert text
+        assert "no `markers` filter" in text
+        assert "not " not in text
+        assert "external" not in text
+
+    def test_unattended_instructions_invalid_config_is_empty(self) -> None:
+        fragments = PythonToolkit({"external-markers": "x"}).prompt_fragments()
+
+        assert fragments["check_instructions.unattended"] == ""
+
     def test_fix_check_has_no_mypy_output_placeholder(self) -> None:
         fragments = PythonToolkit().prompt_fragments()
 

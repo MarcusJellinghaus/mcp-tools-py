@@ -274,6 +274,35 @@ def resolve_excluded_markers(
     return [f"not {name}" for name in value]
 
 
+def unattended_instructions(excluded: list[str] | str, extra_args: list[str]) -> str:
+    """The `check_instructions.unattended` prompt fragment.
+
+    Args:
+        excluded: `resolve_excluded_markers` output.
+        extra_args: The pytest arguments that turn `--strict-markers` off.
+
+    Returns:
+        "" for an invalid config (an error string); a no-filter sentence for
+        `[]`; otherwise the markers/extra_args instruction.
+    """
+    if isinstance(excluded, str):
+        return ""
+    if not excluded:
+        return (
+            "When you run `mcp__mcp-tools-py__run_pytest_check`, pass no "
+            "`markers` filter: this project's unattended runs deselect no tests."
+        )
+    names = ", ".join(m.removeprefix("not ") for m in excluded)
+    return (
+        "When you run `mcp__mcp-tools-py__run_pytest_check`, pass "
+        f"markers={json.dumps(excluded)} and "
+        f"extra_args={json.dumps(extra_args)}. This deselects "
+        f"tests marked {names}; the -o option stops projects using "
+        "--strict-markers from rejecting marker names they do not "
+        "register."
+    )
+
+
 def unattended_groups(
     registered: list[str], excluded: list[str]
 ) -> list[tuple[str, list[str]]]:
