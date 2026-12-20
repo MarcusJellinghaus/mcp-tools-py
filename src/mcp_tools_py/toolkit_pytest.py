@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from mcp_coder_utils.toolkit import ActionResult, Finding
+from mcp_coder_utils.toolkit import ActionResult, Finding, VerifyItem
 
 from mcp_tools_py.code_checker_pytest.models import PytestReport, Test
 from mcp_tools_py.code_checker_pytest.reporting import (
@@ -301,6 +301,31 @@ def unattended_instructions(excluded: list[str] | str, extra_args: list[str]) ->
         "--strict-markers from rejecting marker names they do not "
         "register."
     )
+
+
+def unregistered_items(excluded: list[str], registered: list[str]) -> list[VerifyItem]:
+    """The `verify` warning for filter entries the project does not register.
+
+    Args:
+        excluded: Filter entries of the form "not <name>".
+        registered: The project's registered marker names.
+
+    Returns:
+        One "warning" item named `external-markers` listing the unregistered
+        names, or `[]` when every name is registered.
+    """
+    bare = [entry.removeprefix("not ") for entry in excluded]
+    unregistered = [name for name in bare if name not in registered]
+    if not unregistered:
+        return []
+    return [
+        VerifyItem(
+            name=EXTERNAL_MARKERS_KEY,
+            status="warning",
+            message=f"not registered pytest markers: {', '.join(unregistered)}"
+            " - check for a typo",
+        )
+    ]
 
 
 def unattended_groups(

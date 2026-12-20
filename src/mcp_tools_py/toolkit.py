@@ -56,6 +56,7 @@ from mcp_tools_py.toolkit_checks import (
     _run_check,
 )
 from mcp_tools_py.toolkit_pytest import (
+    EXTERNAL_MARKERS_KEY,
     collect_marks,
     diagnose_group,
     pytest_action_result,
@@ -63,6 +64,7 @@ from mcp_tools_py.toolkit_pytest import (
     run_unattended,
     unattended_groups,
     unattended_instructions,
+    unregistered_items,
 )
 from mcp_tools_py.toolkit_summaries import (
     _last_line,
@@ -275,14 +277,25 @@ def _registered_markers(context: ToolContext) -> list[str] | ActionResult:
     return _marker_read_error(_named("pytest", message), message)
 
 
-def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
+def _marker_group_items(
+    context: ToolContext, excluded: list[str], check_registered: bool
+) -> list[VerifyItem]:
     """Report the `test@unattended` integration groups that select no tests.
 
+    Args:
+        context: The project's tool context.
+        excluded: The effective `test@unattended` filter entries.
+        check_registered: Whether to warn about `excluded` names the project
+            does not register; only for a configured list, so the default
+            list never warns.
+
     Returns:
-        One "warning" item `marker:<name>` per empty group, carrying the
-        `diagnose_group` message; one "warning" item `marker groups` when the
-        markers can't be read or collected; nothing when pytest is unavailable,
-        no integration group exists, or every group selects tests.
+        A "warning" item `external-markers` naming the unregistered names when
+        `check_registered` is set and any exist; one "warning" item
+        `marker:<name>` per empty group, carrying the `diagnose_group`
+        message; one "warning" item `marker groups` when the markers can't
+        be read or collected; nothing more when pytest is unavailable, no
+        integration group exists, or every group selects tests.
     """
     if not context.is_tool_available("pytest"):
         return []
@@ -291,21 +304,20 @@ def _marker_group_items(context: ToolContext) -> list[VerifyItem]:
         return [
             VerifyItem(name="marker groups", status="warning", message=names.raw or "")
         ]
-    groups = unattended_groups(names, UNATTENDED_EXCLUDED_MARKERS)
+    warning = unregistered_items(excluded, names) if check_registered else []
+    groups = unattended_groups(names, excluded)
     integration = [name for name, _ in groups[1:]]
     if not integration:
-        return []
+        return warning
     marks = collect_marks(context, integration, _STRICT_MARKERS_OFF)
     if isinstance(marks, str):
-        return [VerifyItem(name="marker groups", status="warning", message=marks)]
-    return [
+        return warning + [
+            VerifyItem(name="marker groups", status="warning", message=marks)
+        ]
+    return warning + [
         VerifyItem(name=f"marker:{name}", status="warning", message=message)
         for i, name in enumerate(integration)
-        if (
-            message := diagnose_group(
-                name, integration[:i], UNATTENDED_EXCLUDED_MARKERS, marks
-            )
-        )
+        if (message := diagnose_group(name, integration[:i], excluded, marks))
     ]
 
 
@@ -625,7 +637,12 @@ class PythonToolkit(Toolkit):
         - "check": the tools of the `full` check depth, plus pylint_workers.
         - "test": pytest, pytest-json-report, pytest-cov, pytest_workers,
           plus one "warning" item per empty `test@unattended` integration
-          group (see `_marker_group_items`).
+          group, and an `external-markers` "warning" naming configured
+          markers the project does not register (see `_marker_group_items`).
+
+        For None and "test", an invalid `external-markers` config value adds
+        one "error" item named `external-markers`, and "test" then reports
+        no marker groups.
 
         Returns:
             One VerifyItem per tool, plus one named "formatter" for whether a
@@ -676,12 +693,23 @@ class PythonToolkit(Toolkit):
             if action in (None, "check")
             else []
         )
-        marker_items = _marker_group_items(context) if action == "test" else []
+        excluded = resolve_excluded_markers(self.config, UNATTENDED_EXCLUDED_MARKERS)
+        config_items = (
+            [VerifyItem(EXTERNAL_MARKERS_KEY, "error", excluded)]
+            if isinstance(excluded, str) and action in (None, "test")
+            else []
+        )
+        marker_items = (
+            _marker_group_items(context, excluded, EXTERNAL_MARKERS_KEY in self.config)
+            if action == "test" and not isinstance(excluded, str)
+            else []
+        )
         return (
             [_tool_item(context, tool) for tool in tools]
             + workers_items
             + distribution_items
             + formatter_items
+            + config_items
             + marker_items
         )
 
