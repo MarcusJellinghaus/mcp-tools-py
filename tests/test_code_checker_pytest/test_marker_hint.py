@@ -306,6 +306,17 @@ class TestMarkerNotes:
 
         assert marker_notes(effective, 3, None) == [RERUN_TIP]
 
+    def test_markers_from_pytest_toml(self, tmp_path: Path) -> None:
+        """Markers registered in pytest.toml are the ones the hint lists."""
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\nmarkers = ["db: needs a database"]\n', encoding="utf-8"
+        )
+        effective = _effective(tmp_path, markers=["unit"])
+
+        assert marker_notes(effective, 5, None)[0] == (
+            "`unit` is not registered in the project config. Registered: db"
+        )
+
     def test_registers_none(self, tmp_path: Path) -> None:
         """A project without markers says so."""
         effective = _effective(tmp_path, _INI, markers=["unit"])

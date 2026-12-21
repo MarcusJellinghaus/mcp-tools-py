@@ -116,6 +116,17 @@ class TestNoAutoN:
         assert plan == WorkersPlan(env_vars, False, note)
         assert plan.env is env_vars
 
+    def test_n_from_pytest_toml(self, tmp_path: Path, user_config: UserConfig) -> None:
+        user_config(_config("4"))
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\naddopts = ["-n", "4"]\n', encoding="utf-8"
+        )
+        plan = resolve_workers(_effective(tmp_path), None)
+        assert plan.note == (
+            "workers: 4 (-n 4 from pytest.toml addopts; "
+            "pytest_workers applies to -n auto only)"
+        )
+
     def test_invalid_config_counts_as_set(
         self, tmp_path: Path, user_config: UserConfig
     ) -> None:

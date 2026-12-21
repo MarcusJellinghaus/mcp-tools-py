@@ -13,14 +13,13 @@ from mcp_tools_py.utils.cpu_workers import (
     read_workers_setting,
     workers_line,
 )
+from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
 
 ENV_KEY = "PYTEST_XDIST_AUTO_NUM_WORKERS"
 _KEY = "pytest_workers"
 _AUTO_VALUES = ("auto", "logical")
 _AUTO_ONLY = f"{_KEY} applies to -n auto only"
 _XDIST_DEFAULT = "xdist default"
-# How a numeric -n's source is named on the workers: line; others as they are.
-_SOURCE_LABELS = {"pyproject.toml": "pyproject.toml addopts", "-o": "-o addopts"}
 
 
 @dataclass(frozen=True)
@@ -109,7 +108,9 @@ def _not_auto_note(n: OptionValue | None, setting: WorkersSetting) -> str | None
     if n is None:
         return workers_line(setting, "no -n", _AUTO_ONLY)
     shown = "serial" if n.value == "0" else n.value
-    source = _SOURCE_LABELS.get(n.source, n.source)
+    # An addopts source is named with "addopts"; others as they are.
+    addopts_sources = (*TOML_CONFIG_FILES, "-o")
+    source = f"{n.source} addopts" if n.source in addopts_sources else n.source
     return workers_line(setting, shown, f"-n {n.value} from {source}", _AUTO_ONLY)
 
 

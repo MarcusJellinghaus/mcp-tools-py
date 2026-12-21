@@ -205,6 +205,16 @@ class TestSelectionLine:
 
         assert line == "selection: addopts -m 'not slow'"
 
+    def test_m_in_pytest_toml(self, tmp_path: Path) -> None:
+        """-m in pytest.toml addopts is reported as addopts."""
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\naddopts = ["-m", "not slow"]\n', encoding="utf-8"
+        )
+
+        line = _selection(tmp_path)
+
+        assert line == "selection: addopts -m 'not slow'"
+
     def test_m_in_pytest_addopts_env(self, tmp_path: Path) -> None:
         """-m in PYTEST_ADDOPTS is reported with that source."""
         line = _selection(tmp_path, env_vars={"PYTEST_ADDOPTS": "-m fast"})

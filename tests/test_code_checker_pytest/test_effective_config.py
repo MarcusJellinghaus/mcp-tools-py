@@ -679,3 +679,30 @@ class TestAddoptsNotes:
     def test_nothing_set(self, tmp_path: Path) -> None:
         """No defaults: no line."""
         assert addopts_notes(_effective(tmp_path)) == []
+
+
+class TestPytestToml:
+    """Test ``addopts`` read from pytest.toml."""
+
+    def test_source_is_pytest_toml(self, tmp_path: Path) -> None:
+        """The ini source and the option source name pytest.toml."""
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\naddopts = ["-m", "slow"]\n', encoding="utf-8"
+        )
+
+        effective = effective_config(str(tmp_path), None, [], None)
+
+        assert effective.ini_source == "pytest.toml"
+        assert effective.m == OptionValue("slow", "pytest.toml")
+
+    def test_note_names_pytest_toml(self, tmp_path: Path) -> None:
+        """The addopts line names pytest.toml and offers the ini way out."""
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\naddopts = ["-m", "slow"]\n', encoding="utf-8"
+        )
+
+        effective = effective_config(str(tmp_path), None, [], None)
+
+        assert addopts_notes(effective) == [
+            f"addopts (pytest.toml): -m slow — to run without: {INI_WAY_OUT}"
+        ]

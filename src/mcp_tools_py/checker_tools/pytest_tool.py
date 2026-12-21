@@ -40,6 +40,7 @@ from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_coverage_source
+from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
 from mcp_tools_py.utils.report_budget import TOOL_CHARS, TOOL_LINES, bound_text
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ DIGEST_HINT = (
 )
 
 # Where an applied -m / -k comes from when the defaults chose it.
-_DEFAULT_SOURCES = ("pyproject.toml", "-o", "PYTEST_ADDOPTS")
+_DEFAULT_SOURCES = (*TOML_CONFIG_FILES, "-o", "PYTEST_ADDOPTS")
 
 
 def _defaults_select(effective: EffectiveConfig) -> bool:
