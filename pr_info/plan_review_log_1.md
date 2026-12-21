@@ -25,3 +25,23 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-21
+
+**Findings**:
+
+`pr_info/steps/summary.md:33` — medium — Explicit-path runs (`--test-folder`, or test files in `extra_args`, the usual way runs are made here) skip `resolve_test_paths`, so a project where `pytest.ini` wins gets no run message. The issue's acceptance asks for "a message in every test run"; the plan only notes the gap. Either add the config-problem note to explicit-path runs in `check_code_with_pytest` (runners.py:517) with a test, or get the issue owner to agree that only fallback runs get it.
+`pr_info/steps/step_1.md:111` — low — `resolve_test_paths` still loads `pyproject.toml` before locating the config. So a valid `pytest.toml` next to an invalid `pyproject.toml` raises "Invalid pyproject.toml" on every test run, while step 3 (`step_3.md:72`) says verify reports no `pytest config` item for that project. Steps 2–3 use the lazy loader to match pytest's precedence, but step 1 doesn't. Use the lazy loader in `resolve_test_paths` too, or record the inconsistency as accepted.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps (summary.md:33 and the relevant step file), add a step so `check_code_with_pytest` (runners.py:517) also adds the config-problem note on explicit-path runs. These are runs given `--test-folder` or test files in `extra_args`, and the issue requires a message on every test run. Add a test item: a project where pytest.ini wins, run with an explicit test path, gets the note.
+- In pr_info/steps/step_1.md (around line 111), make `resolve_test_paths` use the same lazy pyproject loader as steps 2-3. Then a valid pytest.toml next to an invalid pyproject.toml no longer raises 'Invalid pyproject.toml', which matches step_3.md:72. Add a test item for that case.
+
+**Changes**:
+
+applied
+applied
+applied
