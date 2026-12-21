@@ -47,7 +47,8 @@ nothing changes for `format` / `check`.
 
 ```
 items = [json-report item, cov item]   # unchanged logic
-try: config = locate_pytest_config(context.project_dir, read_pyproject_tool_tables(context.project_dir))
+# lazy loader: an invalid pyproject.toml is reported only when no dedicated file wins
+try: config = locate_pytest_config(context.project_dir, lambda: read_pyproject_tool_tables(context.project_dir))
 except (ValueError, OSError) as exc: return items + [VerifyItem(PYTEST_CONFIG_ITEM, "error", str(exc))]
 if config.problem: items.append(VerifyItem(PYTEST_CONFIG_ITEM, "error", config.problem))
 return items
@@ -68,4 +69,5 @@ return items
 - Both `[tool.pytest]` and `[tool.pytest.ini_options]` non-empty → `pytest config` error.
 - An invalid `pytest.toml` → `pytest config` error naming `pytest.toml`.
 - `pytest.toml` with `[pytest]` → no `pytest config` item.
+- A valid `pytest.toml` next to an invalid `pyproject.toml` → no `pytest config` item.
 - Existing tests that import or patch `_distribution_items` / `_PYTEST_COV_NOTE` use the new location and name.

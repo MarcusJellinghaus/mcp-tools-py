@@ -22,7 +22,7 @@ Precedence (pytest 9, first match wins, never merged):
    - The locator answers one question: which file pytest reads, and what pytest table it has.
    - It lives in `utils` because import-linter forbids `utils` → `code_checker_pytest`. Both the test-path code (`utils/project_config.py`) and the addopts/markers code (`code_checker_pytest/pytest_config.py`) use it, so test paths and addopts can no longer disagree about which file wins.
    - `DEDICATED_FILES`, `_FALLBACK_FILES` and `_fallback_file` move here from `pytest_config.py`.
-   - It takes the already-parsed `[tool]` tables of `pyproject.toml` as an argument. That avoids a circular import with `project_config.py`, which owns `_load_pyproject`. It parses `pytest.toml` / `.pytest.toml` itself.
+   - It takes a loader for the `[tool]` tables of `pyproject.toml` as an argument, called only when no dedicated file wins (an invalid `pyproject.toml` next to `pytest.toml` / `pytest.ini` is never parsed, as in pytest). That avoids a circular import with `project_config.py`, which owns `_load_pyproject`. It parses `pytest.toml` / `.pytest.toml` itself.
    - It returns a small frozen dataclass `PytestConfigFile(name, table, ini_style, problem)`. `problem` is the user-facing message for an INI winner or for both pyproject tables being non-empty.
 2. **Value parsing stays where it is.**
    - `testpaths`: `project_config._read_test_dirs`. TOML mode must be a list of strings. INI mode accepts a string (`shlex.split`) or a list.

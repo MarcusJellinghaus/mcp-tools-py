@@ -55,8 +55,10 @@ Label checks use `TOML_CONFIG_FILES` from `mcp_tools_py.utils.pytest_config_file
 `read_pytest_config`:
 ```
 root = Path(project_dir)
-try: config = locate_pytest_config(root, read_pyproject_tool_tables(root))
+try: config = locate_pytest_config(root, lambda: read_pyproject_tool_tables(root))
 except (ValueError, OSError): return None
+# lazy loader: pyproject.toml is parsed only when no dedicated file wins, so an invalid
+# pyproject.toml next to pytest.toml / pytest.ini doesn't give None (pytest's precedence)
 if config.problem: return PytestConfig([], [], None, None, config.name) if config.name != "pyproject.toml" else None  # both tables: unreadable, as today
 table, is_ini = config.table, config.ini_style
 return PytestConfig(_read_addopts(table.get("addopts"), is_ini), _read_markers(...), _read_strict(...), _read_strict(...), source=config.name or "pyproject.toml")
@@ -79,6 +81,9 @@ return PytestConfig(_read_addopts(table.get("addopts"), is_ini), _read_markers(.
   mode with `source="pytest.toml"`. A string `addopts` in `pytest.toml` is ignored (TOML mode).
   `test_first_in_order_wins`: `pytest.ini` + `.pytest.toml` → `.pytest.toml` is read.
 - An invalid `pytest.toml` → `None`.
+- A valid `pytest.toml` with `[pytest] addopts = ["-x"]` next to an invalid `pyproject.toml` →
+  `PytestConfig(["-x"], [], None, None, source="pytest.toml")`. A `pytest.ini` next to an invalid
+  `pyproject.toml` → `not_read == "pytest.ini"`.
 - `TestFallbackFiles`: unchanged expectations (`not_read` names the file); adjust only what the
   move breaks.
 - `TestUnreadable.test_both_tables_non_empty` stays `None`.

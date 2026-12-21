@@ -54,11 +54,14 @@ read. When one wins, verify reports an error and test runs fall back to `tests` 
   - `src/mcp_tools_py/server.py` (~lines 143, 207)
   - `src/mcp_tools_py/code_checker_pytest/runners.py` (~lines 156, 473)
   - `src/mcp_tools_py/utils/tool_context.py` (~line 64)
+- The `markers` help text in `src/mcp_tools_py/checker_tools/pytest_tool.py` (~line 131), "`markers`
+  in `[tool.pytest.ini_options]` / `[tool.pytest]`", also names `[pytest]` in `pytest.toml`.
 
 ## HOW
 
-Text only. Search for any remaining `ini_options] testpaths` mentions in `src/`, `docs/`,
-`README.md` and `CONTRIBUTING.md` and update them. Leave places that correctly describe
+Text only. Search for any remaining `[tool.pytest` mentions (covers both `[tool.pytest]` and
+`[tool.pytest.ini_options]`) in `src/`, `docs/`, `README.md` and `CONTRIBUTING.md`; update those
+that describe where pytest config is read and leave out `pytest.toml`. Leave places that correctly describe
 `[tool.pytest.ini_options]` alone, e.g. the pytest-timeout note in `docs/pyproject-configuration.md`.
 If a test asserts a help text (e.g. the `--test-folder` help in `main.py`), update its expectation.
 

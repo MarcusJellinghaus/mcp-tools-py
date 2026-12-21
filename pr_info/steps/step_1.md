@@ -36,8 +36,14 @@ class PytestConfigFile:
     ini_style: bool           # True only for [tool.pytest.ini_options]
     problem: str | None = None  # user-facing message: INI winner or both pyproject tables
 
-def locate_pytest_config(root: Path, tool_tables: dict[str, object]) -> PytestConfigFile:
-    """Raises ValueError for an invalid pytest.toml / .pytest.toml; OSError propagates."""
+def locate_pytest_config(
+    root: Path, load_tool_tables: Callable[[], dict[str, object]]
+) -> PytestConfigFile:
+    """Raises ValueError for an invalid pytest.toml / .pytest.toml; OSError propagates.
+
+    load_tool_tables returns pyproject.toml's [tool] tables. It is called only when
+    no dedicated file exists, so an invalid pyproject.toml next to a winning
+    dedicated file is never parsed (as in pytest). Its ValueError / OSError propagates."""
 ```
 
 Messages (module constants or f-strings):
@@ -55,13 +61,26 @@ All five callers (`get_target_directories`, `get_test_directories`, `resolve_tes
 `resolve_test_paths(project_dir, test_folder)` keeps its signature. With no `test_folder` and a
 config problem, it returns `(["tests"], f"{problem}. Running 'tests'.")`.
 
+New exceptions: `_read_test_dirs` can now raise `ValueError` (invalid `pytest.toml` /
+`.pytest.toml`) and `OSError` (`_fallback_file` reading `tox.ini` / `setup.cfg`). Callers:
+- `_resolve_source_dirs`: move the `_read_test_dirs` call into the existing `try` and catch
+  `(ValueError, OSError)`, returning `f"Error resolving {label}: {exc}"`. So
+  `resolve_source_directories` / `resolve_coverage_source` still return an error string, never raise.
+- `resolve_target_directories`: widen `except ValueError` to `except (ValueError, OSError)` to keep
+  "Never raises".
+- `get_target_directories`, `get_test_directories`, `resolve_test_paths`: let both propagate and
+  name `OSError` next to `ValueError` in their docstrings. Their callers already catch them
+  (`server.py`, `toolkit_pytest.py`, `coverage_store.py`) or treat them as errors.
+
 ## HOW
 
 - `pytest_config_file.py` imports only stdlib (`os`, `tomllib`, `dataclasses`, `pathlib`) and
   `mcp_tools_py.utils.file_utils.read_file` (already used by `_fallback_file`). It must **not**
   import `project_config` (that would be a circular import).
 - `project_config.py` gains `import shlex` for the string `testpaths` split.
-- `project_config.py` imports `locate_pytest_config` and passes `_tool_tables(toml_data)`.
+- `project_config.py` imports `locate_pytest_config` and passes `lambda: _tool_tables(toml_data)`
+  (its callers have already loaded pyproject.toml).
+- `pytest_config_file.py` imports `Callable` from `collections.abc`.
 - `pytest_config.py` imports the moved names from `mcp_tools_py.utils.pytest_config_file`.
 
 ## ALGORITHM
@@ -72,6 +91,7 @@ for name in DEDICATED_FILES:
     if file exists: if name ends ".toml": data = tomllib parse (TOMLDecodeError -> ValueError(f"Invalid {name}: ..."));
                      return PytestConfigFile(name, data["pytest"] if dict else {}, False)
                     else: return PytestConfigFile(name, {}, False, ini_problem(name))
+tool_tables = load_tool_tables()   # only now: no dedicated file exists
 pytest = tool_tables["pytest"] if dict else {}; ini = pytest["ini_options"] if dict else None; native = pytest minus ini_options
 if ini and native: return PytestConfigFile("pyproject.toml", {}, False, BOTH_TABLES)
 if ini is not None or native: return PytestConfigFile("pyproject.toml", native or ini, not native)
@@ -80,7 +100,7 @@ fallback = _fallback_file(root); return PytestConfigFile(fallback, {}, False, in
 
 `_read_test_dirs`:
 ```
-config = locate_pytest_config(Path(project_dir), _tool_tables(toml_data))
+config = locate_pytest_config(Path(project_dir), lambda: _tool_tables(toml_data))
 value = config.table.get("testpaths")
 if config.ini_style and value is a str: value = shlex.split(value)  (ValueError from bad quoting -> value = None)
 if config.ini_style and value is a list: return [str(v) for v in value]
@@ -97,6 +117,11 @@ otherwise the existing logic, now on `_read_test_dirs(project_dir, toml_data, wa
 - `resolve_test_paths` → `(paths, note)`. The note is new for a config problem; the other notes
   are unchanged.
 - `_read_test_dirs` → list of entries. Fallback warnings name the winning file or carry the problem.
+- Where the wrong-type `testpaths` warning goes (Decision 4): into the `warnings` list, i.e.
+  `TargetDirs.warnings` from `get_target_directories` and the `logger.warning` calls of
+  `resolve_target_directories` / `_resolve_source_dirs`. `resolve_test_paths` keeps dropping
+  `warnings` (as today for a non-list `testpaths`) and returns note `None`; only a config
+  `problem` gets a run note.
 
 ## Tests (write first)
 
@@ -109,16 +134,26 @@ otherwise the existing logic, now on `_read_test_dirs(project_dir, toml_data, wa
 - `tox.ini` / `setup.cfg` count only when pyproject has no pytest table; an empty `ini_options` counts as a table, an empty `[tool.pytest]` does not.
 - Both tables non-empty → `problem` set, `name="pyproject.toml"`.
 - No config anywhere → `PytestConfigFile(None, {}, False)`.
+- A dedicated file exists → `load_tool_tables` is not called (pass a loader that raises
+  `ValueError`; the dedicated file still wins).
 
 `tests/test_resolve_test_paths.py`:
 - `[tool.pytest.ini_options] testpaths = "checks"` → `["checks"]` (was `["tests"]`). `"a b"` → both entries.
-- `[tool.pytest] testpaths = ["checks"]` → `["checks"]`; `[tool.pytest] testpaths = "checks"` → `["tests"]`.
+- `[tool.pytest] testpaths = ["checks"]` → `["checks"]`; `[tool.pytest] testpaths = "checks"` →
+  `(["tests"], None)` (no run note; the warning goes to `warnings`, see DATA).
 - `pytest.toml` `[pytest] testpaths = ["checks"]` → `["checks"]`, even when pyproject.toml has a different `testpaths`.
 - `pytest.ini` present (folder `tests` exists) → `["tests"]`, the note names `pytest.ini` and `pyproject.toml`.
 - Explicit `test_folder` with `pytest.ini` present → `([folder], None)`.
 
 `tests/test_project_config.py`: `get_test_directories` / `get_target_directories` read
 `[tool.pytest] testpaths` and `pytest.toml`. Adjust any assertion on the old warning text.
+- `get_target_directories` with `[tool.pytest] testpaths = "checks"` → `TargetDirs.warnings`
+  contains the "no usable testpaths in pyproject.toml" warning.
+- Parametrised over an invalid `pytest.toml` and an unreadable `tox.ini` (patch
+  `mcp_tools_py.utils.pytest_config_file.read_file` with `side_effect=OSError`):
+  `resolve_source_directories(project, None)` and `resolve_coverage_source(project, None)` return
+  a string starting `"Error resolving"`; `resolve_target_directories(project, None, "ruff")`
+  returns a string starting `"Error resolving target directories"`. None of them raises.
 
 `tests/test_code_checker_pytest/test_test_paths_runner.py`: `check_code_with_pytest` (with
 `run_tests` patched as in the existing tests) on a project with `pytest.ini` → `test_paths_note`
