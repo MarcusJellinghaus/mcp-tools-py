@@ -60,8 +60,8 @@ class ToolContext:
             `--python-executable`.  pytest, pylint, mypy and deptry run in it, and
             Python names resolve against it.
         test_folder: Path to the test folder, relative to `project_dir`.
-            Overrides `testpaths`.  None defaults to
-            `[tool.pytest.ini_options] testpaths`, then 'tests'.
+            Overrides `testpaths`.  None defaults to the pytest config's
+            `testpaths` (`pyproject.toml` or `pytest.toml`), then 'tests'.
         keep_temp_files: Whether to keep temporary files after a test run.
         vulture_whitelist: Filename of the vulture whitelist.
         check_timeout: Server-level subprocess timeout in seconds, if any.

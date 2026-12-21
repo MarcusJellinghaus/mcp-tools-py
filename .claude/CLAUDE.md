@@ -107,7 +107,8 @@ All checks must pass before proceeding.
 **Ruff:** use `mcp__mcp-tools-py__run_ruff_check`. Do not call `ruff` directly.
 
 Available marker: `integration` (requires external resources).
-New markers must be registered under `[tool.pytest.ini_options] markers` in `pyproject.toml`, or collection fails (`--strict-markers`).
+New markers must be registered in the project's pytest config (`[tool.pytest.ini_options] markers` in `pyproject.toml` for this repo), or collection fails (`--strict-markers`).
+pytest config belongs in `pyproject.toml` (recommended) or `pytest.toml`.
 
 ```python
 # Targeted: tests of the changed modules (relative paths)

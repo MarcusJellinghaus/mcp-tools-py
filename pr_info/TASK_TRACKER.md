@@ -59,9 +59,9 @@ See [step_4.md](./steps/step_4.md)
 
 See [step_5.md](./steps/step_5.md)
 
-- [ ] Implementation (docs, help texts, pinned help-text tests)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (docs, help texts, pinned help-text tests)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 

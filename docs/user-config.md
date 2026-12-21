@@ -281,11 +281,11 @@ Placement:
 
 ## Known limitations
 
-- **pytest config outside `pyproject.toml`:** a `-n auto` in `pytest.ini`,
-  `.pytest.ini`, `pytest.toml`, `.pytest.toml`, `tox.ini`, `setup.cfg`, or in a
-  file passed via `-c` / `--config-file`, is not seen. Sizing doesn't apply and
-  the run uses xdist's default. A caller's `-n auto` in `extra_args` is still
-  sized.
+- **pytest config in an INI file:** a `-n auto` in the addopts of
+  `pyproject.toml`, `pytest.toml` or `.pytest.toml` is seen. One in
+  `pytest.ini`, `.pytest.ini`, `tox.ini`, `setup.cfg`, or in a file passed via
+  `-c` / `--config-file`, is not. Sizing then doesn't apply and the run uses
+  xdist's default. A caller's `-n auto` in `extra_args` is still sized.
 - **Requested, not actual, count:** the `workers:` line shows the requested
   count when something else decides the count: a project `conftest.py`
   implementing `pytest_xdist_auto_num_workers` (overrides the variable),

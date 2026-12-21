@@ -129,7 +129,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 Entries are joined with `and`. The result replaces an `-m` from
                 the project's `addopts` as a whole expression, it is not added
                 to it. Check the markers the project registers (`markers` in
-                `[tool.pytest.ini_options]` / `[tool.pytest]`) before using
+                `[tool.pytest.ini_options]` / `[tool.pytest]` in
+                `pyproject.toml`, or `[pytest]` in `pytest.toml`) before using
                 `-m`; a wrong name is reported when the run fails. Skip
                 integration tests the current task doesn't affect, e.g.
                 markers=["not integration"].
