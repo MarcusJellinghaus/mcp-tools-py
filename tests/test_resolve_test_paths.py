@@ -25,7 +25,7 @@ def _native(testpaths: str) -> str:
         (None, _pyproject('"checks"'), ["checks"], ["checks"], False),
         (None, _pyproject('"a b"'), ["a", "b"], ["a", "b"], False),
         (None, _native('["checks"]'), ["checks", "tests"], ["checks"], False),
-        (None, _native('"checks"'), ["checks", "tests"], ["tests"], False),
+        (None, _native('"checks"'), ["checks", "tests"], ["tests"], True),
         (None, _pyproject('["checks"]'), ["checks", "tests"], ["checks"], False),
         (
             None,
@@ -66,10 +66,34 @@ def test_resolve_test_paths(
     assert [Path(p).as_posix() for p in paths] == expected_paths
     if has_note:
         assert note is not None
-        assert "nope" in note
+        assert ("nope" in note) or ("'checks'" in note)
         assert "tests" in note
     else:
         assert note is None
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "shown"),
+    [
+        ("pyproject.toml", '[tool.pytest]\ntestpaths = "checks"\n', "'checks'"),
+        ("pyproject.toml", "[tool.pytest]\ntestpaths = [1]\n", "[1]"),
+        ("pytest.toml", '[pytest]\ntestpaths = "checks"\n', "'checks'"),
+    ],
+)
+def test_unusable_toml_testpaths_note(
+    tmp_path: Path, name: str, text: str, shown: str
+) -> None:
+    """A TOML-mode testpaths that is not a list of strings is named in the note."""
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    (tmp_path / "checks").mkdir()
+
+    paths, note = resolve_test_paths(str(tmp_path), None)
+
+    assert paths == ["tests"]
+    assert note is not None
+    assert name in note
+    assert shown in note
+    assert "'tests'" in note
 
 
 def test_invalid_toml_without_folder_raises(tmp_path: Path) -> None:

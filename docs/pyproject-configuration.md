@@ -467,8 +467,9 @@ Without a path from the caller, `run_pytest_check` picks the tests in this order
 2. `--test-folder` set on the server command line: that folder runs.
 3. Non-empty `testpaths` in the pytest config: every entry that exists runs.
    Glob entries such as `"pkgs/*/tests"` are expanded.
-4. Otherwise `tests`. When `testpaths` is set but no entry exists, the reply
-   starts with a note saying so.
+4. Otherwise `tests`. When `testpaths` is set but no entry exists, or its
+   value can't be used (see the types below), the reply starts with a note
+   saying so.
 
 The pytest config is the first file found in pytest's order (files are never
 merged): `pytest.toml` > `.pytest.toml` > (`pytest.ini` / `.pytest.ini`) >

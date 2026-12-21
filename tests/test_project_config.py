@@ -571,7 +571,8 @@ class TestPytestConfigFiles:
         result = get_target_directories(str(tmp_path))
 
         assert result.warnings == [
-            "Warning: no usable testpaths in pyproject.toml, defaulting to ['tests']"
+            "Warning: unusable testpaths 'checks' in pyproject.toml, "
+            "defaulting to ['tests']"
         ]
 
 

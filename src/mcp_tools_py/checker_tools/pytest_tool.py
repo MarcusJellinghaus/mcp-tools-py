@@ -105,6 +105,30 @@ def _defaults_may_explain(
     return call_replaced_addopts_m(effective)
 
 
+def _config_problem_in_paths_note(
+    effective: EffectiveConfig, test_paths_note: str | None
+) -> bool:
+    """Return whether the test-paths note already names the unread INI config.
+
+    Args:
+        effective: The effective config of the call.
+        test_paths_note: The run's ``test_paths_note``.
+
+    Returns:
+        True when an INI file the project's config points to is not read and
+        a test-paths note is present: every run then carries that file's
+        problem there, so the "not read" line would repeat it.  A ``-c``
+        file other than the project's INI file keeps its own line.
+    """
+    config = effective.config
+    return (
+        bool(test_paths_note)
+        and effective.not_read is not None
+        and config is not None
+        and effective.not_read == config.not_read
+    )
+
+
 def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
     """Register the pytest checker tool."""
     context = checker_tools.context
@@ -436,11 +460,13 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             # Prepend the workers, defaults, marker, test-paths and deduplication notes
             # so LLM can self-correct
+            test_paths_note = test_results.get("test_paths_note")
             top = (
                 addopts_notes(effective)
                 if _defaults_may_explain(
                     test_results, sanitized.collect_only, effective
                 )
+                and not _config_problem_in_paths_note(effective, test_paths_note)
                 else []
             )
             top += marker_notes(
@@ -450,7 +476,6 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
             if with_tests:
                 top += flag_notes(flags)
-            test_paths_note = test_results.get("test_paths_note")
             notes = [
                 *([workers_note] if workers_note else []),
                 *top,

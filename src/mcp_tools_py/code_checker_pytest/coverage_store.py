@@ -400,9 +400,9 @@ def freshness_roots(
     resolved = resolve_coverage_source(project_dir, None)
     candidates = [] if isinstance(resolved, str) else list(resolved)
     candidates += coverage_source or []
-    with contextlib.suppress(ValueError):
+    with contextlib.suppress(ValueError, OSError):
         candidates += get_test_directories(project_dir)
-    with contextlib.suppress(ValueError):
+    with contextlib.suppress(ValueError, OSError):
         candidates += resolve_test_paths(project_dir, test_folder)[0]
 
     unique = dict.fromkeys(norm_path(candidate) for candidate in candidates)

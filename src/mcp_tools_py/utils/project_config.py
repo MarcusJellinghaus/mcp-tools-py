@@ -156,12 +156,14 @@ def _test_dirs_from(config: PytestConfigFile, warnings: list[str]) -> list[str]:
     Args:
         config: The located pytest config.
         warnings: List to append a fallback warning to: the config's problem,
-            or a note naming the file without usable ``testpaths``.
+            a note naming a set ``testpaths`` value that can't be used and its
+            file, or a note naming the file without ``testpaths``.
 
     Returns:
         The configured test directories, or ``["tests"]``.
     """
-    value = config.table.get("testpaths")
+    raw = config.table.get("testpaths")
+    value = raw
     if config.ini_style and isinstance(value, str):
         try:
             value = shlex.split(value)
@@ -171,11 +173,17 @@ def _test_dirs_from(config: PytestConfigFile, warnings: list[str]) -> list[str]:
         return [str(v) for v in value]
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return list(value)
-    warnings.append(
-        config.problem
-        or f"Warning: no usable testpaths in {config.name or 'the pytest config'}, "
-        "defaulting to ['tests']"
-    )
+    name = config.name or "the pytest config"
+    if config.problem:
+        warnings.append(config.problem)
+    elif raw is not None:
+        warnings.append(
+            f"Warning: unusable testpaths {raw!r} in {name}, defaulting to ['tests']"
+        )
+    else:
+        warnings.append(
+            f"Warning: no usable testpaths in {name}, defaulting to ['tests']"
+        )
     return ["tests"]
 
 
@@ -211,11 +219,11 @@ def resolve_test_paths(
 
     Returns:
         ``(paths, note)``: a non-empty list of paths relative to *project_dir*,
-        and a note when ``testpaths`` is set but no entry exists, or when the
-        pytest config is not read, else None.  pyproject.toml is parsed only
-        when no dedicated pytest file exists.  A ``ValueError`` propagates when
-        the config file pytest reads is not valid TOML, an ``OSError`` when a
-        config file can't be read.
+        and a note when ``testpaths`` is set but can't be used or no entry
+        exists, or when the pytest config is not read, else None.
+        pyproject.toml is parsed only when no dedicated pytest file exists.
+        A ``ValueError`` propagates when the config file pytest reads is not
+        valid TOML, an ``OSError`` when a config file can't be read.
     """
     if test_folder is not None:
         return [test_folder], None
@@ -225,7 +233,11 @@ def resolve_test_paths(
         return ["tests"], f"{config.problem}. Running 'tests'."
     warnings: list[str] = []
     entries = _test_dirs_from(config, warnings)
-    if warnings or not entries:
+    if warnings:
+        # A set testpaths that can't be used is reported; an unset one is not.
+        unusable = "testpaths" in config.table
+        return ["tests"], warnings[0] if unusable else None
+    if not entries:
         return ["tests"], None
     paths = [
         path
