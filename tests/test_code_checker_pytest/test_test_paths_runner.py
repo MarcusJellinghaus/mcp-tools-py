@@ -170,3 +170,78 @@ class TestCheckCodeWithPytestNote:
 
         assert result["verdict"].status is RunStatus.ERROR
         assert any("Invalid pyproject.toml" in p for p in result["verdict"].problems)
+
+
+class TestExplicitPathConfigNote:
+    """Explicit-path runs carry the config-problem note too."""
+
+    @staticmethod
+    def _ini_project(project: Path) -> None:
+        """A project whose pytest config is in pytest.ini."""
+        (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (project / "tests").mkdir()
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_test_folder_names_pytest_ini(
+        self, mock_run_tests: MagicMock, tmp_path: Path
+    ) -> None:
+        """test_folder skips the fallback but still names pytest.ini."""
+        self._ini_project(tmp_path)
+        mock_run_tests.return_value = _passed_report()
+
+        result = check_code_with_pytest(
+            str(tmp_path), python_executable=sys.executable, test_folder="tests"
+        )
+
+        assert "pytest.ini" in result["test_paths_note"]
+        assert "Running 'tests'" not in result["test_paths_note"]
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_extra_args_paths_name_pytest_ini(
+        self, mock_run_tests: MagicMock, tmp_path: Path
+    ) -> None:
+        """Test paths in extra_args still name pytest.ini."""
+        self._ini_project(tmp_path)
+        mock_run_tests.return_value = _passed_report()
+
+        result = check_code_with_pytest(
+            str(tmp_path),
+            python_executable=sys.executable,
+            test_folder=None,
+            extra_args=["tests/test_a.py"],
+            skip_default_test_folder=True,
+        )
+
+        assert "pytest.ini" in result["test_paths_note"]
+        assert "Running 'tests'" not in result["test_paths_note"]
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_pyproject_only_has_no_note(
+        self, mock_run_tests: MagicMock, tmp_path: Path
+    ) -> None:
+        """A config pytest and mcp-tools-py both read gives no note."""
+        _write_testpaths(tmp_path, '["tests"]')
+        (tmp_path / "tests").mkdir()
+        mock_run_tests.return_value = _passed_report()
+
+        result = check_code_with_pytest(
+            str(tmp_path), python_executable=sys.executable, test_folder="tests"
+        )
+
+        assert result["test_paths_note"] is None
+
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_invalid_pyproject_is_not_an_error(
+        self, mock_run_tests: MagicMock, tmp_path: Path
+    ) -> None:
+        """An unreadable config doesn't turn an explicit-path run into an error."""
+        (tmp_path / "pyproject.toml").write_text("invalid {{{{", encoding="utf-8")
+        (tmp_path / "tests").mkdir()
+        mock_run_tests.return_value = _passed_report()
+
+        result = check_code_with_pytest(
+            str(tmp_path), python_executable=sys.executable, test_folder="tests"
+        )
+
+        assert result["test_paths_note"] is None
+        assert result["verdict"].status is RunStatus.PASSED

@@ -239,6 +239,30 @@ def resolve_test_paths(
     ], f"testpaths entries not found: {entries}; falling back to 'tests'."
 
 
+def pytest_config_problem(project_dir: str) -> str | None:
+    """The problem of the project's pytest config, for explicit-path runs.
+
+    Never raises: a config that can't be read must not turn a run that
+    works today into an error.  pytest reports an invalid ``pytest.toml``
+    itself, and verify reports both cases.
+
+    Args:
+        project_dir: Path to project root.
+
+    Returns:
+        A message naming the file when an INI file wins or pyproject.toml
+        has both pytest tables; None when the config is fine or a config
+        file can't be read or parsed.
+    """
+    root = Path(project_dir)
+    try:
+        return locate_pytest_config(
+            root, lambda: read_pyproject_tool_tables(root)
+        ).problem
+    except (ValueError, OSError):
+        return None
+
+
 def resolve_target_directories(
     project_dir: str,
     target_directories: list[str] | None,

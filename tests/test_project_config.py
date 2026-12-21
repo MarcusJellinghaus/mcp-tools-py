@@ -13,6 +13,7 @@ from mcp_tools_py.utils.project_config import (
     check_line_length_conflicts,
     get_target_directories,
     get_test_directories,
+    pytest_config_problem,
     read_pyproject_tool_tables,
     resolve_coverage_source,
     resolve_source_directories,
@@ -605,3 +606,43 @@ def test_config_errors_become_error_strings(
     assert isinstance(coverage, str) and coverage.startswith("Error resolving")
     assert isinstance(target, str)
     assert target.startswith("Error resolving target directories")
+
+
+@pytest.mark.parametrize(
+    ("files", "name"),
+    [
+        ({"pytest.ini": "[pytest]\n"}, "pytest.ini"),
+        ({"setup.cfg": "[tool:pytest]\naddopts = -x\n"}, "setup.cfg"),
+    ],
+)
+def test_pytest_config_problem_names_ini_file(
+    tmp_path: Path, files: dict[str, str], name: str
+) -> None:
+    """An INI file that wins is named, with where to move its config."""
+    for file_name, text in files.items():
+        (tmp_path / file_name).write_text(text, encoding="utf-8")
+
+    problem = pytest_config_problem(str(tmp_path))
+
+    assert problem is not None
+    assert name in problem
+    assert "pyproject.toml" in problem
+    assert "pytest.toml" in problem
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'},
+        {"pytest.toml": '[pytest]\ntestpaths = ["tests"]\n'},
+        {"pytest.toml": "[pytest\n"},
+        {"pyproject.toml": "invalid {{{{"},
+    ],
+    ids=["ini_options", "pytest_toml", "invalid_pytest_toml", "invalid_pyproject"],
+)
+def test_pytest_config_problem_none(tmp_path: Path, files: dict[str, str]) -> None:
+    """A readable config, or one that can't be parsed, gives None without raising."""
+    for file_name, text in files.items():
+        (tmp_path / file_name).write_text(text, encoding="utf-8")
+
+    assert pytest_config_problem(str(tmp_path)) is None

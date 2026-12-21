@@ -20,7 +20,10 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     classify_run,
 )
 from mcp_tools_py.code_checker_pytest.workers import resolve_workers
-from mcp_tools_py.utils.project_config import resolve_test_paths
+from mcp_tools_py.utils.project_config import (
+    pytest_config_problem,
+    resolve_test_paths,
+)
 from mcp_tools_py.utils.subprocess_runner import (
     check_tool_missing_error,
     execute_command,
@@ -487,7 +490,7 @@ def check_code_with_pytest(
         - verdict: RunVerdict (status, problems, exit_code); ERROR on any exception, with the message in problems
         - summary: Summary of test results as a formatted string
         - test_results: Complete PytestReport object with detailed test information
-        - test_paths_note: Note when `testpaths` is set but no entry exists, or when the pytest config is not read, else None; present on every return
+        - test_paths_note: Note when `testpaths` is set but no entry exists, or when the pytest config is not read (set on every run, explicit test paths included), else None; present on every return
         - exit_code: pytest's exit code, or None when pytest gave none (timeout, execution error); present on every return
         - marker_error: pytest's ERROR: line for a bad -m expression on exit 4, else None; present on every return
         - skip_report: The parsed PytestReport of an exit-5 run (no tests collected), when its report file was readable, else None; present on every return
@@ -514,7 +517,9 @@ def check_code_with_pytest(
 
     note = None
     try:
-        if not skip_default_test_folder:
+        if skip_default_test_folder or test_folder is not None:
+            note = pytest_config_problem(project_dir)
+        else:
             _, note = resolve_test_paths(project_dir, test_folder)
         test_results = run_tests(
             project_dir,
