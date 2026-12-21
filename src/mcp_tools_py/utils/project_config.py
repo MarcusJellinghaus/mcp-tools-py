@@ -8,9 +8,15 @@ import dataclasses
 import glob
 import logging
 import os
+import shlex
 import tomllib
 from pathlib import Path, PurePath
 from typing import Literal
+
+from mcp_tools_py.utils.pytest_config_file import (
+    PytestConfigFile,
+    locate_pytest_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +64,7 @@ def get_target_directories(project_dir: str) -> TargetDirs:
     """Read source and test directories from pyproject.toml.
 
     Parses ``[tool.setuptools.packages.find] where`` for source dirs
-    and ``[tool.pytest.ini_options] testpaths`` for test dirs.  Falls back
+    and the pytest config's ``testpaths`` for test dirs.  Falls back
     to ``["src"]`` / ``["tests"]`` respectively when sections are missing.
 
     Args:
@@ -66,7 +72,8 @@ def get_target_directories(project_dir: str) -> TargetDirs:
 
     Returns:
         A ``TargetDirs`` with the directories that exist on disk and any
-        fallback warnings.
+        fallback warnings.  A ``ValueError`` propagates when a config file
+        is not valid TOML, an ``OSError`` when a config file can't be read.
 
     Raises:
         ValueError: If none of the resolved directories exist on disk.
@@ -74,7 +81,7 @@ def get_target_directories(project_dir: str) -> TargetDirs:
     warnings: list[str] = []
     toml_data = _load_pyproject(project_dir)
     src_dirs = _read_source_dirs(toml_data, warnings)
-    test_dirs = _read_test_dirs(toml_data, warnings)
+    test_dirs = _read_test_dirs(project_dir, toml_data, warnings)
 
     # --- filter to existing dirs ---
     combined = src_dirs + test_dirs
@@ -121,51 +128,78 @@ def _read_source_dirs(toml_data: dict[str, object], warnings: list[str]) -> list
     return src_dirs
 
 
-def _read_test_dirs(toml_data: dict[str, object], warnings: list[str]) -> list[str]:
-    """Read ``[tool.pytest.ini_options] testpaths``, defaulting to ``["tests"]``.
+def _read_test_dirs(
+    project_dir: str, toml_data: dict[str, object], warnings: list[str]
+) -> list[str]:
+    """Read the pytest config's ``testpaths``, defaulting to ``["tests"]``.
 
     Args:
+        project_dir: Path to project root.
         toml_data: Parsed pyproject.toml data.
         warnings: List to append a fallback warning to.
 
     Returns:
+        The configured test directories, or ``["tests"]``.  A ``ValueError``
+        propagates when ``pytest.toml`` / ``.pytest.toml`` is not valid TOML,
+        an ``OSError`` when a config file can't be read.
+    """
+    config = locate_pytest_config(Path(project_dir), lambda: _tool_tables(toml_data))
+    return _test_dirs_from(config, warnings)
+
+
+def _test_dirs_from(config: PytestConfigFile, warnings: list[str]) -> list[str]:
+    """Parse ``testpaths`` of a located pytest config, defaulting to ``["tests"]``.
+
+    INI-style tables accept a string (split like a shell command line) or a
+    list; native TOML tables only a list of strings.
+
+    Args:
+        config: The located pytest config.
+        warnings: List to append a fallback warning to: the config's problem,
+            a note naming a set ``testpaths`` value that can't be used and its
+            file, or a note naming the file without ``testpaths``.
+
+    Returns:
         The configured test directories, or ``["tests"]``.
     """
-    test_dirs: list[str] | None = None
-    try:
-        tool = toml_data["tool"]
-        assert isinstance(tool, dict)  # noqa: S101
-        pytest_section = tool["pytest"]
-        assert isinstance(pytest_section, dict)  # noqa: S101
-        ini_options = pytest_section["ini_options"]
-        assert isinstance(ini_options, dict)  # noqa: S101
-        testpaths = ini_options["testpaths"]
-        assert isinstance(testpaths, list)  # noqa: S101
-        test_dirs = [str(d) for d in testpaths]
-    except (KeyError, AssertionError):
-        test_dirs = None
-
-    if test_dirs is None:
-        test_dirs = ["tests"]
+    raw = config.table.get("testpaths")
+    value = raw
+    if config.ini_style and isinstance(value, str):
+        try:
+            value = shlex.split(value)
+        except ValueError:
+            value = None
+    if config.ini_style and isinstance(value, list):
+        return [str(v) for v in value]
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return list(value)
+    name = config.name or "the pytest config"
+    if config.problem:
+        warnings.append(config.problem)
+    elif raw is not None:
         warnings.append(
-            "Warning: [tool.pytest.ini_options] testpaths not found "
-            "in pyproject.toml, defaulting to ['tests']"
+            f"Warning: unusable testpaths {raw!r} in {name}, defaulting to ['tests']"
         )
-    return test_dirs
+    else:
+        warnings.append(
+            f"Warning: no usable testpaths in {name}, defaulting to ['tests']"
+        )
+    return ["tests"]
 
 
 def get_test_directories(project_dir: str) -> list[str]:
-    """Read the test directories from pyproject.toml, on disk or not.
+    """Read the test directories from the pytest config, on disk or not.
 
     Args:
         project_dir: Path to project root containing pyproject.toml.
 
     Returns:
-        ``[tool.pytest.ini_options] testpaths``, or ``["tests"]`` when missing.
-        A ``ValueError`` from :func:`_load_pyproject` propagates when
-        pyproject.toml is not valid TOML.
+        The pytest config's ``testpaths``, or ``["tests"]`` when missing.
+        A ``ValueError`` propagates when pyproject.toml, ``pytest.toml`` or
+        ``.pytest.toml`` is not valid TOML, an ``OSError`` when a config file
+        can't be read.
     """
-    return _read_test_dirs(_load_pyproject(project_dir), [])
+    return _read_test_dirs(project_dir, _load_pyproject(project_dir), [])
 
 
 def resolve_test_paths(
@@ -173,26 +207,37 @@ def resolve_test_paths(
 ) -> tuple[list[str], str | None]:
     """Choose the test paths to pass to pytest.
 
-    An explicit *test_folder* wins and pyproject.toml is not read.  Otherwise
-    the non-empty ``[tool.pytest.ini_options] testpaths`` entries are expanded
-    as globs and those that exist are used.  When ``testpaths`` is unset, empty
-    or not a list, or no entry exists, ``tests`` is used.
+    An explicit *test_folder* wins and no config is read.  Otherwise the
+    non-empty entries of the pytest config's ``testpaths`` are expanded as
+    globs and those that exist are used.  When ``testpaths`` is unset, empty
+    or of the wrong type, no entry exists, or the config is not read (an INI
+    file wins, or pyproject.toml has both pytest tables), ``tests`` is used.
 
     Args:
         project_dir: Path to project root containing pyproject.toml.
-        test_folder: Explicit test folder, or None to resolve from pyproject.toml.
+        test_folder: Explicit test folder, or None to resolve from the config.
 
     Returns:
         ``(paths, note)``: a non-empty list of paths relative to *project_dir*,
-        and a note when ``testpaths`` is set but no entry exists, else None.
-        A ``ValueError`` from :func:`_load_pyproject` propagates when
-        pyproject.toml is not valid TOML.
+        and a note when ``testpaths`` is set but can't be used or no entry
+        exists, or when the pytest config is not read, else None.
+        pyproject.toml is parsed only when no dedicated pytest file exists.
+        A ``ValueError`` propagates when the config file pytest reads is not
+        valid TOML, an ``OSError`` when a config file can't be read.
     """
     if test_folder is not None:
         return [test_folder], None
+    root = Path(project_dir)
+    config = locate_pytest_config(root, lambda: read_pyproject_tool_tables(root))
+    if config.problem:
+        return ["tests"], f"{config.problem}. Running 'tests'."
     warnings: list[str] = []
-    entries = _read_test_dirs(_load_pyproject(project_dir), warnings)
-    if warnings or not entries:
+    entries = _test_dirs_from(config, warnings)
+    if warnings:
+        # A set testpaths that can't be used is reported; an unset one is not.
+        unusable = "testpaths" in config.table
+        return ["tests"], warnings[0] if unusable else None
+    if not entries:
         return ["tests"], None
     paths = [
         path
@@ -206,6 +251,30 @@ def resolve_test_paths(
     ], f"testpaths entries not found: {entries}; falling back to 'tests'."
 
 
+def pytest_config_problem(project_dir: str) -> str | None:
+    """The problem of the project's pytest config, for explicit-path runs.
+
+    Never raises: a config that can't be read must not turn a run that
+    works today into an error.  pytest reports an invalid ``pytest.toml``
+    itself, and verify reports both cases.
+
+    Args:
+        project_dir: Path to project root.
+
+    Returns:
+        A message naming the file when an INI file wins or pyproject.toml
+        has both pytest tables; None when the config is fine or a config
+        file can't be read or parsed.
+    """
+    root = Path(project_dir)
+    try:
+        return locate_pytest_config(
+            root, lambda: read_pyproject_tool_tables(root)
+        ).problem
+    except (ValueError, OSError):
+        return None
+
+
 def resolve_target_directories(
     project_dir: str,
     target_directories: list[str] | None,
@@ -215,7 +284,7 @@ def resolve_target_directories(
 
     An explicit *target_directories* is returned as given and pyproject.toml
     is not read.  Otherwise the source (``[tool.setuptools.packages.find]
-    where``) and test (``[tool.pytest.ini_options] testpaths``) folders that
+    where``) and test (the pytest config's ``testpaths``) folders that
     exist on disk are used, followed, for the formatter, ruff, pylint and
     mypy, by the ``[tool.mcp-tools-py] script-directories`` folders.  The
     key is validated for every *tool*, so an invalid value is reported even
@@ -236,11 +305,11 @@ def resolve_target_directories(
         toml_data = _load_pyproject(project_dir)
         warnings: list[str] = []
         auto = _read_source_dirs(toml_data, warnings) + _read_test_dirs(
-            toml_data, warnings
+            project_dir, toml_data, warnings
         )
         existing = [d for d in auto if os.path.isdir(os.path.join(project_dir, d))]
         scripts = _read_script_dirs(toml_data, project_dir, existing)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         return f"Error resolving target directories: {exc}"
     for warning in warnings:
         logger.warning(warning)
@@ -345,14 +414,13 @@ def _resolve_source_dirs(
     """
     if explicit is not None:
         return explicit
+    warnings: list[str] = []
     try:
         toml_data = _load_pyproject(project_dir)
-    except ValueError as exc:
+        src_dirs = _read_source_dirs(toml_data, warnings)
+        test_dirs = _read_test_dirs(project_dir, toml_data, warnings)
+    except (ValueError, OSError) as exc:
         return f"Error resolving {label}: {exc}"
-
-    warnings: list[str] = []
-    src_dirs = _read_source_dirs(toml_data, warnings)
-    test_dirs = _read_test_dirs(toml_data, warnings)
     for warning in warnings:
         logger.warning(warning)
 

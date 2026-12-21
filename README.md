@@ -46,10 +46,10 @@ and migration guidance.
 
 When `target_directories` is not specified, the tools that accept it (pylint, mypy, ruff
 check, ruff fix, bandit, vulture, and `run_format_code`) auto-detect directories from
-`pyproject.toml`:
+`pyproject.toml` and the pytest config:
 
 - **Source dirs** from `[tool.setuptools.packages.find] where` (fallback: `["src"]`)
-- **Test dirs** from `[tool.pytest.ini_options] testpaths` (fallback: `["tests"]`)
+- **Test dirs** from the pytest config's `testpaths` (`pyproject.toml` or `pytest.toml`; fallback: `["tests"]`)
 - **Script dirs** from `[tool.mcp-tools-py] script-directories` (formatter, ruff check,
   ruff fix, pylint and mypy only; not vulture or bandit). See
   [docs/pyproject-configuration.md](docs/pyproject-configuration.md#toolmcp-tools-py-script-directories--extra-code-folders)
@@ -73,7 +73,7 @@ explicit list:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `markers` | list | None | Optional list of pytest markers to filter tests. Entries are joined with `and`; the result replaces an `-m` from the project's `addopts` as a whole expression, it is not added to it. Check the markers the project registers (`markers` in `[tool.pytest.ini_options]` / `[tool.pytest]`) before using `-m`; a wrong name is reported when the run fails. Skip integration tests the current task doesn't affect, e.g. `markers=["not integration"]` |
+| `markers` | list | None | Optional list of pytest markers to filter tests. Entries are joined with `and`; the result replaces an `-m` from the project's `addopts` as a whole expression, it is not added to it. Check the markers the project registers (`markers` in `[tool.pytest.ini_options]` / `[tool.pytest]` in `pyproject.toml`, or `[pytest]` in `pytest.toml`) before using `-m`; a wrong name is reported when the run fails. Skip integration tests the current task doesn't affect, e.g. `markers=["not integration"]` |
 | `extra_args` | list | None | Optional list of additional pytest arguments; use `-v`/`-vv`/`-vvv` to control verbosity. The project's `addopts` apply first (e.g. `-n auto`), so don't add them again; `extra_args=["-o", "addopts="]` runs without them. A later `-m` here replaces the `addopts` `-m`. By default the reply shows counts (incl. `⚠️ Warnings: N`) and at most one hint line; pytest's own flags add detail: `--durations=N`, `-rs` (skip reasons), `-rw` (warnings), `-ra`/`-rA` (both), `--show-capture=no\|stdout\|stderr\|log\|all` (failing-test blocks), `-s` (passing tests' stdout, stderr and logs). `--snapshot-update` adds a note to check `git status` |
 | `env_vars` | dictionary | None | Optional environment variables for the subprocess. `PYTEST_ADDOPTS` from the environment also applies; `env_vars={"PYTEST_ADDOPTS": ""}` clears it (`-o addopts=` does not) |
 | `timeout_seconds` | integer | None (resolved from config, else 300) | Maximum seconds to wait for the test run. Positive integers only |
@@ -144,7 +144,7 @@ mcp-tools-py --project-dir /path/to/project [options]
 #### Test Configuration
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `--test-folder` | string | None | Path to the test folder (relative to project-dir). Overrides `testpaths`. Defaults to `[tool.pytest.ini_options] testpaths`, then `tests` |
+| `--test-folder` | string | None | Path to the test folder (relative to project-dir). Overrides `testpaths`. Defaults to the pytest config's `testpaths` (`pyproject.toml` or `pytest.toml`), then `tests` |
 | `--keep-temp-files` | flag | False | Keep temporary files after test execution. Useful for debugging when tests fail |
 
 #### Logging Configuration

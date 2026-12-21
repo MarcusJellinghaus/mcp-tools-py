@@ -88,7 +88,8 @@ Examples:
         default=None,
         help=(
             "Path to the test folder (relative to project_dir). Overrides `testpaths`. "
-            "Defaults to `[tool.pytest.ini_options] testpaths`, then 'tests'"
+            "Defaults to the pytest config's `testpaths` "
+            "(`pyproject.toml` or `pytest.toml`), then 'tests'"
         ),
     )
     parser.add_argument(

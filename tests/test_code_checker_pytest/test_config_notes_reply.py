@@ -10,6 +10,7 @@ import pytest
 from mcp_tools_py.code_checker_pytest.marker_hint import STRICT_SUGGESTION
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS
+from mcp_tools_py.utils.project_config import resolve_test_paths
 from tests._pytest_results import make_pytest_results
 from tests._tool_capture import tools_from_mock
 from tests.conftest import make_command_result, make_environment_info
@@ -227,6 +228,40 @@ def test_pytest_ini_on_a_failure_shows_the_not_read_note(
 
     assert "pytest config is in pytest.ini, not read" in reply.splitlines()
     assert _addopts_lines(reply) == []
+
+
+def _ini_failure(project_dir: Path) -> dict[str, Any]:
+    """A failed run of a pytest.ini project, with its real test-paths note."""
+    (project_dir / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    _, note = resolve_test_paths(str(project_dir), None)
+    assert note is not None
+    return _results(
+        RunStatus.FAILED,
+        summary={"failed": 1, "collected": 1},
+        test_paths_note=note,
+    )
+
+
+def test_pytest_ini_on_a_failure_names_the_file_once(
+    run_pytest_check: Any, tmp_path: Path
+) -> None:
+    """The config problem in the test-paths note is not repeated as "not read"."""
+    reply = _call(run_pytest_check, _ini_failure(tmp_path))
+
+    ini_lines = [line for line in reply.splitlines() if "pytest.ini" in line]
+    assert len(ini_lines) == 1
+    assert ini_lines[0].startswith(
+        "pytest config is in pytest.ini, which mcp-tools-py does not read"
+    )
+
+
+def test_c_file_keeps_its_not_read_note(run_pytest_check: Any, tmp_path: Path) -> None:
+    """A -c file other than the project's INI file still gets its own line."""
+    reply = _call(
+        run_pytest_check, _ini_failure(tmp_path), extra_args=["-c", "other.cfg"]
+    )
+
+    assert "pytest config is in other.cfg, not read" in reply.splitlines()
 
 
 def test_unregistered_marker_on_exit_5_gets_hint_before_problems(

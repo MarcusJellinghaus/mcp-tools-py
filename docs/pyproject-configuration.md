@@ -126,7 +126,7 @@ Without `target_directories`, each tool covers these folders:
 | Kind | Declared in | formatter, ruff check / fix | pylint, mypy | vulture, bandit | deptry, coverage | pytest |
 |---|---|---|---|---|---|---|
 | Source | `[tool.setuptools.packages.find] where` | ✓ | ✓ | ✓ | ✓ | – |
-| Tests | `[tool.pytest.ini_options] testpaths` | ✓ | ✓ | ✓ | – | ✓ |
+| Tests | `testpaths` in the pytest config: `[tool.pytest]` / `[tool.pytest.ini_options]` in `pyproject.toml`, or `[pytest]` in `pytest.toml` | ✓ | ✓ | ✓ | – | ✓ |
 | Scripts | `[tool.mcp-tools-py] script-directories` | ✓ | ✓ | – | – | – |
 
 This applies to the MCP tools and to the toolkit alike (the `format` action and
@@ -431,12 +431,12 @@ valid pylint option works here.
 
 When `target_directories` is omitted (or `None`), pylint, mypy, ruff, bandit,
 vulture and `run_format_code` auto-detect which directories to analyze from
-`pyproject.toml`:
+`pyproject.toml` and the pytest config:
 
-| Setting | `pyproject.toml` key | Fallback |
+| Setting | Key | Fallback |
 |---------|---------------------|----------|
 | Source dirs | `[tool.setuptools.packages.find] where` | `["src"]` |
-| Test dirs | `[tool.pytest.ini_options] testpaths` | `["tests"]` |
+| Test dirs | `testpaths` in the pytest config: `[tool.pytest]` / `[tool.pytest.ini_options]` in `pyproject.toml`, or `[pytest]` in `pytest.toml` | `["tests"]` |
 | Script dirs (formatter, ruff, pylint and mypy only) | `[tool.mcp-tools-py] script-directories` | none |
 
 Example `pyproject.toml` that would auto-detect `["src"]` and `["tests"]`:
@@ -465,20 +465,44 @@ Without a path from the caller, `run_pytest_check` picks the tests in this order
 
 1. A path in `extra_args`: only that path runs.
 2. `--test-folder` set on the server command line: that folder runs.
-3. Non-empty `[tool.pytest.ini_options] testpaths` in `pyproject.toml`: every
-   entry that exists runs. Glob entries such as `"pkgs/*/tests"` are expanded.
-4. Otherwise `tests`. When `testpaths` is set but no entry exists, the reply
-   starts with a note saying so.
+3. Non-empty `testpaths` in the pytest config: every entry that exists runs.
+   Glob entries such as `"pkgs/*/tests"` are expanded.
+4. Otherwise `tests`. When `testpaths` is set but no entry exists, or its
+   value can't be used (see the types below), the reply starts with a note
+   saying so.
 
-`pyproject.toml` wins over a `pytest.ini` alongside it, matching the static
-checkers; pytest itself would prefer `pytest.ini`.
+The pytest config is the first file found in pytest's order (files are never
+merged): `pytest.toml` > `.pytest.toml` > (`pytest.ini` / `.pytest.ini`) >
+`pyproject.toml` > (`tox.ini` / `setup.cfg`).
+
+- `[tool.pytest]` in `pyproject.toml` and `[pytest]` in `pytest.toml` need
+  `testpaths` as a list of strings.
+- `[tool.pytest.ini_options]` also accepts a string, split like pytest does.
+
+Put pytest config in `pyproject.toml` (recommended) or `pytest.toml`:
+
+```toml
+# pytest.toml
+[pytest]
+testpaths = ["tests"]
+```
+
+An INI file that wins (`pytest.ini`, `.pytest.ini`, `tox.ini [pytest]`,
+`setup.cfg [tool:pytest]`) is not read. Runs use `tests` unless given a path,
+every run carries a message naming the file, and `verify` reports a
+`pytest config` error. A `pyproject.toml` with both `[tool.pytest]` and
+`[tool.pytest.ini_options]` non-empty, which pytest rejects, is treated the
+same way.
 
 These cases still need `--test-folder` or a path in `extra_args`:
 
 - No `testpaths`, with the tests outside `tests/`.
-- `testpaths` only in `pytest.ini`, `tox.ini` or `setup.cfg`.
-- `testpaths` given as a TOML string rather than a list.
-- `testpaths` under `[tool.pytest]` instead of `[tool.pytest.ini_options]`.
+- The pytest config in an INI file (see above): move it into `pyproject.toml`
+  or `pytest.toml`.
+
+Known limit: pytest locates its config from the test-path arguments upward,
+so a config file in `tests/` or a parent folder can win without mcp-tools-py
+noticing.
 
 ---
 

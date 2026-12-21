@@ -18,6 +18,7 @@ from mcp_tools_py.code_checker_pytest.reporting import failed_collector_count, p
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus, RunVerdict
 from mcp_tools_py.utils.environment_info import PROBE_TIMEOUT_SECONDS
 from mcp_tools_py.utils.file_utils import read_file
+from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
 from mcp_tools_py.utils.subprocess_runner import execute_command
 
 COVERAGE_JSON = "coverage.json"
@@ -153,7 +154,7 @@ def _option_part(option: OptionValue | None, flag: str, call_label: str) -> str 
     """
     if option is None or not option.value:
         return None
-    if option.source in ("pyproject.toml", "-o"):
+    if option.source in (*TOML_CONFIG_FILES, "-o"):
         label = f"addopts {flag}"
     elif option.source == "PYTEST_ADDOPTS":
         label = f"PYTEST_ADDOPTS {flag}"

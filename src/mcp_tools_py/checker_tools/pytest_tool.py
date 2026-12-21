@@ -40,6 +40,7 @@ from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_coverage_source
+from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
 from mcp_tools_py.utils.report_budget import TOOL_CHARS, TOOL_LINES, bound_text
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ DIGEST_HINT = (
 )
 
 # Where an applied -m / -k comes from when the defaults chose it.
-_DEFAULT_SOURCES = ("pyproject.toml", "-o", "PYTEST_ADDOPTS")
+_DEFAULT_SOURCES = (*TOML_CONFIG_FILES, "-o", "PYTEST_ADDOPTS")
 
 
 def _defaults_select(effective: EffectiveConfig) -> bool:
@@ -104,6 +105,30 @@ def _defaults_may_explain(
     return call_replaced_addopts_m(effective)
 
 
+def _config_problem_in_paths_note(
+    effective: EffectiveConfig, test_paths_note: str | None
+) -> bool:
+    """Return whether the test-paths note already names the unread INI config.
+
+    Args:
+        effective: The effective config of the call.
+        test_paths_note: The run's ``test_paths_note``.
+
+    Returns:
+        True when an INI file the project's config points to is not read and
+        a test-paths note is present: every run then carries that file's
+        problem there, so the "not read" line would repeat it.  A ``-c``
+        file other than the project's INI file keeps its own line.
+    """
+    config = effective.config
+    return (
+        bool(test_paths_note)
+        and effective.not_read is not None
+        and config is not None
+        and effective.not_read == config.not_read
+    )
+
+
 def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
     """Register the pytest checker tool."""
     context = checker_tools.context
@@ -128,7 +153,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 Entries are joined with `and`. The result replaces an `-m` from
                 the project's `addopts` as a whole expression, it is not added
                 to it. Check the markers the project registers (`markers` in
-                `[tool.pytest.ini_options]` / `[tool.pytest]`) before using
+                `[tool.pytest.ini_options]` / `[tool.pytest]` in
+                `pyproject.toml`, or `[pytest]` in `pytest.toml`) before using
                 `-m`; a wrong name is reported when the run fails. Skip
                 integration tests the current task doesn't affect, e.g.
                 markers=["not integration"].
@@ -434,11 +460,13 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             # Prepend the workers, defaults, marker, test-paths and deduplication notes
             # so LLM can self-correct
+            test_paths_note = test_results.get("test_paths_note")
             top = (
                 addopts_notes(effective)
                 if _defaults_may_explain(
                     test_results, sanitized.collect_only, effective
                 )
+                and not _config_problem_in_paths_note(effective, test_paths_note)
                 else []
             )
             top += marker_notes(
@@ -448,7 +476,6 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
             if with_tests:
                 top += flag_notes(flags)
-            test_paths_note = test_results.get("test_paths_note")
             notes = [
                 *([workers_note] if workers_note else []),
                 *top,

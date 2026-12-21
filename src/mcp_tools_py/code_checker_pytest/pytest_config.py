@@ -6,14 +6,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from mcp_tools_py.code_checker_pytest.utils import is_short_group, split_short_group
-from mcp_tools_py.utils.file_utils import read_file
 from mcp_tools_py.utils.project_config import read_pyproject_tool_tables
-
-# pytest reads the first of these that exists, even when empty, before pyproject.toml.
-DEDICATED_FILES = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
-
-# Read by pytest only when pyproject.toml has no pytest section: file, section header.
-_FALLBACK_FILES = (("tox.ini", "[pytest]"), ("setup.cfg", "[tool:pytest]"))
+from mcp_tools_py.utils.pytest_config_file import (
+    TOML_CONFIG_FILES,
+    locate_pytest_config,
+)
 
 # pytest's bool spellings for ini values, compared lowercased.
 _TRUE_SPELLINGS = frozenset({"y", "yes", "t", "true", "on", "1"})
@@ -51,7 +48,7 @@ _FLAG_OPTIONS = {
 
 @dataclass(frozen=True)
 class PytestConfig:
-    """What pyproject.toml says about pytest, or which other file pytest reads instead.
+    """What the project's TOML config says about pytest, or which INI file pytest reads.
 
     Attributes:
         addopts: ini ``addopts`` tokens; empty when none.
@@ -60,8 +57,10 @@ class PytestConfig:
             of a type the table does not accept.
         strict: Table value of ``strict``; None when unset or of a type the
             table does not accept.
-        not_read: The file pytest reads instead of pyproject.toml; the fields
-            above are then empty.
+        not_read: The INI file pytest reads instead; the fields above are
+            then empty.
+        source: The TOML file the values come from: ``pyproject.toml``,
+            ``pytest.toml`` or ``.pytest.toml``.
     """
 
     addopts: list[str]
@@ -69,6 +68,7 @@ class PytestConfig:
     strict_markers: bool | None
     strict: bool | None
     not_read: str | None = None
+    source: str = "pyproject.toml"
 
 
 @dataclass(frozen=True)
@@ -77,8 +77,9 @@ class OptionValue:
 
     Attributes:
         value: The option value; ``""`` for an explicit empty value.
-        source: ``pyproject.toml``, ``-o``, ``PYTEST_ADDOPTS``, ``markers``
-            or ``extra_args``.
+        source: The config file (``pyproject.toml``, ``pytest.toml``,
+            ``.pytest.toml``), ``-o``, ``PYTEST_ADDOPTS``, ``markers`` or
+            ``extra_args``.
         label: The option as spelled where it was found, without the other
             letters of a short group: ``-rs``, ``-r s``, ``--report-chars=s``,
             ``--durations 5``; ``""`` when not known.  Not part of equality.
@@ -95,11 +96,12 @@ class EffectiveConfig:
 
     Attributes:
         config: The project config; None when it can't be read.
-        not_read: The file pytest reads instead of pyproject.toml, from the
-            config or ``-c`` / ``--config-file``.
-        ini_source: Where the applied ini ``addopts`` come from:
-            ``pyproject.toml``, ``-o`` (the call) or ``PYTEST_ADDOPTS``
-            (an ``-o addopts=`` inside it).
+        not_read: The file pytest reads instead of the TOML config, from the
+            config (an INI file wins) or ``-c`` / ``--config-file``.
+        ini_source: Where the applied ini ``addopts`` come from: the config
+            file (``pyproject.toml``, ``pytest.toml``, ``.pytest.toml``),
+            ``-o`` (the call) or ``PYTEST_ADDOPTS`` (an ``-o addopts=``
+            inside it).
         ini_tokens: The applied ini ``addopts``; empty when none, cleared or
             not read.
         env_tokens: The ``PYTEST_ADDOPTS`` tokens; empty when unset, empty or
@@ -188,69 +190,42 @@ def _read_strict(value: object, is_ini: bool) -> bool | None:
     return None
 
 
-def _fallback_file(root: Path) -> str | None:
-    """Find the ``tox.ini`` / ``setup.cfg`` that has a pytest section.
-
-    Args:
-        root: The project root.
-
-    Returns:
-        The file name, or None when neither has one.  An ``OSError`` from
-        reading an existing file propagates.
-    """
-    for name, header in _FALLBACK_FILES:
-        path = root / name
-        if os.path.isfile(path) and any(
-            line.strip() == header for line in read_file(path).splitlines()
-        ):
-            return name
-    return None
-
-
 def read_pytest_config(project_dir: str) -> PytestConfig | None:
     """Read the project's pytest config. Never raises; None when it can't be read.
 
-    The dedicated pytest files win over pyproject.toml; ``tox.ini [pytest]`` and
-    ``setup.cfg [tool:pytest]`` only when pyproject.toml has no pytest section
-    (an ``ini_options`` table, even empty, or a non-empty ``[tool.pytest]``).
+    The file is found as pytest 9 does (see ``locate_pytest_config``):
+    ``pytest.toml`` / ``.pytest.toml`` are read from their ``[pytest]`` table,
+    pyproject.toml from ``[tool.pytest]`` or ``[tool.pytest.ini_options]``.
+    An INI file that wins (``pytest.ini``, ``.pytest.ini``, ``tox.ini
+    [pytest]``, ``setup.cfg [tool:pytest]``) is named, not parsed.
 
     Args:
         project_dir: Path to the project root.
 
     Returns:
-        The config read from ``[tool.pytest.ini_options]`` or ``[tool.pytest]``,
-        or one naming the file pytest reads instead in ``not_read``.  None when
-        a file can't be read, pyproject.toml is not valid TOML, or both pytest
-        tables are non-empty (pytest rejects that).
+        The config read from the winning TOML file, with its name in
+        ``source``, or one naming the INI file pytest reads instead in
+        ``not_read``.  None when a file can't be read or is not valid TOML,
+        or both pyproject.toml pytest tables are non-empty (pytest rejects
+        that).
     """
     root = Path(project_dir)
-    for name in DEDICATED_FILES:
-        if os.path.isfile(root / name):
-            return PytestConfig([], [], None, None, name)
     try:
-        tool = read_pyproject_tool_tables(root)
-        pytest_table = tool.get("pytest")
-        if not isinstance(pytest_table, dict):
-            pytest_table = {}
-        ini = pytest_table.get("ini_options")
-        if not isinstance(ini, dict):
-            ini = None
-        native = {k: v for k, v in pytest_table.items() if k != "ini_options"}
-        if ini and native:
-            return None
-        if ini is None and not native:
-            return PytestConfig([], [], None, None, _fallback_file(root))
+        located = locate_pytest_config(root, lambda: read_pyproject_tool_tables(root))
     except (ValueError, OSError):
         return None
+    if located.problem:
+        if located.name == "pyproject.toml":
+            return None
+        return PytestConfig([], [], None, None, located.name)
 
-    # A non-empty [tool.pytest] wins over an empty ini_options.
-    is_ini = not native
-    table = native or ini or {}
+    table, is_ini = located.table, located.ini_style
     return PytestConfig(
         addopts=_read_addopts(table.get("addopts"), is_ini),
         markers=_read_markers(table.get("markers"), is_ini),
         strict_markers=_read_strict(table.get("strict_markers"), is_ini),
         strict=_read_strict(table.get("strict"), is_ini),
+        source=located.name or "pyproject.toml",
     )
 
 
@@ -432,7 +407,10 @@ def effective_config(
     not_read = config_file or (config.not_read if config else None)
 
     project = None if not_read else config
-    ini_source = override.source if override else "pyproject.toml"
+    if override:
+        ini_source = override.source
+    else:
+        ini_source = config.source if config else "pyproject.toml"
     ini_tokens: list[str] = []
     if project is not None:
         ini_tokens = _split(override.value) if override else project.addopts
@@ -572,7 +550,7 @@ def addopts_notes(effective: EffectiveConfig) -> list[str]:
                 f"addopts ({effective.ini_source})",
                 effective.ini_tokens,
                 m_source if m_source != effective.ini_source else None,
-                INI_WAY_OUT if effective.ini_source == "pyproject.toml" else None,
+                INI_WAY_OUT if effective.ini_source in TOML_CONFIG_FILES else None,
             )
         )
     if effective.env_tokens:

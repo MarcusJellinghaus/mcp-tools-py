@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 
 from mcp_tools_py.code_checker_pytest.pytest_config import (
-    DEDICATED_FILES,
     PytestConfig,
     _parse_bool,
     read_pytest_config,
@@ -182,9 +181,9 @@ class TestStrictKeys:
 class TestDedicatedFiles:
     """Test the files pytest reads before pyproject.toml."""
 
-    @pytest.mark.parametrize("name", DEDICATED_FILES)
-    def test_each_wins_over_pyproject(self, tmp_path: Path, name: str) -> None:
-        """Any dedicated file, even empty, is named and nothing else is read."""
+    @pytest.mark.parametrize("name", ["pytest.ini", ".pytest.ini"])
+    def test_ini_file_wins_and_is_named(self, tmp_path: Path, name: str) -> None:
+        """An INI dedicated file, even empty, is named and nothing else is read."""
         _write(tmp_path, name, "")
 
         config = _config(
@@ -194,15 +193,69 @@ class TestDedicatedFiles:
 
         assert config == PytestConfig([], [], None, None, name)
 
-    def test_first_in_order_wins(self, tmp_path: Path) -> None:
-        """With several present, the first in pytest's order is named."""
-        _write(tmp_path, "pytest.ini", "")
-        _write(tmp_path, ".pytest.toml", "")
+    @pytest.mark.parametrize("name", ["pytest.toml", ".pytest.toml"])
+    def test_empty_toml_file_wins(self, tmp_path: Path, name: str) -> None:
+        """An empty TOML dedicated file wins with an empty config, not a note."""
+        _write(tmp_path, name, "")
+
+        config = _config(
+            tmp_path,
+            '[tool.pytest.ini_options]\naddopts = "-x"\nmarkers = ["slow"]\n',
+        )
+
+        assert config == PytestConfig([], [], None, None, source=name)
+
+    def test_pytest_toml_is_read(self, tmp_path: Path) -> None:
+        """The [pytest] table of pytest.toml is read in TOML mode."""
+        _write(
+            tmp_path, "pytest.toml", '[pytest]\naddopts = ["-x"]\nmarkers = ["slow"]\n'
+        )
 
         config = read_pytest_config(str(tmp_path))
 
+        assert config == PytestConfig(
+            ["-x"], ["slow"], None, None, source="pytest.toml"
+        )
+
+    def test_pytest_toml_string_addopts_is_ignored(self, tmp_path: Path) -> None:
+        """pytest.toml takes a list only, like [tool.pytest]."""
+        _write(tmp_path, "pytest.toml", '[pytest]\naddopts = "-x"\n')
+
+        config = read_pytest_config(str(tmp_path))
+
+        assert config == PytestConfig([], [], None, None, source="pytest.toml")
+
+    def test_first_in_order_wins(self, tmp_path: Path) -> None:
+        """With several present, the first in pytest's order is read."""
+        _write(tmp_path, "pytest.ini", "")
+        _write(tmp_path, ".pytest.toml", '[pytest]\naddopts = ["-x"]\n')
+
+        config = read_pytest_config(str(tmp_path))
+
+        assert config == PytestConfig(["-x"], [], None, None, source=".pytest.toml")
+
+    def test_invalid_pytest_toml(self, tmp_path: Path) -> None:
+        """An invalid pytest.toml gives None."""
+        _write(tmp_path, "pytest.toml", "[pytest\n")
+
+        assert read_pytest_config(str(tmp_path)) is None
+
+    def test_pytest_toml_next_to_invalid_pyproject(self, tmp_path: Path) -> None:
+        """pyproject.toml is not parsed when pytest.toml wins."""
+        _write(tmp_path, "pytest.toml", '[pytest]\naddopts = ["-x"]\n')
+
+        config = _config(tmp_path, "[tool.pytest.ini_options\n")
+
+        assert config == PytestConfig(["-x"], [], None, None, source="pytest.toml")
+
+    def test_pytest_ini_next_to_invalid_pyproject(self, tmp_path: Path) -> None:
+        """pyproject.toml is not parsed when pytest.ini wins."""
+        _write(tmp_path, "pytest.ini", "[pytest]\n")
+
+        config = _config(tmp_path, "[tool.pytest.ini_options\n")
+
         assert config is not None
-        assert config.not_read == ".pytest.toml"
+        assert config.not_read == "pytest.ini"
 
 
 class TestFallbackFiles:

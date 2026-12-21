@@ -7,6 +7,7 @@ import re
 import shutil
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -145,6 +146,22 @@ class TestFreshnessRoots:
         _make_dirs(tmp_path, "lib")
 
         assert freshness_roots(str(tmp_path), ["lib"], None) == ["lib"]
+
+    @pytest.mark.parametrize("test_folder", [None, "checks"])
+    def test_unreadable_pytest_config_does_not_raise(
+        self, tmp_path: Path, test_folder: str | None
+    ) -> None:
+        """An OSError reading the pytest config gives roots without raising."""
+        (tmp_path / "tox.ini").write_text("[pytest]\n", encoding="utf-8")
+        _make_dirs(tmp_path, "lib", "checks")
+
+        with patch(
+            "mcp_tools_py.utils.pytest_config_file.read_file",
+            side_effect=OSError("denied"),
+        ):
+            roots = freshness_roots(str(tmp_path), ["lib"], test_folder)
+
+        assert roots == ["lib", *([test_folder] if test_folder else [])]
 
 
 class TestHashPythonFiles:

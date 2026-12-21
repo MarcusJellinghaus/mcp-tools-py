@@ -186,8 +186,10 @@ pytest --cov=src
 ### Test Categories
 
 The only marker is `integration`, for tests that need external resources.
-Register any new marker under `[tool.pytest.ini_options] markers` in
-`pyproject.toml`: `--strict-markers` makes an unregistered marker an error.
+Register any new marker in the project's pytest config
+(`[tool.pytest.ini_options] markers` in `pyproject.toml` for this repo):
+`--strict-markers` makes an unregistered marker an error. pytest config
+belongs in `pyproject.toml` (recommended) or `pytest.toml`.
 
 ```bash
 # Unit tests only (fast)

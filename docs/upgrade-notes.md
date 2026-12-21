@@ -4,6 +4,24 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## pytest config read from pytest.toml and [tool.pytest]; INI files flagged (#346)
+
+- `testpaths` is read from `pytest.toml` / `.pytest.toml` and from
+  `[tool.pytest]` in `pyproject.toml`; `addopts` and `markers` also from
+  `pytest.toml` / `.pytest.toml`. The file that wins follows pytest's
+  precedence order.
+- A string `testpaths` in `[tool.pytest.ini_options]` is split like pytest
+  does (was: ignored, `tests` ran).
+- An INI file that wins (`pytest.ini`, `.pytest.ini`, `tox.ini [pytest]`,
+  `setup.cfg [tool:pytest]`) gives the verify item `pytest config` (`error`,
+  actions `None` and `test`) and a message on every test run: the `tests`
+  fallback run and explicit-path runs alike. Before, `pyproject.toml` won over
+  a `pytest.ini` alongside it.
+- Move the config into `pyproject.toml` (recommended) or `pytest.toml`. See
+  [Project Configuration](pyproject-configuration.md#which-tests-run_pytest_check-runs).
+
+---
+
 ## Toolkit test@unattended: excluded markers configurable per project (#344)
 
 `external-markers` in `[tool.mcp-coder.toolkit.mcp-tools-py]` replaces the
