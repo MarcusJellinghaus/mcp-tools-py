@@ -108,6 +108,8 @@ class TestPromptFragments:
             assert phrase not in text
         assert "check gate" not in text
         assert "\n" not in text
+        assert "integration tests relevant" in text
+        assert "do not run other slow or integration tests" in text
 
     def test_unattended_instructions(self) -> None:
         text = PythonToolkit().prompt_fragments()["check_instructions.unattended"]
