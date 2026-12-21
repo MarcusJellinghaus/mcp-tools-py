@@ -4,6 +4,16 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## `check_instructions`: fast tests plus relevant integration tests while working (#323)
+
+While working, the fragment now asks for the fast (unit) tests of the changed
+modules, with the project's fast-test filter, plus the slow or integration tests
+relevant to the change. It says not to run other slow or integration tests.
+"The full unit suite" becomes "the full fast (unit) suite".
+`check_instructions.unattended`, `fix.check` and `fix.test` are unchanged.
+
+---
+
 ## pytest config read from pytest.toml and [tool.pytest]; INI files flagged (#346)
 
 - `testpaths` is read from `pytest.toml` / `.pytest.toml` and from

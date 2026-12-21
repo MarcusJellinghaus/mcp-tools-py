@@ -703,12 +703,15 @@ class PythonToolkit(Toolkit):
             "language_context": "This is a Python project.",
             "check_instructions": (
                 "After each change, run `run_mypy_check`, `run_ruff_check` and "
-                "`run_pytest_check`. While working, test only the changed modules: "
-                "pass their test files as relative paths in `extra_args` (an absolute "
-                "path is ignored and the whole suite runs). Run the full unit suite "
-                "once before you finish, as the project's rules define it; if it "
-                "fails, fix and re-run only the failed tests and the changed modules' "
-                "tests. Run `run_pylint_check` only when CI reports a pylint "
+                "`run_pytest_check`. While working, run only the fast (unit) tests "
+                "of the changed modules (relative paths in `extra_args`, with the "
+                "project's fast-test filter; an absolute path runs the whole suite) "
+                "and the slow or integration tests relevant to the change. Do not "
+                "run other slow or integration tests; they run at a later stage. "
+                "Before you finish, run the full fast (unit) suite once; if that "
+                "fails, fix and re-run only the failed tests and the changed "
+                "modules' tests. The project's rules define which tests are fast. "
+                "Run `run_pylint_check` only when CI reports a pylint "
                 "finding, or when the issue or the user asks for it; a check list in "
                 "a plan step or tracker sub-task does not count as asking."
             ),
