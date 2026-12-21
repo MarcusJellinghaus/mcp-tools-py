@@ -23,3 +23,20 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-21
+
+**Findings**:
+
+`src/mcp_tools_py/toolkit_pytest.py:512` — low — `collect_marks` catches only `ValueError` from `resolve_test_paths`. The function now also reads `pytest.toml`, `.pytest.toml`, `tox.ini` and `setup.cfg`, and raises `OSError` when one of them can't be read. `verify` calls `collect_marks` at `toolkit.py:283` without a `try`, so that `OSError` crashes `verify` instead of becoming the "marker groups" warning. Catch `(ValueError, OSError)`, as `server.log_environment` and `coverage_store.freshness_roots` already do.
+
+**Decisions**:
+
+tasks
+
+- In src/mcp_tools_py/toolkit_pytest.py around line 512, make collect_marks catch (ValueError, OSError) from resolve_test_paths instead of only ValueError. An unreadable pytest.toml, .pytest.toml, tox.ini or setup.cfg then becomes the 'marker groups' warning instead of crashing verify, which calls collect_marks without a try at toolkit.py:283. Add a test where resolve_test_paths raises OSError and verify returns the warning instead of raising.
+
+**Changes**:
+
+applied
+applied
