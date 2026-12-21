@@ -3,7 +3,9 @@
 import logging
 import os
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -518,3 +520,88 @@ class TestResolveSourceDirectories:
         assert isinstance(result, str)
         assert result.startswith("Error resolving source directories:")
         assert "coverage" not in result
+
+
+class TestPytestConfigFiles:
+    """Test dirs come from the file pytest reads, not only ini_options."""
+
+    def test_native_table_testpaths(self, tmp_path: Path) -> None:
+        """[tool.pytest] testpaths is read."""
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.pytest]\ntestpaths = ["checks"]\n', encoding="utf-8"
+        )
+        assert get_test_directories(str(tmp_path)) == ["checks"]
+
+    def test_pytest_toml_testpaths(self, tmp_path: Path) -> None:
+        """pytest.toml wins over pyproject.toml."""
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.pytest.ini_options]\ntestpaths = ["other"]\n', encoding="utf-8"
+        )
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\ntestpaths = ["checks"]\n', encoding="utf-8"
+        )
+        assert get_test_directories(str(tmp_path)) == ["checks"]
+
+    def test_target_directories_read_pytest_toml(self, tmp_path: Path) -> None:
+        """get_target_directories uses pytest.toml's testpaths."""
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.setuptools.packages.find]\nwhere = ["src"]\n', encoding="utf-8"
+        )
+        (tmp_path / "pytest.toml").write_text(
+            '[pytest]\ntestpaths = ["checks"]\n', encoding="utf-8"
+        )
+        (tmp_path / "src").mkdir()
+        (tmp_path / "checks").mkdir()
+
+        result = get_target_directories(str(tmp_path))
+
+        assert result.directories == ["src", "checks"]
+        assert result.warnings == []
+
+    def test_native_string_testpaths_warns(self, tmp_path: Path) -> None:
+        """A string testpaths in [tool.pytest] falls back with a warning."""
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.setuptools.packages.find]\nwhere = ["src"]\n\n'
+            '[tool.pytest]\ntestpaths = "checks"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "src").mkdir()
+
+        result = get_target_directories(str(tmp_path))
+
+        assert result.warnings == [
+            "Warning: no usable testpaths in pyproject.toml, defaulting to ['tests']"
+        ]
+
+
+def _invalid_pytest_toml(root: Path) -> None:
+    """Write an invalid pytest.toml."""
+    (root / "pytest.toml").write_text("[pytest\n", encoding="utf-8")
+
+
+def _unreadable_tox_ini(root: Path) -> None:
+    """Write a tox.ini; reading it is patched to fail."""
+    (root / "tox.ini").write_text("[pytest]\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("setup", [_invalid_pytest_toml, _unreadable_tox_ini])
+def test_config_errors_become_error_strings(
+    tmp_path: Path, setup: Callable[[Path], None]
+) -> None:
+    """Config file errors are returned as error strings, never raised."""
+    (tmp_path / "src").mkdir()
+    setup(tmp_path)
+    path = str(tmp_path)
+
+    with patch(
+        "mcp_tools_py.utils.pytest_config_file.read_file",
+        side_effect=OSError("denied"),
+    ):
+        source = resolve_source_directories(path, None)
+        coverage = resolve_coverage_source(path, None)
+        target = resolve_target_directories(path, None, "ruff")
+
+    assert isinstance(source, str) and source.startswith("Error resolving")
+    assert isinstance(coverage, str) and coverage.startswith("Error resolving")
+    assert isinstance(target, str)
+    assert target.startswith("Error resolving target directories")

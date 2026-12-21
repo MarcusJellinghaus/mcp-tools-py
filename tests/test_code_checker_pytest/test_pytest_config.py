@@ -7,11 +7,11 @@ from unittest.mock import patch
 import pytest
 
 from mcp_tools_py.code_checker_pytest.pytest_config import (
-    DEDICATED_FILES,
     PytestConfig,
     _parse_bool,
     read_pytest_config,
 )
+from mcp_tools_py.utils.pytest_config_file import DEDICATED_FILES
 
 _EMPTY = PytestConfig([], [], None, None)
 

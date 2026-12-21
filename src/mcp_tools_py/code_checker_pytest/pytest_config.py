@@ -6,14 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from mcp_tools_py.code_checker_pytest.utils import is_short_group, split_short_group
-from mcp_tools_py.utils.file_utils import read_file
 from mcp_tools_py.utils.project_config import read_pyproject_tool_tables
-
-# pytest reads the first of these that exists, even when empty, before pyproject.toml.
-DEDICATED_FILES = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
-
-# Read by pytest only when pyproject.toml has no pytest section: file, section header.
-_FALLBACK_FILES = (("tox.ini", "[pytest]"), ("setup.cfg", "[tool:pytest]"))
+from mcp_tools_py.utils.pytest_config_file import DEDICATED_FILES, _fallback_file
 
 # pytest's bool spellings for ini values, compared lowercased.
 _TRUE_SPELLINGS = frozenset({"y", "yes", "t", "true", "on", "1"})
@@ -185,25 +179,6 @@ def _read_strict(value: object, is_ini: bool) -> bool | None:
         return value
     if is_ini and isinstance(value, str):
         return _parse_bool(value)
-    return None
-
-
-def _fallback_file(root: Path) -> str | None:
-    """Find the ``tox.ini`` / ``setup.cfg`` that has a pytest section.
-
-    Args:
-        root: The project root.
-
-    Returns:
-        The file name, or None when neither has one.  An ``OSError`` from
-        reading an existing file propagates.
-    """
-    for name, header in _FALLBACK_FILES:
-        path = root / name
-        if os.path.isfile(path) and any(
-            line.strip() == header for line in read_file(path).splitlines()
-        ):
-            return name
     return None
 
 

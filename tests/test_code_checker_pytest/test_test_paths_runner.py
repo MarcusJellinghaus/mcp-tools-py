@@ -145,6 +145,21 @@ class TestCheckCodeWithPytestNote:
 
         assert result["test_paths_note"] is None
 
+    @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
+    def test_note_names_pytest_ini(
+        self, mock_run_tests: MagicMock, tmp_path: Path
+    ) -> None:
+        """A pytest.ini that pytest reads is named in the note."""
+        (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (tmp_path / "tests").mkdir()
+        mock_run_tests.return_value = _passed_report()
+
+        result = check_code_with_pytest(
+            str(tmp_path), python_executable=sys.executable, test_folder=None
+        )
+
+        assert "pytest.ini" in result["test_paths_note"]
+
     def test_invalid_pyproject_is_an_error(self, tmp_path: Path) -> None:
         """Invalid TOML gives an ERROR verdict naming it."""
         (tmp_path / "pyproject.toml").write_text("invalid {{{{", encoding="utf-8")
