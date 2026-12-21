@@ -60,6 +60,7 @@ from mcp_tools_py.toolkit_pytest import (
     collect_marks,
     diagnose_group,
     pytest_action_result,
+    pytest_verify_items,
     resolve_excluded_markers,
     run_unattended,
     unattended_groups,
@@ -99,10 +100,6 @@ _LONG_TEST_TIMEOUT = 1800  # seconds; test@standard, @unattended and @full
 # One line per marker in `pytest --markers`: "@pytest.mark.<name>[(<args>)]: <desc>"
 _MARKER_LINE = re.compile(r"^@pytest\.mark\.([^(:\s]+)", re.MULTILINE)
 _MARKER_READ_FAILED = "Could not read the project's pytest markers"
-_PYTEST_COV_NOTE = (
-    "pytest-cov is not installed in the project environment; "
-    "only the `full` test depth needs it."
-)
 
 _FIX_CHECK_PROMPT = """\
 Fix the findings reported by the checkers in the output below \
@@ -175,32 +172,6 @@ def _tool_item(context: ToolContext, tool: str) -> VerifyItem:
         status="ok" if ok else "error",
         message="" if ok else context.unavailable_message(tool),
     )
-
-
-def _distribution_items(context: ToolContext) -> list[VerifyItem]:
-    """Report whether the pytest plugins the test action needs are installed.
-
-    Returns:
-        A "pytest-json-report" item ("ok" or "error" with the standard
-        message) and a "pytest-cov" item ("ok" or "warning"); both are "ok"
-        when the environment probe fails.
-    """
-    json_ok = context.is_distribution_available("pytest-json-report")
-    cov_ok = context.is_distribution_available("pytest-cov")
-    return [
-        VerifyItem(
-            name="pytest-json-report",
-            status="ok" if json_ok else "error",
-            message=""
-            if json_ok
-            else context.unavailable_message("pytest-json-report"),
-        ),
-        VerifyItem(
-            name="pytest-cov",
-            status="ok" if cov_ok else "warning",
-            message="" if cov_ok else _PYTEST_COV_NOTE,
-        ),
-    ]
 
 
 def _with_note(result: ActionResult, note: str | None) -> ActionResult:
@@ -642,7 +613,8 @@ class PythonToolkit(Toolkit):
 
         For None and "test", an invalid `external-markers` config value adds
         one "error" item named `external-markers`, and "test" then reports
-        no marker groups.
+        no marker groups. A pytest config mcp-tools-py can't read adds one
+        "error" item named `pytest config` (see `pytest_verify_items`).
 
         Returns:
             One VerifyItem per tool, plus one named "formatter" for whether a
@@ -682,7 +654,7 @@ class PythonToolkit(Toolkit):
                     tools = []
         distribution_items = (
             [
-                *_distribution_items(context),
+                *pytest_verify_items(context),
                 VerifyItem("pytest_workers", *workers_verify("pytest_workers")),
             ]
             if action in (None, "test")

@@ -41,7 +41,11 @@ from mcp_tools_py.toolkit_summaries import (
     _one_line,
     timeout_text,
 )
-from mcp_tools_py.utils.project_config import resolve_test_paths
+from mcp_tools_py.utils.project_config import (
+    read_pyproject_tool_tables,
+    resolve_test_paths,
+)
+from mcp_tools_py.utils.pytest_config_file import locate_pytest_config
 from mcp_tools_py.utils.subprocess_runner import execute_command
 from mcp_tools_py.utils.tool_context import ToolContext
 
@@ -57,6 +61,49 @@ _COLLECT_SCRIPT = (
 )
 _MARKS_FAILED = "could not collect the tests' markers"
 EXTERNAL_MARKERS_KEY = "external-markers"
+PYTEST_CONFIG_ITEM = "pytest config"
+_PYTEST_COV_NOTE = (
+    "pytest-cov is not installed in the project environment; "
+    "only the `full` test depth needs it."
+)
+
+
+def pytest_verify_items(context: ToolContext) -> list[VerifyItem]:
+    """Report the pytest plugins the test action needs, and the pytest config.
+
+    Returns:
+        A "pytest-json-report" item ("ok" or "error" with the standard
+        message) and a "pytest-cov" item ("ok" or "warning"); both are "ok"
+        when the environment probe fails. Plus one "error" item named
+        `PYTEST_CONFIG_ITEM` when mcp-tools-py can't read the project's
+        pytest config: an INI file wins, pyproject.toml has both pytest
+        tables, or a config file is invalid or unreadable.
+    """
+    json_ok = context.is_distribution_available("pytest-json-report")
+    cov_ok = context.is_distribution_available("pytest-cov")
+    items = [
+        VerifyItem(
+            name="pytest-json-report",
+            status="ok" if json_ok else "error",
+            message=""
+            if json_ok
+            else context.unavailable_message("pytest-json-report"),
+        ),
+        VerifyItem(
+            name="pytest-cov",
+            status="ok" if cov_ok else "warning",
+            message="" if cov_ok else _PYTEST_COV_NOTE,
+        ),
+    ]
+    root = context.project_dir
+    try:
+        # Lazy: pyproject.toml is parsed only when no dedicated file wins.
+        config = locate_pytest_config(root, lambda: read_pyproject_tool_tables(root))
+    except (ValueError, OSError) as exc:
+        return [*items, VerifyItem(PYTEST_CONFIG_ITEM, "error", str(exc))]
+    if config.problem:
+        items.append(VerifyItem(PYTEST_CONFIG_ITEM, "error", config.problem))
+    return items
 
 
 def _test_failure_summary(test: Test) -> str:

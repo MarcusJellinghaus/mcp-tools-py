@@ -12,7 +12,7 @@ from mcp_tools_py.toolkit import (
     PythonToolkit,
     _registered_markers,
 )
-from mcp_tools_py.toolkit_pytest import diagnose_group
+from mcp_tools_py.toolkit_pytest import PYTEST_CONFIG_ITEM, diagnose_group
 from mcp_tools_py.utils.cpu_workers import VALID_VALUES_HINT
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import ToolContext
@@ -537,3 +537,80 @@ class TestVerifyExternalMarkers:
         assert by_name["marker:integration"].message == diagnose_group(
             "integration", [], ["not slow"], marks
         )
+
+
+class TestVerifyPytestConfig:
+    """verify() reports a pytest config mcp-tools-py can't read (None and "test")."""
+
+    @staticmethod
+    def _config_items(tmp_path: Path, action: str | None) -> list[VerifyItem]:
+        with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
+            items = PythonToolkit().verify(tmp_path, action)
+        return [i for i in items if i.name == PYTEST_CONFIG_ITEM]
+
+    @pytest.mark.parametrize("action", [None, "test"])
+    def test_pytest_ini_is_error(self, tmp_path: Path, action: str | None) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -q\n")
+
+        config_items = self._config_items(tmp_path, action)
+
+        assert len(config_items) == 1
+        assert config_items[0].status == "error"
+        message = config_items[0].message
+        assert "pytest.ini" in message
+        assert "pyproject.toml" in message
+        assert "pytest.toml" in message
+
+    @pytest.mark.parametrize("action", ["format", "check"])
+    def test_non_test_actions_have_no_item(self, tmp_path: Path, action: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -q\n")
+
+        assert not self._config_items(tmp_path, action)
+
+    def test_setup_cfg_is_error(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "setup.cfg").write_text("[tool:pytest]\naddopts = -q\n")
+
+        config_items = self._config_items(tmp_path, "test")
+
+        assert len(config_items) == 1
+        assert config_items[0].status == "error"
+        assert "setup.cfg" in config_items[0].message
+
+    def test_both_pyproject_tables_is_error(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            _RUFF_PYPROJECT
+            + '[tool.pytest]\naddopts = ["-q"]\n'
+            + '[tool.pytest.ini_options]\naddopts = "-q"\n'
+        )
+
+        config_items = self._config_items(tmp_path, "test")
+
+        assert len(config_items) == 1
+        assert config_items[0].status == "error"
+
+    def test_invalid_pytest_toml_is_error(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "pytest.toml").write_text("[pytest\naddopts = 1\n")
+
+        config_items = self._config_items(tmp_path, "test")
+
+        assert len(config_items) == 1
+        assert config_items[0].status == "error"
+        assert "pytest.toml" in config_items[0].message
+
+    def test_pytest_toml_has_no_item(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "pytest.toml").write_text('[pytest]\naddopts = ["-q"]\n')
+
+        assert not self._config_items(tmp_path, "test")
+
+    def test_valid_pytest_toml_next_to_invalid_pyproject_has_no_item(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "pyproject.toml").write_text("[tool.ruff\n")
+        (tmp_path / "pytest.toml").write_text('[pytest]\naddopts = ["-q"]\n')
+
+        assert not self._config_items(tmp_path, "test")
