@@ -1,74 +1,85 @@
-# Step 4 — Docs and help texts
+# Step 4 — Config-problem note on explicit-path runs
 
 ## LLM prompt
 
 Read `pr_info/steps/summary.md`, then implement this step (`pr_info/steps/step_4.md`) only.
-Steps 1–3 are done, and the behaviour they describe is in the code. Update the docs and help
-texts listed below to match. No behaviour change. Finish with the project's checks passing and one
-commit.
+Steps 1–3 are done: `resolve_test_paths` returns the config-problem note on fallback runs, and
+`locate_pytest_config` (`mcp_tools_py.utils.pytest_config_file`) sets `problem` for an INI winner
+or both pyproject tables. Use TDD: write the tests listed below first, then the implementation.
+Finish with the project's checks passing and one commit.
 
-## WHERE / WHAT
+## WHERE
 
-Core message everywhere: **put pytest config in `pyproject.toml` (recommended) or `pytest.toml`.**
-INI files (`pytest.ini`, `.pytest.ini`, `tox.ini [pytest]`, `setup.cfg [tool:pytest]`) are not
-read. When one wins, verify reports an error and test runs fall back to `tests` with a message.
+- `src/mcp_tools_py/utils/project_config.py`: new `pytest_config_problem`
+- `src/mcp_tools_py/code_checker_pytest/runners.py`: `check_code_with_pytest` (~line 517) and its
+  `test_paths_note` docstring line
+- Tests: `tests/test_project_config.py`, `tests/test_code_checker_pytest/test_test_paths_runner.py`
 
-- `docs/pyproject-configuration.md`
-  - Folder table (Kind/Declared in, ~line 129) and the auto-detection table (~line 439): the Tests
-    row reads "`testpaths` in the pytest config: `[tool.pytest]` / `[tool.pytest.ini_options]` in
-    `pyproject.toml`, or `[pytest]` in `pytest.toml`".
-  - "Which tests `run_pytest_check` runs":
-    - Step 3 becomes the pytest config's `testpaths`, in pytest's order:
-      `pytest.toml` > `.pytest.toml` > (`pytest.ini` / `.pytest.ini`) > `pyproject.toml` > (`tox.ini` / `setup.cfg`).
-    - `[tool.pytest]` and `pytest.toml` need a list of strings; `[tool.pytest.ini_options]` also accepts a string, split like pytest.
-    - Replace the sentence "`pyproject.toml` wins over a `pytest.ini` alongside it…" with: an INI file that wins is not read; runs use `tests` plus a message, verify reports an error.
-  - Limitations list:
-    - Remove "string `testpaths`" and "`[tool.pytest]` instead of ini_options".
-    - Keep "no `testpaths` with tests outside `tests/`".
-    - Replace "`testpaths` only in `pytest.ini`, `tox.ini` or `setup.cfg`" with the INI-not-read rule.
-    - Add the known limit: pytest locates its config from the test-path arguments upward, so a config file in `tests/` or a parent folder can win without mcp-tools-py noticing.
-  - Add a short example with `pytest.toml`:
-    ```toml
-    [pytest]
-    testpaths = ["tests"]
-    ```
-- `docs/user-config.md` (Known limitations, ~line 284): workers sizing sees `-n auto` in
-  `pyproject.toml` and `pytest.toml` / `.pytest.toml` addopts. INI files and `-c` files are not seen.
-- `docs/upgrade-notes.md`: new top entry `## pytest config read from pytest.toml and [tool.pytest]; INI files flagged (#346)`:
-  - `testpaths` and addopts are read from `pytest.toml` / `.pytest.toml` and `[tool.pytest]`.
-  - An `[tool.pytest.ini_options]` string `testpaths` is split.
-  - An INI file that wins gives the verify item `pytest config` (`error`, actions `None` and `test`) and a message on every fallback run.
-  - Move the config into `pyproject.toml` (recommended) or `pytest.toml`.
-- `docs/architecture/architecture.md`: add a bullet for `utils/pytest_config_file.py` (pytest
-  config locator shared by test-path resolution and `code_checker_pytest/pytest_config.py`). Adjust
-  the `utils/project_config.py` bullet if it says test paths come from `pyproject.toml` only.
-- `README.md`: line ~52 ("Test dirs from `[tool.pytest.ini_options] testpaths`") and line ~147
-  (`--test-folder` default) → the pytest config's `testpaths` (`pyproject.toml` or `pytest.toml`).
-  Line ~76: markers in `[tool.pytest.ini_options]` / `[tool.pytest]` / `pytest.toml`.
-- `CONTRIBUTING.md` (~line 189) and `.claude/CLAUDE.md` (~line 110): markers are registered in the
-  project's pytest config (`[tool.pytest.ini_options] markers` in `pyproject.toml` for this repo).
-  Add one line: pytest config belongs in `pyproject.toml` (recommended) or `pytest.toml`.
-- Help texts "Defaults to `[tool.pytest.ini_options] testpaths`, then 'tests'" become "Defaults to
-  the pytest config's `testpaths` (`pyproject.toml` or `pytest.toml`), then 'tests'" in:
-  - `src/mcp_tools_py/main.py` (~line 91)
-  - `src/mcp_tools_py/server.py` (~lines 143, 207)
-  - `src/mcp_tools_py/code_checker_pytest/runners.py` (~lines 156, 473)
-  - `src/mcp_tools_py/utils/tool_context.py` (~line 64)
-- The `markers` help text in `src/mcp_tools_py/checker_tools/pytest_tool.py` (~line 131), "`markers`
-  in `[tool.pytest.ini_options]` / `[tool.pytest]`", also names `[pytest]` in `pytest.toml`.
+## WHAT
+
+The issue asks for a message on every test run when an INI file wins. Runs given an explicit path
+(`--test-folder` / `test_folder`, or test paths in `extra_args`, i.e.
+`skip_default_test_folder=True`) skip `resolve_test_paths`'s fallback, so they need the note too.
+
+```python
+# utils/project_config.py
+def pytest_config_problem(project_dir: str) -> str | None:
+    """The problem of the project's pytest config: an INI file wins, or both pyproject
+    tables are set. None when the config is fine or can't be read. Never raises."""
+```
+
+`check_code_with_pytest`:
+
+```python
+if skip_default_test_folder or test_folder is not None:
+    note = pytest_config_problem(project_dir)
+else:
+    _, note = resolve_test_paths(project_dir, test_folder)
+```
 
 ## HOW
 
-Text only. Search for any remaining `[tool.pytest` mentions (covers both `[tool.pytest]` and
-`[tool.pytest.ini_options]`) in `src/`, `docs/`, `README.md` and `CONTRIBUTING.md`; update those
-that describe where pytest config is read and leave out `pytest.toml`. Leave places that correctly describe
-`[tool.pytest.ini_options]` alone, e.g. the pytest-timeout note in `docs/pyproject-configuration.md`.
-If a test asserts a help text (e.g. the `--test-folder` help in `main.py`), update its expectation.
+- `pytest_config_problem` uses `locate_pytest_config` with the lazy loader
+  `lambda: read_pyproject_tool_tables(Path(project_dir))`, as in steps 1–3.
+- It catches `(ValueError, OSError)` and returns None: an explicit-path run that works today
+  (e.g. next to an invalid `pyproject.toml`) must not turn into an error. pytest itself reports
+  an invalid `pytest.toml`; verify reports both cases (step 3).
+- `runners.py` imports `pytest_config_problem` next to `resolve_test_paths`.
+- The note is the `problem` text as is: it names the file and says to move the config into
+  `pyproject.toml` (recommended) or `pytest.toml`. No "Running 'tests'" suffix, since the run
+  uses the given path.
+- Update the `test_paths_note` docstring line: also set when the pytest config is not read, on
+  every run.
 
-## ALGORITHM / DATA
+## ALGORITHM
 
-None. Documentation only.
+```
+pytest_config_problem(project_dir):
+    root = Path(project_dir)
+    try: return locate_pytest_config(root, lambda: read_pyproject_tool_tables(root)).problem
+    except (ValueError, OSError): return None
+```
 
-## Tests
+## DATA
 
-None new. Existing tests that pin help-text wording are updated to the new text.
+- `test_paths_note` on an explicit-path run: the `problem` string, or None (as today) when the
+  config is fine or unreadable.
+- Fallback runs keep step 1's `f"{problem}. Running 'tests'."`.
+
+## Tests (write first)
+
+`tests/test_project_config.py` (`pytest_config_problem`), parametrised:
+- `pytest.ini` → message naming `pytest.ini`, mentioning `pyproject.toml` and `pytest.toml`.
+- `setup.cfg [tool:pytest]` only → names `setup.cfg`.
+- `[tool.pytest.ini_options]` only, or `pytest.toml` with `[pytest]` → None.
+- Invalid `pytest.toml`, and invalid `pyproject.toml` with no dedicated file → None, no raise.
+
+`tests/test_code_checker_pytest/test_test_paths_runner.py` (`run_tests` patched as in the
+existing tests), project with `pytest.ini` and a `tests` folder:
+- `check_code_with_pytest(..., test_folder="tests")` → `test_paths_note` names `pytest.ini`
+  and does not contain "Running 'tests'".
+- `check_code_with_pytest(..., extra_args=["tests/test_a.py"], skip_default_test_folder=True)`
+  → same note.
+- A `pyproject.toml`-only project with `test_folder="tests"` → `test_paths_note is None`.
+- An invalid `pyproject.toml` with `test_folder="tests"` → `test_paths_note is None` and the
+  run result is not an error.

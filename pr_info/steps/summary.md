@@ -9,7 +9,7 @@ mcp-tools-py reads pytest config the way pytest 9 locates it, for the TOML forma
 - `pyproject.toml`: `[tool.pytest]` (native TOML) and `[tool.pytest.ini_options]` (INI-style), all values including `testpaths`.
 - `pytest.toml` / `.pytest.toml`: the `[pytest]` table (native TOML). The first existing file wins, even when it is empty.
 - INI config files (`pytest.ini`, `.pytest.ini`, `tox.ini [pytest]`, `setup.cfg [tool:pytest]`) are **not parsed**. When one wins:
-  - test runs keep the `tests` fallback and every fallback run carries a message naming the file;
+  - every test run carries a message naming the file; runs without an explicit path keep the `tests` fallback;
   - `PythonToolkit.verify` (actions `None` and `test`) returns an `error` item `pytest config` naming the file.
 - Both `[tool.pytest]` and `[tool.pytest.ini_options]` non-empty (pytest rejects that) is treated the same way.
 
@@ -30,7 +30,7 @@ Precedence (pytest 9, first match wins, never merged):
 3. **The config source label carries the real file name.**
    - `PytestConfig` gains `source` (default `"pyproject.toml"`), and `effective_config` uses it as `ini_source`.
    - A shared constant `TOML_CONFIG_FILES = ("pytest.toml", ".pytest.toml", "pyproject.toml")` replaces the hardcoded `"pyproject.toml"` checks in `pytest_config.py`, `pytest_tool._DEFAULT_SOURCES`, `coverage._option_part` and `workers._SOURCE_LABELS`. The workers dict becomes one rule: `f"{source} addopts"`.
-4. **Run message through the existing channel.** `resolve_test_paths` returns `(["tests"], "<problem>. Running 'tests'.")` when the config has a problem. That `test_paths_note` already reaches the MCP reply, the toolkit `_run_test` notes and the unattended runs, so no new plumbing is needed. Explicit paths (`--test-folder`, a path in `extra_args`) still skip config reading and get no note. The verify error and the existing failure-time "not read" note still cover those runs.
+4. **Run message through the existing channel.** `resolve_test_paths` returns `(["tests"], "<problem>. Running 'tests'.")` when the config has a problem. It locates the config with the same lazy pyproject loader as `read_pytest_config` and verify, so a valid `pytest.toml` next to an invalid `pyproject.toml` doesn't raise. That `test_paths_note` already reaches the MCP reply, the toolkit `_run_test` notes and the unattended runs, so no new plumbing is needed. Explicit-path runs (`--test-folder`, test paths in `extra_args`) skip the fallback, so `check_code_with_pytest` sets their `test_paths_note` from a new never-raising `project_config.pytest_config_problem` (step 4). Every test run then carries the message.
 5. **Verify item.**
    - `_distribution_items` and `_PYTEST_COV_NOTE` move from `toolkit.py` (748 lines, limit 750) to `toolkit_pytest.py`.
    - `_distribution_items` is renamed `pytest_verify_items` and also returns the `pytest config` error item.
@@ -47,14 +47,14 @@ Precedence (pytest 9, first match wins, never merged):
 Created:
 - `src/mcp_tools_py/utils/pytest_config_file.py`
 - `tests/test_pytest_config_file.py`
-- `pr_info/steps/summary.md`, `pr_info/steps/step_1.md` … `step_4.md`
+- `pr_info/steps/summary.md`, `pr_info/steps/step_1.md` … `step_5.md`
 
 Modified (source):
-- `src/mcp_tools_py/utils/project_config.py`: `_read_test_dirs` uses the locator; `resolve_test_paths` problem note; docstrings
+- `src/mcp_tools_py/utils/project_config.py`: `_read_test_dirs` uses the locator; `resolve_test_paths` problem note and lazy loader; `pytest_config_problem`; docstrings
 - `src/mcp_tools_py/code_checker_pytest/pytest_config.py`: symbols moved out, `read_pytest_config` uses the locator, `PytestConfig.source`, labels
 - `src/mcp_tools_py/code_checker_pytest/coverage.py`: label check
 - `src/mcp_tools_py/code_checker_pytest/workers.py`: label rule
-- `src/mcp_tools_py/code_checker_pytest/runners.py`: `test_paths_note` docstring, help text
+- `src/mcp_tools_py/code_checker_pytest/runners.py`: problem note on explicit-path runs, `test_paths_note` docstring, help text
 - `src/mcp_tools_py/checker_tools/pytest_tool.py`: `_DEFAULT_SOURCES`
 - `src/mcp_tools_py/toolkit.py`: `_distribution_items` moved out; `verify` docstring
 - `src/mcp_tools_py/toolkit_pytest.py`: `pytest_verify_items`
@@ -74,4 +74,5 @@ Modified (docs):
 1. Locator plus test paths (`utils`).
 2. `read_pytest_config` uses the locator; real file name in the source labels.
 3. `pytest config` verify item.
-4. Docs and help texts.
+4. Config-problem note on explicit-path runs.
+5. Docs and help texts.

@@ -55,10 +55,18 @@ Changed in `utils/project_config.py`:
 ```python
 def _read_test_dirs(project_dir: str, toml_data: dict[str, object], warnings: list[str]) -> list[str]
 ```
-All five callers (`get_target_directories`, `get_test_directories`, `resolve_test_paths`,
-`resolve_target_directories`, `_resolve_source_dirs`) pass `project_dir`.
+`_read_test_dirs` = locate (loader `lambda: _tool_tables(toml_data)`) + `_test_dirs_from`, a new
+helper with the value parsing only:
+`def _test_dirs_from(config: PytestConfigFile, warnings: list[str]) -> list[str]`.
+Its four remaining callers (`get_target_directories`, `get_test_directories`,
+`resolve_target_directories`, `_resolve_source_dirs`) pass `project_dir`; they keep loading
+pyproject.toml up front, as today.
 
-`resolve_test_paths(project_dir, test_folder)` keeps its signature. With no `test_folder` and a
+`resolve_test_paths(project_dir, test_folder)` keeps its signature but no longer calls
+`_load_pyproject` up front. It locates once with the same lazy loader as steps 2–3
+(`lambda: read_pyproject_tool_tables(Path(project_dir))`) and calls `_test_dirs_from` on the
+result. So a valid `pytest.toml` next to an invalid `pyproject.toml` gives that file's
+`testpaths` instead of raising "Invalid pyproject.toml". With no `test_folder` and a
 config problem, it returns `(["tests"], f"{problem}. Running 'tests'.")`.
 
 New exceptions: `_read_test_dirs` can now raise `ValueError` (invalid `pytest.toml` /
@@ -78,8 +86,9 @@ New exceptions: `_read_test_dirs` can now raise `ValueError` (invalid `pytest.to
   `mcp_tools_py.utils.file_utils.read_file` (already used by `_fallback_file`). It must **not**
   import `project_config` (that would be a circular import).
 - `project_config.py` gains `import shlex` for the string `testpaths` split.
-- `project_config.py` imports `locate_pytest_config` and passes `lambda: _tool_tables(toml_data)`
-  (its callers have already loaded pyproject.toml).
+- `project_config.py` imports `locate_pytest_config` and `PytestConfigFile`. `_read_test_dirs`
+  passes `lambda: _tool_tables(toml_data)` (its callers have already loaded pyproject.toml);
+  `resolve_test_paths` passes `lambda: read_pyproject_tool_tables(root)` (same module).
 - `pytest_config_file.py` imports `Callable` from `collections.abc`.
 - `pytest_config.py` imports the moved names from `mcp_tools_py.utils.pytest_config_file`.
 
@@ -100,7 +109,11 @@ fallback = _fallback_file(root); return PytestConfigFile(fallback, {}, False, in
 
 `_read_test_dirs`:
 ```
-config = locate_pytest_config(Path(project_dir), lambda: _tool_tables(toml_data))
+return _test_dirs_from(locate_pytest_config(Path(project_dir), lambda: _tool_tables(toml_data)), warnings)
+```
+
+`_test_dirs_from(config, warnings)`:
+```
 value = config.table.get("testpaths")
 if config.ini_style and value is a str: value = shlex.split(value)  (ValueError from bad quoting -> value = None)
 if config.ini_style and value is a list: return [str(v) for v in value]
@@ -108,8 +121,15 @@ if value is a list of str: return list(value)
 warnings.append(config.problem or f"Warning: no usable testpaths in {config.name or 'the pytest config'}, defaulting to ['tests']"); return ["tests"]
 ```
 
-`resolve_test_paths` (no `test_folder`): load pyproject, locate; if `problem` → return the note;
-otherwise the existing logic, now on `_read_test_dirs(project_dir, toml_data, warnings)`.
+`resolve_test_paths` (no `test_folder`):
+```
+root = Path(project_dir)
+config = locate_pytest_config(root, lambda: read_pyproject_tool_tables(root))  # lazy, as in steps 2-3
+if config.problem: return ["tests"], f"{config.problem}. Running 'tests'."
+entries = _test_dirs_from(config, warnings)
+... existing logic unchanged (warnings / empty -> ["tests"], glob expansion, "entries not found" note)
+```
+An invalid `pyproject.toml` still raises `ValueError` when no dedicated file wins (as today).
 
 ## DATA
 
@@ -143,7 +163,11 @@ otherwise the existing logic, now on `_read_test_dirs(project_dir, toml_data, wa
   `(["tests"], None)` (no run note; the warning goes to `warnings`, see DATA).
 - `pytest.toml` `[pytest] testpaths = ["checks"]` → `["checks"]`, even when pyproject.toml has a different `testpaths`.
 - `pytest.ini` present (folder `tests` exists) → `["tests"]`, the note names `pytest.ini` and `pyproject.toml`.
-- Explicit `test_folder` with `pytest.ini` present → `([folder], None)`.
+- Explicit `test_folder` with `pytest.ini` present → `([folder], None)` (the explicit-path run
+  note is added in step 4, in `check_code_with_pytest`).
+- A valid `pytest.toml` with `[pytest] testpaths = ["checks"]` next to an invalid
+  `pyproject.toml` → `(["checks"], None)`, no `ValueError`. An invalid `pyproject.toml` with no
+  dedicated file still raises `ValueError`.
 
 `tests/test_project_config.py`: `get_test_directories` / `get_target_directories` read
 `[tool.pytest] testpaths` and `pytest.toml`. Adjust any assertion on the old warning text.
