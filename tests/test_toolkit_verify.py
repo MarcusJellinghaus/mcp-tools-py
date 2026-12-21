@@ -451,6 +451,25 @@ class TestVerifyMarkerGroups:
             )
         ]
 
+    def test_unreadable_config_is_marker_groups_warning(self, tmp_path: Path) -> None:
+        """An OSError locating the test paths becomes a warning, not a crash."""
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        with (
+            patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH),
+            patch(_REGISTERED_MARKERS, return_value=["integration"]),
+            patch(
+                "mcp_tools_py.toolkit_pytest.resolve_test_paths",
+                side_effect=OSError("tox.ini unreadable"),
+            ),
+        ):
+            items = PythonToolkit().verify(tmp_path, "test")
+
+        marker_items = [i for i in items if i.name.startswith("marker")]
+        assert len(marker_items) == 1
+        assert marker_items[0].name == "marker groups"
+        assert marker_items[0].status == "warning"
+        assert "tox.ini unreadable" in marker_items[0].message
+
     def test_no_action_reads_no_markers(self, tmp_path: Path) -> None:
         items, read, collect = self._verify(tmp_path, ["integration"], {}, None)
 

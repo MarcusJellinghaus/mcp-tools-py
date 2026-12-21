@@ -509,7 +509,7 @@ def collect_marks(
     project_dir = str(context.project_dir)
     try:
         paths = resolve_test_paths(project_dir, context.test_folder)[0]
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         return f"{_MARKS_FAILED}: {exc}"
     timeout_seconds = context.resolve_timeout("pytest")
     venv_bin = str(context.environment.bin_dir)
