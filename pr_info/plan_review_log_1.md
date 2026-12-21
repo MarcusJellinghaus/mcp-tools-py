@@ -45,3 +45,17 @@ tasks
 applied
 applied
 applied
+
+## Round 3 — 2026-12-21
+
+**Findings**:
+
+`pr_info/steps/step_1.md:80` — medium — The plan says callers of `get_test_directories` / `resolve_test_paths` "already catch" the new `OSError`, but two of them don't. `coverage_store.py:403-406` uses `contextlib.suppress(ValueError)` only, and `toolkit_pytest.collect_marks` (`toolkit_pytest.py:465`) catches only `ValueError`. When an existing `tox.ini` / `setup.cfg` can't be read, the `OSError` now escapes into coverage runs and the unattended marker collection, where `read_pytest_config` used to swallow it. Widen both to `(ValueError, OSError)` or correct the claim.
+
+**Decisions**:
+
+dismiss
+
+**Changes**:
+
+dismiss
