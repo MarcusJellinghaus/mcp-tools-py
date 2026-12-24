@@ -62,6 +62,9 @@ return keep
 `tests/test_python_layout.py` (real `git` in `tmp_path`; `git init` and
 `git add` only, no commit, so no git identity is needed). Small helper
 `_git(root, *args)` using `subprocess.run(..., check=True, capture_output=True)`.
+Tests that need a real `git` binary are marked
+`pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")`
+(skip, don't fake — `.claude/knowledge_base/python.md`).
 
 - `test_lists_tracked_and_untracked_files`: root `server.py` (untracked),
   `tests/ok.py` (added) → both listed, sorted, POSIX form; a `README.md` is

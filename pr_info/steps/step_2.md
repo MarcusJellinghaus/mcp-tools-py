@@ -16,6 +16,7 @@ Read [summary.md](summary.md) first. Step 1 (`list_python_files`) is done.
   Do not change `_read_script_dirs` or any other function.
 - `src/mcp_tools_py/utils/python_layout.py` — add `layout_verify` and constants.
 - `tests/test_python_layout.py` — add tests.
+- `tests/test_project_config.py` — add the `_is_inside` test.
 
 ## WHAT
 
@@ -81,8 +82,20 @@ shown; prefixed with `f"{plural(len(paths), 'Python file')} outside: "`.
 
 ## TESTS
 
+`tests/test_project_config.py`:
+
+- `test_is_inside`, parametrized over `(key, folder_key, expected)` built with
+  `_path_key`: equal keys (`src`, `src`) → True; nested (`src/pkg/a.py`,
+  `src`) → True; same-prefix sibling (`srcx`, `src`) → False; `()` (`.`)
+  contains every key (`tools/a.py`, `.`) → True; reverse direction (`src`,
+  `src/pkg`) → False. If #353's helper is reused and already has this test,
+  add nothing.
+
 Add to `tests/test_python_layout.py` (real git in `tmp_path`, as in step 1;
-each test writes its own `pyproject.toml`):
+each test writes its own `pyproject.toml`). Tests that need a real `git`
+binary are marked
+`pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")`,
+as in step 1:
 
 - `test_root_file_without_source_folder_is_warning` (the reproduction): no
   `[tool.setuptools.packages.find]`, root `server.py` with `x: int = 'a'`,
@@ -98,7 +111,13 @@ each test writes its own `pyproject.toml`):
   `tests/t.py` → `ok`, message `"., tests"`, no "outside".
 - `test_no_folder_is_error`: no `src/`, no `tests/` → `error`, message starts
   with `Error resolving target directories:`.
-- `test_no_git_shows_only_folders`: `src/`, root `server.py`, no `git init`,
-  `GIT_CEILING_DIRECTORIES` set as in step 1 → `("ok", "src", None)`.
+- `test_not_a_repo_shows_only_folders`: `src/`, root `server.py`, no
+  `git init`, `GIT_CEILING_DIRECTORIES` set as in step 1 →
+  `("ok", "src", None)`.
+- `test_git_not_installed_shows_only_folders`: `src/`, root `server.py`;
+  patch `mcp_tools_py.utils.python_layout.execute_command` to return a
+  `CommandResult(return_code=1, stdout="", stderr="", timed_out=False,
+  execution_error="git not found")` → `("ok", "src", None)`. Needs no real
+  git, so no `skipif`.
 
 Slow or integration tests: none.
