@@ -455,6 +455,23 @@ folders alone are enough to avoid it. See
 [`script-directories`](#toolmcp-tools-py-script-directories--extra-code-folders)
 for the script-folder rules.
 
+Python files outside the source, test and script folders are not checked;
+mypy sees them only when a checked file imports them. The toolkit's `verify`
+(actions `None` and `check`) has a `target directories` item that names the
+covered folders and the Python files outside them. The files come from git:
+tracked files plus untracked files not ignored, skipping dotted folders and
+virtual environments (folders holding `pyvenv.cfg`).
+
+```
+src, tests; 5 Python files outside: tools/ (4), vulture_whitelist.py
+```
+
+The item is `warning` when no configured source folder exists but Python files
+lie outside, and `error` when no folder resolves. Without git it names only
+the folders. To cover the files, name their folders in
+`[tool.setuptools.packages.find] where`, list them in `script-directories`, or
+move the code.
+
 Pass an explicit `target_directories` list to override auto-detection.
 
 ---

@@ -4,6 +4,19 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Toolkit verify: `target directories` item (#352)
+
+- New verify item `target directories` for actions `None` and `check` (not
+  `format` or `test`): the folders the checks cover and the Python files
+  outside them, found with git.
+- `ok` normally; `warning` when no configured source folder exists but Python
+  files lie outside; `error` when no folder resolves. Without git, only the
+  folders are named.
+- Check runs, check summaries and the MCP tools are unchanged. See
+  [Project Configuration](pyproject-configuration.md#target-directory-auto-detection).
+
+---
+
 ## `check_instructions`: fast tests plus relevant integration tests while working (#323)
 
 While working, the fragment now asks for the fast (unit) tests of the changed
