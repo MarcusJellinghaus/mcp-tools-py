@@ -39,14 +39,17 @@ class TestVerify:
 
     def test_healthy_environment_is_all_ok(self, tmp_path: Path) -> None:
         (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+        (tmp_path / "src").mkdir()
+        (tmp_path / "tests").mkdir()
 
         with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
             items = PythonToolkit().verify(tmp_path)
 
-        assert len(items) == 16
+        assert len(items) == 17
         assert all(item.status == "ok" for item in items)
         names = {item.name for item in items}
         assert names == {
+            "target directories",
             "pytest_workers",
             "pylint_workers",
             "mypy",
@@ -154,6 +157,7 @@ class TestVerifyAction:
             "bandit",
             "deptry",
             "pylint_workers",
+            "target directories",
         }
 
     def test_test_reports_pytest(self, tmp_path: Path) -> None:
@@ -189,6 +193,17 @@ class TestVerifyAction:
             items = PythonToolkit().verify(tmp_path, action)
 
         assert "pylint_workers" not in {item.name for item in items}
+
+    @pytest.mark.parametrize("action", ["format", "test"])
+    def test_format_and_test_omit_target_directories(
+        self, tmp_path: Path, action: str
+    ) -> None:
+        (tmp_path / "pyproject.toml").write_text(_RUFF_PYPROJECT)
+
+        with patch(_GET_ENVIRONMENT_INFO, return_value=_BOTH):
+            items = PythonToolkit().verify(tmp_path, action)
+
+        assert "target directories" not in {item.name for item in items}
 
     @pytest.mark.parametrize("action", [None, "test"])
     def test_missing_plugins_are_error_and_warning(

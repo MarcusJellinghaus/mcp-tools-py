@@ -80,6 +80,7 @@ from mcp_tools_py.utils.project_config import (
     resolve_target_directories,
 )
 from mcp_tools_py.utils.python_environment import PythonEnvironment
+from mcp_tools_py.utils.python_layout import LAYOUT_ITEM, layout_verify
 from mcp_tools_py.utils.subprocess_runner import execute_command
 from mcp_tools_py.utils.tool_context import ToolContext
 
@@ -616,6 +617,12 @@ class PythonToolkit(Toolkit):
         no marker groups. A pytest config mcp-tools-py can't read adds one
         "error" item named `pytest config` (see `pytest_verify_items`).
 
+        For None and "check", one `target directories` item names the folders
+        the checks cover (ruff's list, script folders included) and the
+        Python files outside them: "ok"; "warning" when no configured source
+        folder exists but Python files are outside; "error" when no folder
+        resolves. Never for "format" or "test".
+
         Returns:
             One VerifyItem per tool, plus one named "formatter" for whether a
             formatter can be resolved for `project_dir`; a single "error"
@@ -665,6 +672,11 @@ class PythonToolkit(Toolkit):
             if action in (None, "check")
             else []
         )
+        layout_items = (
+            [VerifyItem(LAYOUT_ITEM, *layout_verify(project_dir))]
+            if action in (None, "check")
+            else []
+        )
         excluded = resolve_excluded_markers(self.config, UNATTENDED_EXCLUDED_MARKERS)
         config_items = (
             [VerifyItem(EXTERNAL_MARKERS_KEY, "error", excluded)]
@@ -679,6 +691,7 @@ class PythonToolkit(Toolkit):
         return (
             [_tool_item(context, tool) for tool in tools]
             + workers_items
+            + layout_items
             + distribution_items
             + formatter_items
             + config_items

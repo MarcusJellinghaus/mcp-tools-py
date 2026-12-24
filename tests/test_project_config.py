@@ -10,6 +10,8 @@ from unittest.mock import patch
 import pytest
 
 from mcp_tools_py.utils.project_config import (
+    _is_inside,
+    _path_key,
     check_line_length_conflicts,
     get_target_directories,
     get_test_directories,
@@ -647,3 +649,25 @@ def test_pytest_config_problem_none(tmp_path: Path, files: dict[str, str]) -> No
         (tmp_path / file_name).write_text(text, encoding="utf-8")
 
     assert pytest_config_problem(str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "folder", "skips_dot_folders", "expected"),
+    [
+        ("src", "src", False, True),
+        ("src/pkg/a.py", "src", False, True),
+        ("srcx", "src", False, False),
+        ("tools/a.py", ".", False, True),
+        ("src", "src/pkg", False, False),
+        ("src/.hidden/a.py", "src", False, True),
+        ("src/.hidden/a.py", "src", True, False),
+    ],
+)
+def test_is_inside(
+    path: str, folder: str, skips_dot_folders: bool, expected: bool
+) -> None:
+    """A key is inside an equal or enclosing folder key; ``.`` holds every key.
+
+    With skips_dot_folders, a dotted part below the folder is not covered.
+    """
+    assert _is_inside(_path_key(path), _path_key(folder), skips_dot_folders) is expected

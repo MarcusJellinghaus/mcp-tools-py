@@ -337,6 +337,29 @@ def _overlaps(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     return a[: len(b)] == b or b[: len(a)] == a
 
 
+def _is_inside(
+    inner: tuple[str, ...], outer: tuple[str, ...], skips_dot_folders: bool
+) -> bool:
+    """Whether walking path key *outer* reaches path key *inner*.
+
+    Args:
+        inner: The folder that may be covered.
+        outer: The folder that may cover it.
+        skips_dot_folders: The tool skips dot-folders when it walks *outer*
+            (mypy does, bandit does not), so a folder below *outer* with a
+            part starting with ``.`` is not covered.
+
+    Returns:
+        True when *outer* is a prefix of, or equal to, *inner*, and, with
+        *skips_dot_folders*, no part of *inner* below *outer* starts with ``.``.
+    """
+    if inner[: len(outer)] != outer:
+        return False
+    return not skips_dot_folders or not any(
+        part.startswith(".") for part in inner[len(outer) :]
+    )
+
+
 def _read_script_dirs(
     toml_data: dict[str, object], project_dir: str, auto_dirs: list[str]
 ) -> list[str]:
