@@ -23,6 +23,13 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Drop covered folders for mypy and bandit — [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation (tests + production code + docs): `_is_inside` helper and covered-folder reduction in `resolve_target_directories`, unit tests in `tests/test_script_directories.py`, mypy flat-layout test, `docs/pyproject-configuration.md` and `README.md` updates
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: review the full branch diff against the base branch and address findings
+- [ ] PR summary prepared
