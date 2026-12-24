@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: Drop covered folders for mypy and bandit — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation (tests + production code + docs): `_is_inside` helper and covered-folder reduction in `resolve_target_directories`, unit tests in `tests/test_script_directories.py`, mypy flat-layout test, `docs/pyproject-configuration.md` and `README.md` updates
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code + docs): `_is_inside` helper and covered-folder reduction in `resolve_target_directories`, unit tests in `tests/test_script_directories.py`, mypy flat-layout test, `docs/pyproject-configuration.md` and `README.md` updates
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 

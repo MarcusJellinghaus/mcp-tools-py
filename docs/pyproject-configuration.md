@@ -165,8 +165,9 @@ never get the script folders.
 
 ### Caveats
 
-**Duplicate module names.** mypy can still report `Duplicate module named ...`
-when files in separate folders share a name (two `setup_env.py`, say). Resolving
+**Duplicate module names.** Overlapping auto-detected folders no longer cause
+`Duplicate module named ...`, but mypy can still report it when files in separate
+folders without `__init__.py` share a name (two `setup_env.py`, say). Resolving
 that is a `[tool.mypy]` concern; see
 [Import resolution](#import-resolution-is-yours-too--and-it-fails-loudly).
 
@@ -343,7 +344,9 @@ quite different ways:
 - **`Duplicate module named ...`, exit code 2.** Any two files under the targeted
   roots that resolve to the same module name trigger it — `__init__.py` in both
   roots does not prevent it. The build fails before checking anything, so the run
-  reports an error rather than a type result.
+  reports an error rather than a type result. Overlapping auto-detected target
+  folders no longer cause it; same-named files in separate folders without
+  `__init__.py` still do.
 
 A `src/` layout typically needs:
 
@@ -471,6 +474,15 @@ lie outside, and `error` when no folder resolves. Without git it names only
 the folders. To cover the files, name their folders in
 `[tool.setuptools.packages.find] where`, list them in `script-directories`, or
 move the code.
+
+For mypy and bandit, a folder already covered by another one in the list is
+dropped (`where = ["."]` plus `tests` gives `["."]`): the covering folder is
+kept, of equal folders the first, and the order is kept. A dot-folder below the
+covering one (`.tests` under `.`) is kept, because mypy skips dot-folders when it
+walks a folder. Without this, mypy stops with `Duplicate module named ...` and
+bandit reports the same findings twice. The other tools get the full list, and
+an explicit `target_directories` is used as given. Flat layouts may want
+`[tool.mypy] exclude = ['^build/']`: mypy skips `.venv`, but not `build/`.
 
 Pass an explicit `target_directories` list to override auto-detection.
 

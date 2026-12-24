@@ -290,6 +290,13 @@ def resolve_target_directories(
     key is validated for every *tool*, so an invalid value is reported even
     by tools that add no scripts.
 
+    For mypy and bandit a folder already covered by another one in the list
+    is dropped: the covering folder is kept, of equal folders the first, and
+    the order is kept.  A dot-folder below the covering one is kept, since
+    mypy skips dot-folders when it walks a folder.  Given both folders, mypy
+    stops with "Duplicate module named" and bandit reports the findings
+    twice.  The other tools get the full list.
+
     Args:
         project_dir: Path to project root.
         target_directories: Explicit directories, or None to auto-detect.
@@ -314,6 +321,16 @@ def resolve_target_directories(
     for warning in warnings:
         logger.warning(warning)
     dirs = existing + (scripts if tool in _SCRIPT_TOOLS else [])
+    if tool in ("mypy", "bandit"):
+        keys = [_path_key(d) for d in dirs]
+        dirs = [
+            d
+            for i, d in enumerate(dirs)
+            if not any(
+                j != i and _is_inside(keys[i], k, True) and (k != keys[i] or j < i)
+                for j, k in enumerate(keys)
+            )
+        ]
     if dirs:
         return dirs
     return f"Error resolving target directories: No target directories found: {auto}"
