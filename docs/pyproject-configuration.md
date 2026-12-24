@@ -477,9 +477,10 @@ move the code.
 
 For mypy and bandit, a folder already covered by another one in the list is
 dropped (`where = ["."]` plus `tests` gives `["."]`): the covering folder is
-kept, of equal folders the first, and the order is kept. A dot-folder below the
-covering one (`.tests` under `.`) is kept, because mypy skips dot-folders when it
-walks a folder. Without this, mypy stops with `Duplicate module named ...` and
+kept, of equal folders the first, and the order is kept. For mypy a dot-folder
+below the covering one (`.tests` under `.`) is kept, because mypy skips
+dot-folders when it walks a folder; bandit does not, so for bandit it is dropped
+too. Without this, mypy stops with `Duplicate module named ...` and
 bandit reports the same findings twice. The other tools get the full list, and
 an explicit `target_directories` is used as given. Flat layouts may want
 `[tool.mypy] exclude = ['^build/']`: mypy skips `.venv`, but not `build/`.

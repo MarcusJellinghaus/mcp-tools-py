@@ -292,8 +292,9 @@ def resolve_target_directories(
 
     For mypy and bandit a folder already covered by another one in the list
     is dropped: the covering folder is kept, of equal folders the first, and
-    the order is kept.  A dot-folder below the covering one is kept, since
-    mypy skips dot-folders when it walks a folder.  Given both folders, mypy
+    the order is kept.  For mypy a dot-folder below the covering one is kept,
+    since mypy skips dot-folders when it walks a folder; bandit does not, so
+    for bandit it is dropped too.  Given both folders, mypy
     stops with "Duplicate module named" and bandit reports the findings
     twice.  The other tools get the full list.
 
@@ -327,7 +328,9 @@ def resolve_target_directories(
             d
             for i, d in enumerate(dirs)
             if not any(
-                j != i and _is_inside(keys[i], k, True) and (k != keys[i] or j < i)
+                j != i
+                and _is_inside(keys[i], k, tool == "mypy")
+                and (k != keys[i] or j < i)
                 for j, k in enumerate(keys)
             )
         ]

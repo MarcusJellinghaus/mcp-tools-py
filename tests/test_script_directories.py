@@ -209,9 +209,6 @@ _COVERED_CASES = [
         ["src"],
         id="nested-tests",
     ),
-    pytest.param(
-        [".", ".tests"], ["."], [".tests"], [".", ".tests"], id="dot-folder-kept"
-    ),
 ]
 
 
@@ -226,6 +223,20 @@ def test_covered_folder_is_dropped(
     expected: list[str],
 ) -> None:
     project_dir = _project(tmp_path, dirs=dirs, where=where, testpaths=testpaths)
+
+    assert resolve_target_directories(project_dir, None, tool) == expected
+
+
+@pytest.mark.parametrize(
+    ("tool", "expected"),
+    [("mypy", [".", ".tests"]), ("bandit", ["."])],
+)
+def test_dot_folder_is_covered_only_for_bandit(
+    tmp_path: Path, tool: TargetTool, expected: list[str]
+) -> None:
+    project_dir = _project(
+        tmp_path, dirs=[".", ".tests"], where=["."], testpaths=[".tests"]
+    )
 
     assert resolve_target_directories(project_dir, None, tool) == expected
 
