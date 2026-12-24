@@ -10,6 +10,8 @@ from unittest.mock import patch
 import pytest
 
 from mcp_tools_py.utils.project_config import (
+    _is_inside,
+    _path_key,
     check_line_length_conflicts,
     get_target_directories,
     get_test_directories,
@@ -647,3 +649,18 @@ def test_pytest_config_problem_none(tmp_path: Path, files: dict[str, str]) -> No
         (tmp_path / file_name).write_text(text, encoding="utf-8")
 
     assert pytest_config_problem(str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "folder", "expected"),
+    [
+        ("src", "src", True),
+        ("src/pkg/a.py", "src", True),
+        ("srcx", "src", False),
+        ("tools/a.py", ".", True),
+        ("src", "src/pkg", False),
+    ],
+)
+def test_is_inside(path: str, folder: str, expected: bool) -> None:
+    """A key is inside an equal or enclosing folder key; ``.`` holds every key."""
+    assert _is_inside(_path_key(path), _path_key(folder)) is expected

@@ -337,6 +337,16 @@ def _overlaps(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     return a[: len(b)] == b or b[: len(a)] == a
 
 
+def _is_inside(key: tuple[str, ...], folder_key: tuple[str, ...]) -> bool:
+    """One-way check on two path keys from :func:`_path_key`.
+
+    Returns:
+        True when *key* equals *folder_key* or lies inside it; ``()`` (``.``)
+        contains every key.
+    """
+    return key[: len(folder_key)] == folder_key
+
+
 def _read_script_dirs(
     toml_data: dict[str, object], project_dir: str, auto_dirs: list[str]
 ) -> list[str]:

@@ -1,8 +1,25 @@
 """Python files outside the folders the checks cover, for PythonToolkit.verify."""
 
+from collections import Counter
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
+from mcp_tools_py.utils.project_config import (
+    _is_inside,
+    _load_pyproject,
+    _path_key,
+    _read_source_dirs,
+    resolve_target_directories,
+)
+from mcp_tools_py.utils.report_counts import plural
 from mcp_tools_py.utils.subprocess_runner import execute_command
+
+LAYOUT_ITEM = "target directories"
+_MAX_GROUPS = 5
+_HINT = (
+    "Name the source folders in [tool.setuptools.packages.find] where, "
+    "or list other code folders in [tool.mcp-tools-py] script-directories."
+)
 
 _GIT_TIMEOUT = 30  # seconds
 
@@ -53,3 +70,55 @@ def list_python_files(project_dir: Path) -> list[str] | None:
     # A set: during a merge, ls-files repeats a conflicted path once per stage.
     paths = sorted({p for p in result.stdout.split("\0") if p})
     return [p for p in paths if _is_listed(project_dir, p)]
+
+
+def _outside_text(paths: list[str]) -> str:
+    """Name the files outside the checked folders, grouped by top folder.
+
+    Returns:
+        ``"N Python files outside: "`` and the groups sorted by name: a folder
+        as ``"<folder>/ (<count>)"``, a root file by its name; the first
+        ``_MAX_GROUPS`` shown, then ``"+K more"``.
+    """
+    groups: Counter[str] = Counter()
+    for path in paths:
+        parts = PurePosixPath(path).parts
+        groups[f"{parts[0]}/" if len(parts) > 1 else parts[0]] += 1
+    names = sorted(groups)
+    shown = [f"{g} ({groups[g]})" if g.endswith("/") else g for g in names]
+    text = ", ".join(shown[:_MAX_GROUPS])
+    if len(names) > _MAX_GROUPS:
+        text += f", +{len(names) - _MAX_GROUPS} more"
+    return f"{plural(len(paths), 'Python file')} outside: {text}"
+
+
+def layout_verify(
+    project_dir: Path,
+) -> tuple[Literal["ok", "warning", "error"], str, str | None]:
+    """Report the folders the checks cover and the Python files outside them.
+
+    The folders are ruff's: source, test and script-directories folders.
+    Without git, only the folders are named.
+
+    Returns:
+        ``(status, message, hint)``: ``error`` when no folder resolves;
+        ``warning`` with a hint when no configured source folder exists but
+        Python files lie outside the folders; else ``ok``.
+    """
+    dirs = resolve_target_directories(str(project_dir), None, "ruff")
+    if isinstance(dirs, str):
+        return "error", dirs, None
+    files = list_python_files(project_dir) or []
+    keys = [_path_key(d) for d in dirs]
+    outside = [f for f in files if not any(_is_inside(_path_key(f), k) for k in keys)]
+    message = ", ".join(dirs)
+    if outside:
+        message += f"; {_outside_text(outside)}"
+    sources = [
+        s
+        for s in _read_source_dirs(_load_pyproject(str(project_dir)), [])
+        if (project_dir / s).is_dir()
+    ]
+    if outside and not sources:
+        return "warning", message, _HINT
+    return "ok", message, None
