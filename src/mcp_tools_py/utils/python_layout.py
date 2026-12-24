@@ -35,8 +35,16 @@ _LS_FILES = [
 ]
 
 
-def _is_listed(project_dir: Path, rel: str) -> bool:
+def _is_listed(
+    project_dir: Path, rel: str, venv_cache: dict[tuple[str, ...], bool]
+) -> bool:
     """Whether rel is outside dotted and venv folders and still on disk.
+
+    Args:
+        project_dir: The project root.
+        rel: A project-relative POSIX path from git.
+        venv_cache: Folder parts mapped to whether the folder holds
+            pyvenv.cfg, so each folder is looked up once per listing.
 
     Returns:
         True when no folder of rel is dotted or holds pyvenv.cfg and the
@@ -46,7 +54,10 @@ def _is_listed(project_dir: Path, rel: str) -> bool:
     if any(folder.startswith(".") for folder in folders):
         return False
     for depth in range(1, len(folders) + 1):
-        if project_dir.joinpath(*folders[:depth], "pyvenv.cfg").is_file():
+        prefix = folders[:depth]
+        if prefix not in venv_cache:
+            venv_cache[prefix] = project_dir.joinpath(*prefix, "pyvenv.cfg").is_file()
+        if venv_cache[prefix]:
             return False
     return (project_dir / rel).is_file()
 
@@ -69,7 +80,8 @@ def list_python_files(project_dir: Path) -> list[str] | None:
         return None
     # A set: during a merge, ls-files repeats a conflicted path once per stage.
     paths = sorted({p for p in result.stdout.split("\0") if p})
-    return [p for p in paths if _is_listed(project_dir, p)]
+    venv_cache: dict[tuple[str, ...], bool] = {}
+    return [p for p in paths if _is_listed(project_dir, p, venv_cache)]
 
 
 def _outside_text(paths: list[str]) -> str:
@@ -110,7 +122,11 @@ def layout_verify(
         return "error", dirs, None
     files = list_python_files(project_dir) or []
     keys = [_path_key(d) for d in dirs]
-    outside = [f for f in files if not any(_is_inside(_path_key(f), k) for k in keys)]
+    outside = [
+        f
+        for f in files
+        if not any(_is_inside(_path_key(f), k, skips_dot_folders=False) for k in keys)
+    ]
     message = ", ".join(dirs)
     if outside:
         message += f"; {_outside_text(outside)}"

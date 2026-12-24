@@ -652,15 +652,22 @@ def test_pytest_config_problem_none(tmp_path: Path, files: dict[str, str]) -> No
 
 
 @pytest.mark.parametrize(
-    ("path", "folder", "expected"),
+    ("path", "folder", "skips_dot_folders", "expected"),
     [
-        ("src", "src", True),
-        ("src/pkg/a.py", "src", True),
-        ("srcx", "src", False),
-        ("tools/a.py", ".", True),
-        ("src", "src/pkg", False),
+        ("src", "src", False, True),
+        ("src/pkg/a.py", "src", False, True),
+        ("srcx", "src", False, False),
+        ("tools/a.py", ".", False, True),
+        ("src", "src/pkg", False, False),
+        ("src/.hidden/a.py", "src", False, True),
+        ("src/.hidden/a.py", "src", True, False),
     ],
 )
-def test_is_inside(path: str, folder: str, expected: bool) -> None:
-    """A key is inside an equal or enclosing folder key; ``.`` holds every key."""
-    assert _is_inside(_path_key(path), _path_key(folder)) is expected
+def test_is_inside(
+    path: str, folder: str, skips_dot_folders: bool, expected: bool
+) -> None:
+    """A key is inside an equal or enclosing folder key; ``.`` holds every key.
+
+    With skips_dot_folders, a dotted part below the folder is not covered.
+    """
+    assert _is_inside(_path_key(path), _path_key(folder), skips_dot_folders) is expected

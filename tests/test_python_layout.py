@@ -104,6 +104,24 @@ def test_src_and_tools_is_ok_and_names_outside_files(tmp_path: Path) -> None:
 
 
 @needs_git
+def test_venv_files_are_not_reported_outside(tmp_path: Path) -> None:
+    """Files in a folder holding pyvenv.cfg, and below it, are not outside files."""
+    _git(tmp_path, "init")
+    _write(tmp_path, "pyproject.toml", _SRC_PYPROJECT)
+    _write(tmp_path, "src/pkg/a.py")
+    _write(tmp_path, "env/pyvenv.cfg", "home = /usr/bin\n")
+    _write(tmp_path, "env/lib/x.py")
+    _write(tmp_path, "env/lib/site/y.py")
+    _write(tmp_path, "tools/b.py")
+
+    assert layout_verify(tmp_path) == (
+        "ok",
+        "src; 1 Python file outside: tools/ (1)",
+        None,
+    )
+
+
+@needs_git
 def test_script_directories_are_covered(tmp_path: Path) -> None:
     """Folders in script-directories are listed and cover their files."""
     _git(tmp_path, "init")
