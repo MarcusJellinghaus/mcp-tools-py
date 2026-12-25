@@ -51,8 +51,8 @@ dependencies = [
     "bandit>=1.7.5",
     "black>=26.5.1",
     "isort>=9.0.1",
-    # >=0.33.3: first version whose pytest plugin survives -p no:cacheprovider (tach PR #908).
-    "tach>=0.33.3",
+    # >=0.34.0: first version whose pytest plugin loads in pytest 9.1 (startdir hook argument removed)
+    "tach>=0.34.0",
     "mcp-coder-utils"
 ]
 

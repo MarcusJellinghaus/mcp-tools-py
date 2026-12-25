@@ -31,7 +31,11 @@ _SLOW_TESTS = (
     "def test_slow():\n    pass\n"
 )
 _needs_pytest_9 = pytest.mark.skipif(
-    pytest.version_tuple < (9,), reason="pytest 9 checks -m names and [tool.pytest]"
+    pytest.version_tuple < (9,), reason="pytest 9 checks -m syntax and [tool.pytest]"
+)
+_needs_name_check = pytest.mark.skipif(
+    pytest.version_tuple < (9, 2),
+    reason="pytest 9.2 rejects unregistered -m names under --strict-markers",
 )
 
 
@@ -106,7 +110,7 @@ def test_unregistered_name_without_strict_exits_5_with_hint(tmp_path: Path) -> N
 
 
 @pytest.mark.integration
-@_needs_pytest_9
+@_needs_name_check
 def test_unregistered_name_with_strict_shows_pytest_line_and_hint(
     tmp_path: Path,
 ) -> None:
@@ -123,7 +127,7 @@ def test_unregistered_name_with_strict_shows_pytest_line_and_hint(
 
 
 @pytest.mark.integration
-@_needs_pytest_9
+@_needs_name_check
 def test_unregistered_name_with_strict_under_xdist(tmp_path: Path) -> None:
     relays = _xdist_relays_usage_errors()
     project = _project(
