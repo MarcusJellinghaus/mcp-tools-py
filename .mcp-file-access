@@ -6,3 +6,4 @@ read-only   /.mcp.macos.json
 read-only   /.claude/settings.json
 read-only   /.claude/settings.local.json
 read-write  /.scratch/
+read-only   /.mcp.linux.json
