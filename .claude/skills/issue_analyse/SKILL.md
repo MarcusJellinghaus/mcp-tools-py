@@ -1,6 +1,6 @@
 ---
 description: Analyse GitHub issue requirements, feasibility, and implementation approaches
-argument-hint: "<issue-number>"
+argument-hint: "<issue-number> [--repo owner/repo]"
 allowed-tools:
   - mcp__mcp-workspace__github_issue_view
   - mcp__mcp-workspace__git
@@ -22,6 +22,18 @@ If no issue number is provided:
 Fetch the issue using `mcp__mcp-workspace__github_issue_view`.
 
 **Read linked issues first.** If the issue points to an epic, design doc, dependencies, or sibling issues, read those before analysing — it may not be self-contained, and any "read first" note is mandatory.
+
+## Cross-repo
+
+Applies when `--repo owner/repo` is given in `$ARGUMENTS` or in the launch prompt:
+
+- Resolve it as in the "Cross-Repo Issues" section of `.claude/skills/issue_approve/SKILL.md`.
+- Read the issue with `reference_name`.
+- Read the other repo's code with `mcp__mcp-workspace__list_reference_directory`,
+  `mcp__mcp-workspace__read_reference_file`, `mcp__mcp-workspace__search_reference_files`,
+  and `mcp__mcp-workspace__git` with `reference_name`.
+- Probes run only in this workspace, so label cross-repo findings analytical.
+- Base-branch check: `mcp__mcp-workspace__git` command `ls_remote` with `reference_name`.
 
 ## Instructions
 
@@ -55,3 +67,15 @@ If the issue contains a `### Base Branch` section:
 - Potential implementation approaches
 - Questions that need clarification
 - Impact on existing code
+- Measure before deciding: a question that rests on runtime behaviour (speed, startup time,
+  resource use) gets a scratch test that times every variant inside one serial run — parallel
+  runs are noisy. Report what was measured; if it could not be measured, say so.
+- New dependency for its own implement run: if the issue adds a package, extra or system
+  library that its own tests need on CI or build executors, report a dependency finding
+  ("needs a dependency its own implement run lacks").
+- Timing assertions: a test with a time bound asserts it only in serial runs (not inside
+  parallel workers), and without coverage instrumentation or with headroom for it; its
+  functional checks always run.
+- Sibling code named in the text: each symbol, column or module the issue uses from an
+  **open** sibling issue makes that sibling a native blocker ("Blocked by"), not just a
+  mention. From a merged sibling, check that its code is on the base branch.

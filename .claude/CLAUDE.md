@@ -32,7 +32,7 @@ If you can't name the gap, use the MCP tool. Exempt: the approved commands under
 
 **Protected files** (`.mcp*.json`, `.claude/settings*.json`, `.mcp-file-access`): MCP refuses writes to them by design. Stop and ask the user to edit the file — a refusal is not a gap, so never fall back to Edit/Write, Bash or PowerShell.
 
-**No session scratchpad.** MCP tools can't write outside the project. Temporary files go in `.scratch/`.
+**No session scratchpad.** MCP tools can't write outside the project. Temporary files go in `.scratch/`. Other sessions may share this folder: name your files by issue or topic, and delete only the files you wrote (`delete_this_file`) or a `.scratch/` subfolder you created (`delete_directory(<subfolder>, recursive=True)`) — never `.scratch/` itself. The user deletes `.scratch/` by hand, when no session runs in this folder. Exception to the clean-up: `.scratch/logs/` (analysis logs, `/epic_run` journals) is kept. No session deletes anything there.
 
 ### Tool mapping
 
@@ -51,6 +51,7 @@ If you can't name the gap, use the MCP tool. Exempt: the approved commands under
 | List reference dir | `mcp__mcp-workspace__list_reference_directory` |
 | Get reference projects | `mcp__mcp-workspace__get_reference_projects` |
 | Search reference files | `mcp__mcp-workspace__search_reference_files` |
+| Copy files from a reference project | `mcp__mcp-workspace__copy_reference_files` |
 | Get base branch | `mcp__mcp-workspace__get_base_branch` |
 | Check file size | `mcp__mcp-workspace__check_file_size` |
 | Check branch status | `mcp__mcp-workspace__check_branch_status` |
@@ -80,6 +81,7 @@ If you can't name the gap, use the MCP tool. Exempt: the approved commands under
 | Comment on GitHub issue | `mcp__mcp-workspace__github_issue_comment` |
 | Set issue workflow status | `mcp__mcp-workspace__github_issue_set_status` |
 | Sub-issues (list, link, unlink) | `mcp__mcp-workspace__github_subissue_list`, `github_subissue_add`, `github_subissue_remove` |
+| Issue blocked-by links (add, remove) | `mcp__mcp-workspace__github_issue_blocked_by_add`, `github_issue_blocked_by_remove` |
 | Create GitHub PR | `mcp__mcp-workspace__github_pr_create` |
 | Reply to / resolve PR review comment | `mcp__mcp-workspace__github_review_comment_reply`, `github_review_thread_resolve` |
 | List GitHub labels | `mcp__mcp-workspace__github_label_list` |
@@ -131,11 +133,11 @@ When debugging test failures, add `"-v", "-s", "--tb=short"` to extra_args.
 Don't assert Python behaviour you haven't run. Probe it:
 
 ```python
-mcp__mcp-workspace__save_file(".scratch/test_probe.py", ...)
-mcp__mcp-tools-py__run_pytest_check(extra_args=["-p", "no:cacheprovider", ".scratch/test_probe.py"])
+mcp__mcp-workspace__save_file(".scratch/test_probe_<issue or topic>.py", ...)
+mcp__mcp-tools-py__run_pytest_check(extra_args=["-p", "no:cacheprovider", ".scratch/test_probe_<issue or topic>.py"])
 ```
 
-A path argument scopes the run, so a probe costs seconds. Delete when done — `delete_directory(".scratch", recursive=True)`; CI still blocks any PR carrying one. `.scratch/` is gitignored; the `read-write /.scratch/` rule in `.mcp-file-access` keeps it writable for the MCP file tools.
+A path argument scopes the run, so a probe costs seconds. Delete your probe file when done (`delete_this_file`); CI still blocks any PR carrying one. `.scratch/` is gitignored; the `read-write /.scratch/` rule in `.mcp-file-access` keeps it writable for the MCP file tools.
 
 Never use `python -c` via Bash. If you reason instead of running, label the conclusion analytical.
 
@@ -151,7 +153,7 @@ mcp-coder check file-size --max-lines 750
 
 **Status labels:** `github_issue_create` and `github_issue_edit` reject `status-*` labels; use `mcp__mcp-workspace__github_issue_set_status` to change issue workflow status (`from_status` guards the current status; `reference_name` for reference projects).
 
-**Privileged agents:** `commit-pusher`, `issue-updater` and `issue-approver` each carry a frontmatter `PreToolUse` hook that allows their extra tools without a prompt — `git_commit` and `git_push` for `commit-pusher`, `github_issue_edit` for `issue-updater`, `github_issue_set_status` for `issue-approver`. No `bypassPermissions`. Frontmatter hooks are skipped in untrusted folders and under `-p` → there the tools prompt (interactive) or are denied (`-p`). That is an ergonomics device, not access control — any session can launch them. None of the three has `Bash`. Rationale and limits: `docs/repository-setup/agent-permissions.md` in the mcp-coder repository.
+**Privileged agents:** `commit-pusher`, `issue-updater`, `issue-approver` and `epic-run-operator` each carry a frontmatter `PreToolUse` hook that allows their extra tools without a prompt — `git_commit` and `git_push` for `commit-pusher`, `github_issue_edit` for `issue-updater`, `github_issue_set_status` for `issue-approver`, `Bash` (only `mcp-coder gh-tool merge-pr <N>`, optionally with `--repo`, redirected to its log file), `git_branch`, `git_branch_delete` and `github_issue_set_status` for `epic-run-operator` (the `mcp-coder gh-tool epic-run-hook` command). No `bypassPermissions`. Frontmatter hooks are skipped in untrusted folders and under `-p` → there the tools prompt (interactive) or are denied (`-p`). That is an ergonomics device, not access control — any session can launch them. Only `epic-run-operator` has `Bash`, limited by its hook command to one command. Rationale and limits: `docs/repository-setup/agent-permissions.md` in the mcp-coder repository.
 
 **Compact diff:** use `mcp__mcp-workspace__git` for code review. Has compact diff built-in with exclude pattern support.
 
@@ -163,11 +165,23 @@ mcp-coder check file-size --max-lines 750
 
 **Pull requests:** no "Generated with Claude Code" footer. Keep descriptions concise.
 
+## Jenkins builds
+
+- Follow one issue's builds live until something needs a look: `/jenkins_watch <issue>` (runs `mcp-coder watch --output …` from the tool env in the background; a Monitor on `mcp-coder watch --follow` reports each new build and status change in the chat; logs go to `.scratch/jenkins_watch_<issue or all>_<date>/`, deleted when the watch ends).
+
 ## Writing style
 
 Before sending, cut any sentence that doesn't tell the reader something new or change what they do next — chat, commits, PRs, docs, comments, skill output alike. No pleasantries, no hedging, no filler opens or closes; hedge only when the uncertainty changes the action. Stay readable: short clauses or arrow chains over dense paragraphs; lead with the outcome.
 
 Don't restate investigation the tool calls already show (file reads, searches, test runs). In chat, give the conclusion and the decision points only — not a narrated walkthrough of how you got there.
+
+**Chat answers: short and plain.** Aim for one screen.
+- First line answers the question asked, in plain words.
+- Explain *what it does* and *why it matters*, not where it lives. File paths, line numbers, function names and contract IDs only when I need them to act.
+- One recommendation, not a menu. Options only when the choice is really mine — at most three, one line each.
+- A three-line example beats a table or a paragraph.
+- Detail goes into the issue, plan or file, not the chat.
+- Before sending: would someone who hasn't seen the code follow it? If not, cut and simplify.
 
 Code comments and docstrings, tests included, say what the code does and why it must stay that way — not what changed or which issue changed it; that belongs in the commit message.
 
@@ -182,6 +196,8 @@ Never use the AskUserQuestion tool. Ask questions as plain text in the chat.
 ## Obsidian knowledge base
 
 Shared knowledge base across my repos (`obsidian-dev-wiki`), via the `obsidian-wiki` MCP server.
+
+Automated runs (headless `mcp-coder` steps, bots) have no wiki: skip it there. Its absence is not an MCP outage.
 
 **Read at the start of non-trivial work:** `Home.md` (index), the `Repos/<current repo>.md` note, and any `Processes/` or `Technologies/` note matching the task. If a process note covers the task, follow it rather than improvising.
 

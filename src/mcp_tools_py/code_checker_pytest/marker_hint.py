@@ -19,7 +19,7 @@ BUILTIN_MARKERS = frozenset(
     }
 )
 STRICT_SUGGESTION = (
-    "To have pytest reject unknown -m names (pytest 9+), turn on strict markers in "
+    "To have pytest reject unknown -m names (pytest 9.2+), turn on strict markers in "
     "the project config (--strict-markers in addopts, or strict_markers = true); "
     "tests carrying unregistered marks then fail collection."
 )
