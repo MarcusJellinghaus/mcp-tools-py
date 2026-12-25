@@ -7,10 +7,8 @@ from mcp_tools_py.formatter.models import FormatterResult
 from mcp_tools_py.formatter.runner import resolve_steps, step_tool, validate_steps
 from mcp_tools_py.formatter.runner import run_format_code as _run_format_code
 from mcp_tools_py.log_utils import log_function_call
-from mcp_tools_py.utils.project_config import (
-    check_line_length_conflicts,
-    resolve_target_directories,
-)
+from mcp_tools_py.utils.line_length_config import check_line_length_conflicts
+from mcp_tools_py.utils.project_config import resolve_target_directories
 
 if TYPE_CHECKING:
     from mcp_tools_py.utils.mcp_protocols import FastMCPProtocol

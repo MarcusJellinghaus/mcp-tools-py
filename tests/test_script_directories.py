@@ -198,10 +198,64 @@ def test_scripts_alone(tmp_path: Path) -> None:
     assert "No target directories found" in vulture
 
 
+_COVERED_CASES = [
+    pytest.param(["tests"], ["."], ["tests"], ["."], id="flat"),
+    pytest.param(["tests", "."], ["tests"], ["."], ["."], id="flat-reversed"),
+    pytest.param([".", "."], ["."], ["."], ["."], id="duplicate"),
+    pytest.param(
+        ["src", "src/pkg/tests"],
+        ["src"],
+        ["src/pkg/tests"],
+        ["src"],
+        id="nested-tests",
+    ),
+]
+
+
+@pytest.mark.parametrize("tool", ["mypy", "bandit"])
+@pytest.mark.parametrize(("dirs", "where", "testpaths", "expected"), _COVERED_CASES)
+def test_covered_folder_is_dropped(
+    tmp_path: Path,
+    tool: TargetTool,
+    dirs: list[str],
+    where: list[str],
+    testpaths: list[str],
+    expected: list[str],
+) -> None:
+    project_dir = _project(tmp_path, dirs=dirs, where=where, testpaths=testpaths)
+
+    assert resolve_target_directories(project_dir, None, tool) == expected
+
+
+@pytest.mark.parametrize(
+    ("tool", "expected"),
+    [("mypy", [".", ".tests"]), ("bandit", ["."])],
+)
+def test_dot_folder_is_covered_only_for_bandit(
+    tmp_path: Path, tool: TargetTool, expected: list[str]
+) -> None:
+    project_dir = _project(
+        tmp_path, dirs=[".", ".tests"], where=["."], testpaths=[".tests"]
+    )
+
+    assert resolve_target_directories(project_dir, None, tool) == expected
+
+
+@pytest.mark.parametrize("tool", ["formatter", "ruff", "pylint", "vulture"])
+def test_other_tools_keep_overlapping_folders(tmp_path: Path, tool: TargetTool) -> None:
+    project_dir = _project(tmp_path, dirs=["tests"], where=["tests"], testpaths=["."])
+
+    assert resolve_target_directories(project_dir, None, tool) == ["tests", "."]
+
+
 def test_explicit_list_wins(tmp_path: Path) -> None:
     project_dir = _project(tmp_path, _scripts("tools"))
 
     assert resolve_target_directories(project_dir, ["x"], "mypy") == ["x"]
+    assert resolve_target_directories(project_dir, [".", "tests"], "mypy") == [
+        ".",
+        "tests",
+    ]
 
 
 def test_invalid_toml_is_error(tmp_path: Path) -> None:

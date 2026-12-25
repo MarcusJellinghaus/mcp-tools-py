@@ -10,6 +10,7 @@ from mcp_tools_py.code_checker_mypy import get_mypy_prompt, run_mypy_check
 from mcp_tools_py.code_checker_mypy.reporting import MYPY_FAILURE_PREFIX
 from mcp_tools_py.server import ToolServer
 from mcp_tools_py.toolkit import PythonToolkit
+from mcp_tools_py.utils.project_config import resolve_target_directories
 
 _EARLY_STOP = "mypy exited with code 2, more errors may appear after these are fixed"
 
@@ -300,6 +301,35 @@ def test_mypy_found_twice_reports_early_stop(tmp_path: Path) -> None:
     )
     assert counts_only is not None
     assert "Source file found twice" in counts_only
+
+
+def test_flat_layout_reports_type_errors(tmp_path: Path) -> None:
+    """With `where = ["."]` the auto-detected folders don't make mypy stop."""
+    _write_files(
+        tmp_path,
+        {
+            "pyproject.toml": (
+                '[tool.setuptools.packages.find]\nwhere = ["."]\n\n[tool.mypy]\n'
+            ),
+            "tests/test_a.py": 'x: int = "a"\n',
+        },
+    )
+    project_dir = str(tmp_path)
+
+    dirs = resolve_target_directories(project_dir, None, "mypy")
+    assert isinstance(dirs, list)
+    assert dirs == ["."]
+
+    result = run_mypy_check(
+        project_dir=project_dir,
+        python_executable=sys.executable,
+        target_directories=dirs,
+    )
+
+    assert result.return_code == 1
+    assert result.error is None
+    assert "assignment" in {msg.code for msg in result.messages}
+    assert not any("Duplicate module" in msg.message for msg in result.messages)
 
 
 def test_mypy_crash_at_import_is_an_error(tmp_path: Path) -> None:

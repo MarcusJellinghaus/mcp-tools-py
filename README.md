@@ -54,6 +54,8 @@ check, ruff fix, bandit, vulture, and `run_format_code`) auto-detect directories
   ruff fix, pylint and mypy only; not vulture or bandit). See
   [docs/pyproject-configuration.md](docs/pyproject-configuration.md#toolmcp-tools-py-script-directories--extra-code-folders)
 
+mypy and bandit drop folders already covered by another one (e.g. `tests` under `.`).
+
 `run_deptry_check` auto-detects source directories only, excluding test paths.
 
 Only source and test directories that actually exist on disk are included. If none
