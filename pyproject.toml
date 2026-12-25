@@ -17,6 +17,14 @@ classifiers = [
     "Intended Audience :: Developers",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
+# Version rules for runtime dependencies:
+# - Raise a minimum only for a feature this repo uses or a security fix
+#   (Dependabot alerts), with a one-line reason next to it.
+# - No upper limits, except for a known break (with a comment).
+# - Sibling packages (mcp-coder-utils, mcp-workspace) have no minimum: they are
+#   installed from GitHub HEAD ([tool.mcp-coder.install-from-github]).
+# - Exact versions and hashes belong in .github/requirements/, never here.
+# Check the minimums: Actions -> Python CI -> Run workflow -> lowest-deps: true.
 dependencies = [
     "pathspec>=0.12.1",
     # <2.0.0: mcp 2.x drops mcp.server.fastmcp (FastMCP -> MCPServer). See #216.
