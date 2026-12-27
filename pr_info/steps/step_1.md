@@ -20,19 +20,21 @@ commit: tests + implementation + `docs/upgrade-notes.md`, checks passing.
 
 No new functions. `get_pylint_results(...) -> PylintResult` keeps its signature.
 Import `MAX_STDERR_IN_ERROR` from `mcp_tools_py.utils.subprocess_runner` (the
-shim; never `mcp_coder_utils` directly) and `bound_text` from
-`mcp_tools_py.utils.report_budget` (its `keep="tail"` keeps the end of an
-over-long text behind a `[... N lines / M chars omitted ...]` marker).
+shim; never `mcp_coder_utils` directly). The detail is cut with a plain tail
+slice, not `bound_text`: `bound_text` caps each line at 500 characters keeping
+its start, and can drop the last line entirely.
 
 ## HOW
 
-1. Move the `check_tool_missing_error(stderr, "pylint", python_executable)` call
-   out of the `execution_error` branch to right after the timeout branch, run
-   for every result (as `code_checker_mypy/runners.py` does). On a hit return
-   `PylintResult(return_code, [], error=tool_error, workers_note=workers_note)`.
-   The `execution_error` branch keeps its current text.
+1. `check_tool_missing_error(stderr, "pylint", python_executable)` stays in the
+   `execution_error` branch, unchanged, and is also called inside the new
+   could-not-run block (first, before building the could-not-run text). It is
+   NOT run for every result: a valid JSON array without bit 32 is always a
+   result, even when stderr mentions e.g. `No module named pylint_django`. On a
+   hit return `PylintResult(return_code, [], error=tool_error,
+   workers_note=workers_note)`.
 2. Insert the could-not-run block after the debug log and before
-   `parse_pylint_json_output`. Inline, about 10 lines.
+   `parse_pylint_json_output`. Inline, about 12 lines.
 3. `docs/upgrade-notes.md`: new section at the top, directly after the
    `Behaviour changes to check when upgrading. Newest first.` intro and its
    `---`, followed by its own `---` separator, in the style of the existing
@@ -56,8 +58,12 @@ over-long text behind a `[... N lines / M chars omitted ...]` marker).
 ```
 stdout, stderr, rc = result.stdout or "", result.stderr or "", result.return_code
 if not stdout.strip() or rc & 32:
+    tool_error = check_tool_missing_error(stderr, "pylint", python_executable)
+    if tool_error:
+        return PylintResult(rc, [], error=tool_error, workers_note=workers_note)
     detail = stderr.strip() or stdout.strip()
-    detail = bound_text(detail, max_chars=MAX_STDERR_IN_ERROR, keep="tail")
+    if len(detail) > MAX_STDERR_IN_ERROR:
+        detail = "..." + detail[-MAX_STDERR_IN_ERROR:]
     error = f"pylint could not run (exit {rc}): {detail}" if detail else
             f"pylint printed nothing (exit {rc}); an argument in extra_args probably redirected the output (e.g. --output=FILE)."
     return PylintResult(rc, [], error=error, raw_output=stdout or None, workers_note=workers_note)
@@ -84,10 +90,12 @@ One parametrized test, rows `(return_code, stdout, stderr) → expected`:
 | 0 | `""` | `""` | error contains `exit 0` and `extra_args probably redirected` |
 | 4 | `""` | `""` | error contains `exit 4` and the hint |
 | 32 | `"No files to lint"` | `""` | error contains `No files to lint` |
-| 1 | `""` | `"Traceback...\n" + "x" * 2*MAX + "\nRuntimeError: boom"` | error ends with `RuntimeError: boom`, contains `chars omitted` (bound_text's marker) |
+| 1 | `""` | `"Traceback...\n" + "x" * 2*MAX + "\nRuntimeError: boom"` | error ends with `RuntimeError: boom`, contains `: ...` (the truncation marker), not `Traceback` |
+| 1 | `""` | one line: `"a" * 2*MAX + "END_OF_LINE"` (no newline) | error ends with `END_OF_LINE`, contains `...` |
 | 1 | `"[]"` | `""` | no error, no messages |
 | 4 | one W0611 entry as JSON | `""` | no error, one message |
 | 1 | one F0001 entry as JSON | `""` | no error, message id `F0001` |
+| 4 | one W0611 entry as JSON | `"No module named pylint_django"` | no error, one message (tool-missing check not run on a JSON result) |
 
 Plus two small tests in the same file:
 - `stderr="No module named pylint"`, empty stdout, no `execution_error` →
