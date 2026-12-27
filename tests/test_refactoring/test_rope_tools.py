@@ -688,13 +688,8 @@ def test_refactoring_tools_init_stores_timeout(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "result",
     [
-        CommandResult(
-            return_code=-1,
-            stdout="",
-            stderr="",
-            timed_out=True,
-            execution_error="timed out",
-        ),
+        # Same return code as "not tracked": only timed_out tells them apart.
+        CommandResult(return_code=1, stdout="", stderr="", timed_out=True),
         CommandResult(
             return_code=1,
             stdout="",
