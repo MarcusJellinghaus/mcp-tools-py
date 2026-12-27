@@ -21,3 +21,17 @@ tasks
 applied
 applied
 applied
+
+## Round 2 — 2026-12-27
+
+**Findings**:
+
+`pr_info/steps/summary.md:51` — low — The Windows-install fallback says to reuse the `unit-tests` install step as it is. That step includes the `LOWEST_DEPS` env and its `--resolution lowest-direct` branch, which can never run here because the new job is skipped when `lowest-deps` is true. The fallback should name only the `mapfile … | tr -d '\r'` line and the single `uv pip install --system "${SPECS[@]}" ".[dev]"` line, with `shell: bash`.
+
+**Decisions**:
+
+dismiss
+
+**Changes**:
+
+dismiss
