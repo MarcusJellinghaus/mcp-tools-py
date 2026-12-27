@@ -251,7 +251,10 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install dependencies
-        run: uv pip install --system ".[dev]"
+        shell: bash
+        run: |
+          mapfile -t SPECS < <(python tools/read_github_deps.py --specs | tr -d '\r')
+          uv pip install --system "${SPECS[@]}" ".[dev]"
 
       - name: Run unit-tests
         run: pytest -rs -m "not integration"

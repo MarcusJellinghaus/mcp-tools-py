@@ -162,7 +162,7 @@ def run_tests(
         verbosity: Integer for pytest verbosity level (0-3). Default is 2. Higher values provide more detailed output
         extra_args: Optional list of additional pytest arguments. Examples: ['-x', '--no-header', '--durations=10']
         env_vars: Optional dictionary of environment variables to set for the subprocess. Example: {'DEBUG': '1'}
-        venv_bin: Optional bin/Scripts directory to prepend to PATH. This is the directory the interpreter lives in, not a virtual environment root
+        venv_bin: Optional bin/Scripts directory to prepend to PATH. This is the directory holding the interpreter's console scripts, not a virtual environment root
         keep_temp_files: Whether to keep temporary files after execution (useful for debugging failures)
         timeout_seconds: Maximum time in seconds to wait for test execution. Default is 300 seconds
         skip_default_test_folder: When True, do not add `test_folder` to the pytest command (caller already passed test paths via `extra_args`)
@@ -479,7 +479,7 @@ def check_code_with_pytest(
         verbosity: Integer for pytest verbosity level (0-3), default 2. Higher values provide more detailed output
         extra_args: Optional list of additional pytest arguments. Examples: ['-x', '--no-header']
         env_vars: Optional dictionary of environment variables for the subprocess. Example: {'DEBUG': '1', 'PYTHONPATH': '/custom/path'}
-        venv_bin: Optional bin/Scripts directory to prepend to PATH. This is the directory the interpreter lives in, not a virtual environment root
+        venv_bin: Optional bin/Scripts directory to prepend to PATH. This is the directory holding the interpreter's console scripts, not a virtual environment root
         keep_temp_files: Whether to keep temporary files after test execution. Useful for debugging when tests fail
         timeout_seconds: Maximum time in seconds to wait for test execution. Default is 300 seconds
         skip_default_test_folder: When True, do not add `test_folder` to the pytest command (caller already passed test paths via `extra_args`)
