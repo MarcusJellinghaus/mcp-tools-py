@@ -22,3 +22,23 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-27
+
+**Findings**:
+
+`pr_info/steps/step_1.md:60` — medium — The limit `MAX_STDERR_IN_ERROR` is 500, the same as `bound_text`'s per-line cap (`LINE_CHARS`). Two consequences, worked out by reading the code, not by running it: (a) a stderr line longer than 500 characters keeps its start, not its end; (b) a last line longer than about 465 characters is dropped, so the error ends up as only `[... 1 lines / N chars omitted ...]` with no detail. Decision 3 (keep the end, the cause is in the last line) breaks for a long single-line stderr. Pass a `max_chars` that leaves room for at least one capped line plus the marker, or a plain tail slice. Add a TESTS row with one stderr line longer than 500 characters that asserts its last characters are kept.
+`pr_info/steps/step_1.md:29` — medium — The plan moves `check_tool_missing_error` so it runs on every result, including valid JSON results. The check is a substring test for `No module named pylint`, so a stderr that mentions `No module named pylint_django` or similar would replace real findings with "pylint is not installed". This goes against Decision 1 (a valid JSON array without bit 32 is a result), and the issue only asks for the check in the could-not-run path. Run it inside the could-not-run block and the `execution_error` branch instead; the `No module named pylint` TESTS row still passes.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_1.md (around line 60), go back to a plain tail slice of stderr, keeping the last MAX_STDERR_IN_ERROR characters behind a short truncation marker, instead of `bound_text`. bound_text caps each line at 500 characters and keeps the start of a long line, and it can drop the last line entirely, which breaks Decision 3. Update the truncation row of the TESTS table to match. Add a TESTS row where stderr is one line longer than 500 characters, and assert that the line's last characters appear in the error.
+- In pr_info/steps/step_1.md (around line 29), stop running `check_tool_missing_error` on every result. Call it only inside the could-not-run block and the `execution_error` branch, so a valid JSON result without bit 32 is never replaced by "pylint is not installed". Keep the existing `No module named pylint` TESTS row. Add a row where a valid JSON result has stderr mentioning `No module named pylint_django`, and assert that its findings are still reported.
+
+**Changes**:
+
+applied
+applied
+applied
