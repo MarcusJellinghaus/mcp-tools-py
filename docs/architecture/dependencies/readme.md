@@ -32,7 +32,7 @@ Use both — tach for high-level layers with explicit dependencies, import-linte
 ## When to Add New Rules
 
 - **New external dependency** → add import-linter `forbidden` contract to isolate it
-- **New top-level module** → add to `tach.toml` with layer and `depends_on`
+- **New top-level module** → add to `tach.toml` with layer and `depends_on`, and to the `layers` contract in `.importlinter`; both tools fail until it is in both
 - **Two modules must stay independent** → add import-linter `independence` contract
 - **Moving/renaming modules** → update both `tach.toml` and `.importlinter`
 - **After any change** → regenerate visualizations and update `architecture.md` Section 5

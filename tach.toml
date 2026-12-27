@@ -2,6 +2,7 @@
 source_roots = ["src"]
 exact = false
 forbid_circular_dependencies = true
+root_module = "allow"
 
 # Define layers
 [[layers]]
@@ -161,10 +162,63 @@ depends_on = [
 ]
 
 [[modules]]
+path = "mcp_tools_py.toolkit"
+layer = "server"
+depends_on = [
+    { path = "mcp_tools_py.code_checker_pytest" },
+    { path = "mcp_tools_py.formatter" },
+    { path = "mcp_tools_py.toolkit_checks" },
+    { path = "mcp_tools_py.toolkit_pytest" },
+    { path = "mcp_tools_py.toolkit_summaries" },
+    { path = "mcp_tools_py.utils" }
+]
+
+[[modules]]
+path = "mcp_tools_py.toolkit_pytest"
+layer = "server"
+depends_on = [
+    { path = "mcp_tools_py.code_checker_pytest" },
+    { path = "mcp_tools_py.toolkit_checks" },
+    { path = "mcp_tools_py.toolkit_summaries" },
+    { path = "mcp_tools_py.utils" }
+]
+
+[[modules]]
+path = "mcp_tools_py.toolkit_checks"
+layer = "server"
+depends_on = [
+    { path = "mcp_tools_py.code_checker_bandit" },
+    { path = "mcp_tools_py.code_checker_deptry" },
+    { path = "mcp_tools_py.code_checker_lint_imports" },
+    { path = "mcp_tools_py.code_checker_mypy" },
+    { path = "mcp_tools_py.code_checker_pylint" },
+    { path = "mcp_tools_py.code_checker_ruff" },
+    { path = "mcp_tools_py.code_checker_tach" },
+    { path = "mcp_tools_py.code_checker_vulture" },
+    { path = "mcp_tools_py.toolkit_summaries" },
+    { path = "mcp_tools_py.utils" }
+]
+
+[[modules]]
+path = "mcp_tools_py.toolkit_summaries"
+layer = "server"
+depends_on = [
+    { path = "mcp_tools_py.utils" }
+]
+
+[[modules]]
 path = "mcp_tools_py.main"
 layer = "entry_point"
 depends_on = [
+    { path = "<root>" },
     { path = "mcp_tools_py.server" }
+]
+
+[[modules]]
+path = "mcp_tools_py.__main__"
+layer = "entry_point"
+depends_on = [
+    { path = "mcp_tools_py.main" }
 ]
 
 [[modules]]
