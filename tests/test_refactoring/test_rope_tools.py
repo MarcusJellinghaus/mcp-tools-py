@@ -8,6 +8,8 @@ import pytest
 
 from mcp_tools_py.refactoring.rope_tools import (
     _build_ignored_resources,
+    _is_git_repo,
+    _is_git_tracked,
     _module_dotted,
     move_module,
     move_symbol,
@@ -681,3 +683,35 @@ def test_refactoring_tools_init_stores_timeout(tmp_path: Path) -> None:
     )
     tools = RefactoringTools(context, timeout=60)
     assert tools._timeout == 60  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        CommandResult(
+            return_code=-1,
+            stdout="",
+            stderr="",
+            timed_out=True,
+            execution_error="timed out",
+        ),
+        CommandResult(
+            return_code=1,
+            stdout="",
+            stderr="",
+            timed_out=False,
+            execution_error="FileNotFoundError: git",
+        ),
+    ],
+    ids=["timeout", "git-missing"],
+)
+def test_git_helpers_when_git_check_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: CommandResult
+) -> None:
+    """A failed git check means "no repo" but "assume tracked"."""
+    monkeypatch.setattr(
+        "mcp_tools_py.refactoring.rope_tools.execute_command",
+        lambda *_a, **_k: result,
+    )
+    assert _is_git_repo(tmp_path) is False
+    assert _is_git_tracked(tmp_path, "x.py") is True
