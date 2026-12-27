@@ -12,6 +12,8 @@ This MCP server enables AI assistants like Claude (via Claude Desktop), VSCode w
 
 **Scope:** This server covers Python projects only. Support for other languages can be provided through separate, dedicated MCP servers with similar functionality.
 
+**New to these checks?** [Python Best Practices for Development with LLMs](docs/python-best-practices/README.md) explains which ones to use, why, and when to run them.
+
 **Why a dedicated MCP server instead of bash access?**
 
 A general-purpose bash MCP tool allows more flexibility, but at the expense of less control. This server takes a more focused approach:

@@ -19,9 +19,9 @@ Complete documentation for MCP Tools Py.
 - **[User Configuration](user-config.md)** — `[mcp_tools_py]` in `~/.mcp_coder/config.toml`: `pytest_workers` and `pylint_workers`, how `-n auto` and pylint's `--jobs` are sized
 - **[Upgrade Notes](upgrade-notes.md)** — Behaviour changes to check when upgrading
 
-### Setup & Configuration (Planned)
+### Python Best Practices
 
-- **Repository Setup** *(planned)* — CI workflows, architecture enforcement, development tools, MCP client configuration
+- **[Python Best Practices for Development with LLMs](python-best-practices/README.md)** — Which checks to use, why, and when to run them: maturity levels, tools and their configuration, CI and repository settings
 
 ---
 
