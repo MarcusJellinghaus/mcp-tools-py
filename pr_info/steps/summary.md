@@ -51,8 +51,12 @@ The Windows install and the suite on 3.14 are not tested locally; the first CI r
 - Windows install fails → use the install step of `unit-tests` with `shell: bash`, and strip
   the Windows line endings: `mapfile -t SPECS < <(python tools/read_github_deps.py --specs | tr -d '\r')`.
 - Unit tests fail on 3.14 → fix `src` or `tests` in this PR.
+- Unit tests fail on Windows → fix the cause in `src` or `tests` in this PR, or skip the test
+  with a stated reason (`pytest.mark.skipif(sys.platform == "win32", reason=...)`) and open a
+  follow-up issue.
 - A dependency has no package for 3.14 → use `"3.13"` (row name `unit-tests-py313`) and say so
-  in the PR description.
+  in the PR description. Also change 3.14 to 3.13 in the `ci.yml` header comment and job
+  comment, and in the `architecture.md` and `CONTRIBUTING.md` lines added in step 2.
 - PR description: the new checks block a merge only after the user adds `unit-tests-windows`
   and `unit-tests-py314` to the required checks in the GitHub settings.
 
