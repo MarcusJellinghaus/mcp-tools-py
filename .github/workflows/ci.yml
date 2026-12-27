@@ -94,7 +94,7 @@ jobs:
         check:
           - {name: "ruff-format", cmd: "ruff version && ruff format --check src tests tools"}
           - {name: "ruff", cmd: "ruff version && ruff check src tests tools"}
-          - {name: "mypy", cmd: "mypy --version && mypy --strict src tests"}
+          - {name: "mypy", cmd: "mypy --version && mypy --strict src tests && mypy --strict --platform win32 src tests"}
           - {name: "file-size", cmd: "mcp-coder check file-size --max-lines 750 --allowlist-file .large-files-allowlist"}
           - {name: "no-url-deps", cmd: "python tools/check_no_url_deps.py"}
           - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && lint-imports"}

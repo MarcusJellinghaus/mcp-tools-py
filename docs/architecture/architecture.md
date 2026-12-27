@@ -298,7 +298,7 @@ See [dependencies/readme.md](dependencies/readme.md) for tool comparison, curren
 ### CI Pipeline
 
 `.github/workflows/ci.yml`, laid out as in mcp_coder:
-- **push-checks** (every push, not again on the PR): ruff-format, ruff, mypy, file-size, no-url-deps, import-linter, vulture, pylint (configured in `pyproject.toml`, incl. `R0401`; `--jobs 0`)
+- **push-checks** (every push, not again on the PR): ruff-format, ruff, mypy (twice: Linux and --platform win32), file-size, no-url-deps, import-linter, vulture, pylint (configured in `pyproject.toml`, incl. `R0401`; `--jobs 0`)
 - **pr-checks** (PR, main push, dispatch): tach, deptry
 - **unit-tests** and **integration-tests** (push and PR): pytest with `--cov`; unit-tests also runs the startup-budget test alone (`-n 0`)
 - **coverage** (PR and main push): combines both runs, diff-cover on PRs, badge on main. Reporting only, never a gate
