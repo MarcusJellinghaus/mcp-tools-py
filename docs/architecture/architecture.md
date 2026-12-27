@@ -115,10 +115,13 @@ See `pyproject.toml` for version constraints.
 ```
 ┌─────────────────────────────────────────────────────┐
 │  Entry Point Layer                                  │
+│  ├── mcp_tools_py.__main__                          │
 │  └── mcp_tools_py.main                              │
 ├─────────────────────────────────────────────────────┤
 │  Server Layer                                       │
-│  └── mcp_tools_py.server                            │
+│  ├── mcp_tools_py.server                            │
+│  └── Toolkit: toolkit, toolkit_pytest,              │
+│      toolkit_checks, toolkit_summaries              │
 ├─────────────────────────────────────────────────────┤
 │  Tool Implementation Layer                          │
 │  ├── Registrars: checker_tools, formatter,          │
@@ -136,6 +139,7 @@ See `pyproject.toml` for version constraints.
 
 **Dependency Rules** (enforced by `tach.toml` and `.importlinter`):
 - Each layer may only depend on layers below it
+- `main` and `server` never import the toolkit (`server-toolkit-separation` contract); import-linter puts the toolkit below `server`, in the order `toolkit` → `toolkit_pytest` → `toolkit_checks` → `toolkit_summaries`, each importing only downward. tach keeps the toolkit in the server layer
 - `checker_tools` depends on the `code_checker_*` packages, never the reverse; the other registrars (`formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) depend on none of them
 - Checker modules may NOT depend on each other
 - `utils` may NOT depend on anything above it: the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) or `server`
@@ -165,7 +169,9 @@ registrar modules: `code_checker_ruff` backs two of them, `ruff_check_tool.py` a
 ### Module Overview
 
 - **`main.py`** — CLI entry point: argument parsing (`argparse`), logging setup, the startup line with every parameter, server creation, the environment line
+- **`__main__.py`** — `python -m mcp_tools_py`; calls `main.main`
 - **`server.py`** — `ToolServer`: creates the FastMCP instance, wraps it in `GuardedMCP`, builds the one `ToolContext`, and delegates registration to six registrars that each take it — `CheckerTools`, `FormatterTools`, `RefactoringTools`, `UtilityTools`, `InspectTools`, `LibrarySearchTools`. Exposes 19 tools total (10 checker + 1 formatter + 5 refactoring + 1 utility + 1 inspection + 1 library search). `log_environment(context)` logs, once at startup and outside `ToolServer`, the resolved interpreters and how each was found, their Python versions (own interpreter → `pyvenv.cfg` → 2 s `-I` subprocess), and the test folders in effect
+- **`toolkit*.py`** — the toolkit mcp-coder loads through the `mcp_coder.toolkits` entry point: `toolkit` (`PythonToolkit`: actions and verify), `toolkit_pytest` (the `test` action's pytest runs), `toolkit_checks` (the check action's other tool runners), `toolkit_summaries` (one-line error and timeout summaries); built on the `code_checker_*` packages, never imported by `server` or `main`
 - **`checker_tools/`** — `CheckerTools`: registers the 10 checker MCP tools, one `<tool>_tool.py` module each
 - **`formatter/`** — `FormatterTools`: registers `run_format_code`; `black_runner.py`, `isort_runner.py` and `ruff_runner.py` (`ruff_format`, `ruff_imports`) sequenced by `runner.py`, which also resolves the default steps; shared binary lookup, output and version helpers in `common.py`
 - **`refactoring/`** — `RefactoringTools`: registers 5 refactoring MCP tools (`list_symbols`, `find_references`, `move_symbol`, `rename_symbol`, `move_module`) powered by jedi and rope
@@ -287,7 +293,7 @@ See [dependencies/readme.md](dependencies/readme.md) for tool comparison, curren
 | pylint `R0401` | `pyproject.toml` | Circular import detection (`cyclic-import`) |
 | vulture | `vulture_whitelist.py` | Dead code detection |
 
-`.importlinter` holds four contracts: the layer contract, a forbidden-imports contract keeping `utils` free of imports from the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) and `server`, `mcp_coder_utils_isolation`, which confines `mcp_coder_utils` imports to the four shim modules (`log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py`, `utils/user_app_data.py`), and `target-scripts-stdlib-only`, which keeps `utils/target_scripts/` free of every project import. The `ignore_imports` of `mcp_coder_utils_isolation` exempt the four shims plus `toolkit`, `toolkit_checks`, `toolkit_pytest` and `toolkit_summaries`, which import `mcp_coder_utils` directly.
+`.importlinter` holds five contracts: the layer contract, which is exhaustive (every direct child module of `mcp_tools_py` must be in a layer), `server-toolkit-separation`, which keeps `main` and `server` free of imports from the four toolkit modules, a forbidden-imports contract keeping `utils` free of imports from the `code_checker_*` packages, the registrars (`checker_tools`, `formatter`, `refactoring`, `utility_tools`, `inspect_library`, `library_search`) and `server`, `mcp_coder_utils_isolation`, which confines `mcp_coder_utils` imports to the four shim modules (`log_utils`, `utils/file_utils.py`, `utils/subprocess_runner.py`, `utils/user_app_data.py`), and `target-scripts-stdlib-only`, which keeps `utils/target_scripts/` free of every project import. The `ignore_imports` of `mcp_coder_utils_isolation` exempt the four shims plus `toolkit`, `toolkit_checks`, `toolkit_pytest` and `toolkit_summaries`, which import `mcp_coder_utils` directly. tach's `root_module = "allow"` makes tach fail on a module without an entry in `tach.toml`.
 
 ### CI Pipeline
 
