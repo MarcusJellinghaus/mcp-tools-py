@@ -9,6 +9,7 @@ from mcp_tools_py.code_checker_pylint.parsers import parse_pylint_json_output
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT
 from mcp_tools_py.utils.subprocess_runner import (
+    MAX_STDERR_IN_ERROR,
     check_tool_missing_error,
     execute_command,
     truncate_stderr,
@@ -154,6 +155,34 @@ def get_pylint_results(
     )
 
     raw_output = subprocess_result.stdout
+    stdout = raw_output or ""
+    stderr = subprocess_result.stderr or ""
+    return_code = subprocess_result.return_code
+
+    # pylint could not run: no output at all, or the usage-error bit 32 set
+    if not stdout.strip() or return_code & 32:
+        tool_error = check_tool_missing_error(stderr, "pylint", python_executable)
+        if tool_error:
+            return PylintResult(
+                return_code, [], error=tool_error, workers_note=workers_note
+            )
+        # Keep the end: a traceback names its cause in the last line
+        detail = stderr.strip() or stdout.strip()
+        if len(detail) > MAX_STDERR_IN_ERROR:
+            detail = "..." + detail[-MAX_STDERR_IN_ERROR:]
+        error = (
+            f"pylint could not run (exit {return_code}): {detail}"
+            if detail
+            else f"pylint printed nothing (exit {return_code}); an argument in "
+            "extra_args probably redirected the output (e.g. --output=FILE)."
+        )
+        return PylintResult(
+            return_code,
+            [],
+            error=error,
+            raw_output=raw_output or None,
+            workers_note=workers_note,
+        )
 
     # Parse pylint output from JSON
     messages, parse_error = parse_pylint_json_output(raw_output)

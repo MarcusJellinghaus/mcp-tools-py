@@ -5,9 +5,12 @@ from pathlib import Path
 import pytest
 from mcp_coder_utils.toolkit import ActionRequest
 
+from mcp_tools_py import toolkit_checks
 from mcp_tools_py.code_checker_mypy.models import MypyResult
 from mcp_tools_py.code_checker_pylint.models import PylintMessage, PylintResult
 from mcp_tools_py.toolkit import PythonToolkit
+from mcp_tools_py.utils.python_environment import PythonEnvironment
+from mcp_tools_py.utils.tool_context import ToolContext
 from tests.test_toolkit_check import (
     _CLEAN_SRC,
     _FULL_CLEAN_SUFFIX,
@@ -125,3 +128,17 @@ class TestRunCheckPylintWorkersNote:
     ) -> None:
         part = _pylint_summary_part(tmp_path, monkeypatch, PylintResult(0, []))
         assert part == "pylint found no issues."
+
+
+def test_broken_pylint_config_is_error(tmp_path: Path) -> None:
+    """A real pylint run with an invalid config option value is an error."""
+    _write_check_project(tmp_path, _CLEAN_SRC)
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pylint.format]\nmax-line-length = "abc"\n', encoding="utf-8"
+    )
+    context = ToolContext(project_dir=tmp_path, environment=PythonEnvironment.resolve())
+
+    result = toolkit_checks._run_pylint(context, "full")
+
+    assert result.status == "error"
+    assert "could not run" in result.summary

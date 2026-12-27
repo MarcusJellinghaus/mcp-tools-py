@@ -25,9 +25,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 1: Report "pylint could not run" as an error — [step_1.md](./steps/step_1.md)
 
-- [ ] Implementation: tests (`test_runner_could_not_run.py`, real-run tests) + could-not-run check in `get_pylint_results` + `docs/upgrade-notes.md` entry
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation: tests (`test_runner_could_not_run.py`, real-run tests) + could-not-run check in `get_pylint_results` + `docs/upgrade-notes.md` entry
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
