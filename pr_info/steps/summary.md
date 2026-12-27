@@ -20,8 +20,9 @@ exit code and stderr):
 - Error text:
   - `pylint could not run (exit N): <detail>`, where `<detail>` is stripped
     stderr, or stripped stdout when stderr is empty (e.g. "No files to lint").
-    Longer than `MAX_STDERR_IN_ERROR` → keep the **end** (`"..." + tail`): a
-    traceback names its cause in the last line.
+    Longer than `MAX_STDERR_IN_ERROR` → keep the **end** (`bound_text(...,
+    keep="tail")` from `utils/report_budget.py`): a traceback names its cause
+    in the last line.
   - Both empty → `pylint printed nothing (exit N); an argument in extra_args
     probably redirected the output (e.g. --output=FILE).`
 - The error result keeps `workers_note`.
@@ -57,5 +58,4 @@ Created:
 
 ## Steps
 
-1. Runner check + tests (one commit).
-2. Upgrade-notes entry (one commit).
+1. Runner check + tests + upgrade-notes entry (one commit).

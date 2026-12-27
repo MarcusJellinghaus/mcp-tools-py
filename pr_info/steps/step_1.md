@@ -4,8 +4,8 @@
 
 Read `pr_info/steps/summary.md`, then implement this step
 (`pr_info/steps/step_1.md`) with TDD: write the tests below first, see them
-fail, then change `get_pylint_results`. One commit: tests + implementation,
-checks passing.
+fail, then change `get_pylint_results` and add the upgrade-notes entry. One
+commit: tests + implementation + `docs/upgrade-notes.md`, checks passing.
 
 ## WHERE
 
@@ -14,12 +14,15 @@ checks passing.
 - `tests/test_code_checker_pylint_main.py`
 - `tests/test_checker_tools_pylint.py`
 - `tests/test_toolkit_check_pylint.py`
+- `docs/upgrade-notes.md` — new entry (see below)
 
 ## WHAT
 
 No new functions. `get_pylint_results(...) -> PylintResult` keeps its signature.
 Import `MAX_STDERR_IN_ERROR` from `mcp_tools_py.utils.subprocess_runner` (the
-shim; never `mcp_coder_utils` directly).
+shim; never `mcp_coder_utils` directly) and `bound_text` from
+`mcp_tools_py.utils.report_budget` (its `keep="tail"` keeps the end of an
+over-long text behind a `[... N lines / M chars omitted ...]` marker).
 
 ## HOW
 
@@ -30,6 +33,23 @@ shim; never `mcp_coder_utils` directly).
    The `execution_error` branch keeps its current text.
 2. Insert the could-not-run block after the debug log and before
    `parse_pylint_json_output`. Inline, about 10 lines.
+3. `docs/upgrade-notes.md`: new section at the top, directly after the
+   `Behaviour changes to check when upgrading. Newest first.` intro and its
+   `---`, followed by its own `---` separator, in the style of the existing
+   entries. Heading: `## pylint: "could not run" is an error, not "no issues"
+   (#365)`. Content (short, plain):
+   - When pylint could not run — empty stdout (any exit code) or exit-code
+     bit 32 (usage error) — `run_pylint_check` replies `Pylint analysis
+     failed: pylint could not run (exit N): <stderr or stdout, end kept>`
+     instead of "No issues found". With no output at all, the text says an
+     argument in `extra_args` probably redirected the output (e.g.
+     `--output=FILE`).
+   - `check@full` changes from `ok` to `error` for repos whose pylint config
+     is broken (e.g. `max-line-length = "abc"` or a raising `init-hook` in
+     `[tool.pylint]`). Fix the config.
+   - Runs whose JSON holds findings, including fatal `F0001`/`F0002` and
+     syntax errors (`E0001`), and clean runs with `--fail-under` are
+     unchanged.
 
 ## ALGORITHM
 
@@ -37,7 +57,7 @@ shim; never `mcp_coder_utils` directly).
 stdout, stderr, rc = result.stdout or "", result.stderr or "", result.return_code
 if not stdout.strip() or rc & 32:
     detail = stderr.strip() or stdout.strip()
-    if len(detail) > MAX_STDERR_IN_ERROR: detail = "..." + detail[-MAX_STDERR_IN_ERROR:]
+    detail = bound_text(detail, max_chars=MAX_STDERR_IN_ERROR, keep="tail")
     error = f"pylint could not run (exit {rc}): {detail}" if detail else
             f"pylint printed nothing (exit {rc}); an argument in extra_args probably redirected the output (e.g. --output=FILE)."
     return PylintResult(rc, [], error=error, raw_output=stdout or None, workers_note=workers_note)
@@ -64,7 +84,7 @@ One parametrized test, rows `(return_code, stdout, stderr) → expected`:
 | 0 | `""` | `""` | error contains `exit 0` and `extra_args probably redirected` |
 | 4 | `""` | `""` | error contains `exit 4` and the hint |
 | 32 | `"No files to lint"` | `""` | error contains `No files to lint` |
-| 1 | `""` | `"Traceback...\n" + "x" * 2*MAX + "\nRuntimeError: boom"` | error ends with `RuntimeError: boom`, contains `...` |
+| 1 | `""` | `"Traceback...\n" + "x" * 2*MAX + "\nRuntimeError: boom"` | error ends with `RuntimeError: boom`, contains `chars omitted` (bound_text's marker) |
 | 1 | `"[]"` | `""` | no error, no messages |
 | 4 | one W0611 entry as JSON | `""` | no error, one message |
 | 1 | one F0001 entry as JSON | `""` | no error, message id `F0001` |
@@ -92,7 +112,7 @@ Real runs (pylint from `sys.executable`):
   _CLEAN_SRC)`, write `pyproject.toml` with
   `[tool.pylint.format]\nmax-line-length = "abc"\n`, call
   `toolkit_checks._run_pylint(context, "full")` with the same real
-  `ToolContext` → `status == "error"`, summary starts with `pylint`.
+  `ToolContext` → `status == "error"`, summary contains `could not run`.
 
 If a real run shows pylint behaving differently from the issue (e.g. the bad
 `max-line-length` still prints a JSON array without bit 32), write one line
