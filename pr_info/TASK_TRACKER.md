@@ -23,6 +23,23 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: mypy also for the Windows platform
+
+See [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation (tests + production code)
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
+
+### Step 2: unit tests on Windows/3.11 and Linux/3.14
+
+See [step_2.md](./steps/step_2.md)
+
+- [ ] Implementation (tests + production code)
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: check the first CI run (Windows install, unit tests on Windows and 3.14) and apply the fallbacks in [summary.md](./steps/summary.md) if needed
+- [ ] PR summary prepared (note that `unit-tests-windows` and `unit-tests-py314` must be added to the required checks)
