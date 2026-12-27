@@ -13,7 +13,6 @@ import ast
 import json
 import logging
 import os
-import subprocess as _subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -798,38 +797,34 @@ def _is_git_repo(project_dir: Path) -> bool:
     """Check if project_dir is inside a git repository.
 
     Returns:
-        True if `git rev-parse --git-dir` succeeds in `project_dir`.
+        True if `git rev-parse --git-dir` succeeds in `project_dir`;
+        False if git is missing or times out.
     """
-    try:
-        result = _subprocess.run(
-            ["git", "rev-parse", "--git-dir"],
-            cwd=str(project_dir),
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
-        return result.returncode == 0
-    except (OSError, _subprocess.TimeoutExpired):
-        return False
+    result = execute_command(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=str(project_dir),
+        timeout_seconds=5,
+    )
+    return result.return_code == 0
 
 
 def _is_git_tracked(project_dir: Path, file_path: str) -> bool:
     """Check if a file is tracked by git (staged or committed).
 
     Returns:
-        True if `git ls-files --error-unmatch` finds the file (or check fails).
+        True if `git ls-files --error-unmatch` finds the file; also True
+        (assume tracked) if git is missing or times out.
     """
-    try:
-        result = _subprocess.run(
-            ["git", "ls-files", "--error-unmatch", file_path],
-            cwd=str(project_dir),
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
-        return result.returncode == 0
-    except (OSError, _subprocess.TimeoutExpired):
-        return True  # assume tracked if we can't check
+    result = execute_command(
+        ["git", "ls-files", "--error-unmatch", file_path],
+        cwd=str(project_dir),
+        timeout_seconds=5,
+    )
+    return (
+        result.return_code == 0
+        or result.timed_out
+        or result.execution_error is not None
+    )
 
 
 def _move_module_impl(
