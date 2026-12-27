@@ -23,6 +23,13 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ## Tasks
 
-<!-- Tasks populated from pr_info/steps/ by prepare_task_tracker -->
+### Step 1: Report "pylint could not run" as an error — [step_1.md](./steps/step_1.md)
+
+- [ ] Implementation: tests (`test_runner_could_not_run.py`, real-run tests) + could-not-run check in `get_pylint_results` + `docs/upgrade-notes.md` entry
+- [ ] Quality checks — fix all issues
+- [ ] Commit message prepared
 
 ## Pull Request
+
+- [ ] PR review: review the full branch diff against the base branch, fix any findings
+- [ ] PR summary prepared
