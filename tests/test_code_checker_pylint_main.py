@@ -101,8 +101,25 @@ def test_get_pylint_results_pylint_error(temp_project_dir: Path) -> None:
     )
 
     assert result.return_code != 0
-    # assert result.messages == []
-    # assert result.error is not None
+    assert result.error is None
+    assert any(msg.message_id == "E0001" for msg in result.messages)
+
+
+def test_get_pylint_results_fail_under_clean(temp_project_dir: Path) -> None:
+    """A clean run below --fail-under exits non-zero and is still a result."""
+    write_file(
+        os.path.join(temp_project_dir, "src", "test_module.py"),
+        "def hello():\n    print('hello')\n",
+    )
+    result = get_pylint_results(
+        str(temp_project_dir),
+        python_executable=sys.executable,
+        extra_args=["--disable=C0114,C0116", "--fail-under=11"],
+        target_directories=["src"],
+    )
+    assert result.return_code != 0
+    assert not result.messages
+    assert result.error is None
 
 
 def test_get_pylint_results_empty_file(temp_project_dir: Path) -> None:
