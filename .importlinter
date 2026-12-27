@@ -82,3 +82,14 @@ forbidden_modules =
     mcp_tools_py.*
     mcp_tools_py.*.*
     mcp_tools_py.*.*.*
+
+[importlinter:contract:subprocess_isolation]
+name = Subprocess Library Isolation
+type = forbidden
+source_modules =
+    mcp_tools_py
+forbidden_modules =
+    subprocess
+broken_contract_guidance =
+    Start programs through mcp_tools_py.utils.subprocess_runner (execute_command),
+    not the subprocess module.
