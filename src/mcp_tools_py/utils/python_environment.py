@@ -80,15 +80,29 @@ class PythonEnvironment:
 
     @property
     def bin_dir(self) -> Path:
-        """Directory holding the interpreter and its console scripts.
+        """Directory holding the environment's console scripts.
+
+        In a venv, and on POSIX, the console scripts sit next to the
+        interpreter. A base (non-venv) Windows install, including conda, keeps
+        `python.exe` at the prefix root and installs the console scripts into
+        `<prefix>/Scripts`; that directory is returned when it exists.
 
         Returns:
-            The interpreter's parent directory.
+            `<interpreter dir>/Scripts` for a Windows base install, else the
+            interpreter's parent directory.
         """
-        return self.interpreter.parent
+        parent = self.interpreter.parent
+        if _IS_WINDOWS and parent.name.lower() != "scripts":
+            scripts = parent / "Scripts"
+            if os.path.isdir(scripts):
+                return scripts
+        return parent
 
     def binary(self, name: str) -> Path | None:
-        """Locate a console script next to the interpreter.
+        """Locate a console script of the environment.
+
+        Looks in `bin_dir` first, then next to the interpreter when that is a
+        different directory.
 
         Args:
             name: Console-script filename, without any platform suffix.
@@ -96,5 +110,12 @@ class PythonEnvironment:
         Returns:
             Path to the console script, or None when it is not there.
         """
-        path = self.bin_dir / (f"{name}.exe" if _IS_WINDOWS else name)
-        return path if os.path.exists(path) else None
+        filename = f"{name}.exe" if _IS_WINDOWS else name
+        directories = [self.bin_dir]
+        if self.interpreter.parent != directories[0]:
+            directories.append(self.interpreter.parent)
+        for directory in directories:
+            path = directory / filename
+            if os.path.exists(path):
+                return path
+        return None

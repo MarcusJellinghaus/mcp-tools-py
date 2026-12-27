@@ -7,6 +7,7 @@ name: Python CI
 #   Dispatch with lowest-deps: true → the same jobs with the libraries at their
 #     pyproject.toml minimums (lowest-direct); the usual install then adds the
 #     dev tools at current versions without touching those libraries.
+# Unit tests also run on Windows (3.11) and Linux with Python 3.14: PR, main push, dispatch.
 # Every check runs at least once before merge, on push or on PR.
 # Job names are required-check names: don't rename them, and never skip a check with a step-level `if`.
 
@@ -94,7 +95,7 @@ jobs:
         check:
           - {name: "ruff-format", cmd: "ruff version && ruff format --check src tests tools"}
           - {name: "ruff", cmd: "ruff version && ruff check src tests tools"}
-          - {name: "mypy", cmd: "mypy --version && mypy --strict src tests"}
+          - {name: "mypy", cmd: "mypy --version && mypy --strict src tests && mypy --strict --platform win32 src tests"}
           - {name: "file-size", cmd: "mcp-coder check file-size --max-lines 750 --allowlist-file .large-files-allowlist"}
           - {name: "no-url-deps", cmd: "python tools/check_no_url_deps.py"}
           - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && lint-imports"}
@@ -222,6 +223,41 @@ jobs:
           path: .coverage.unit
           include-hidden-files: true
           retention-days: 1
+
+  # Unit tests on Windows and on a newer Python: PR, main push and dispatch.
+  # Skipped with lowest-deps: old minimums may have no packages for 3.14.
+  # Separate job: a matrix in unit-tests would change its required-check name.
+  unit-tests-platforms:
+    runs-on: ${{ matrix.os }}
+    if: (github.event_name != 'push' || github.ref == 'refs/heads/main') && !inputs.lowest-deps
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "unit-tests-windows", os: "windows-latest", python: "3.11"}
+          - {name: "unit-tests-py314", os: "ubuntu-latest", python: "3.14"}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          mapfile -t SPECS < <(python tools/read_github_deps.py --specs | tr -d '\r')
+          uv pip install --system "${SPECS[@]}" ".[dev]"
+
+      - name: Run unit-tests
+        run: pytest -rs -m "not integration"
 
   # Runs on push and PR: coverage needs it in the PR run.
   integration-tests:

@@ -144,6 +144,37 @@ class TestBinDir:
 
         assert env.bin_dir == Path("/some/env/bin")
 
+    def test_windows_base_install_uses_scripts(self, tmp_path: Path) -> None:
+        """A Windows base install keeps its console scripts in <prefix>/Scripts."""
+        (tmp_path / "Scripts").mkdir()
+        env = PythonEnvironment(interpreter=tmp_path / "python.exe")
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", True):
+            assert env.bin_dir == tmp_path / "Scripts"
+
+    def test_windows_venv_stays_in_scripts(self, tmp_path: Path) -> None:
+        """In a Windows venv the interpreter's own Scripts dir is bin_dir."""
+        interpreter = _make_venv(tmp_path, is_windows=True)
+        env = PythonEnvironment(interpreter=interpreter)
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", True):
+            assert env.bin_dir == interpreter.parent
+
+    def test_windows_without_scripts_dir_is_parent(self, tmp_path: Path) -> None:
+        """Without a Scripts subdirectory, bin_dir stays the interpreter's dir."""
+        env = PythonEnvironment(interpreter=tmp_path / "python.exe")
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", True):
+            assert env.bin_dir == tmp_path
+
+    def test_posix_ignores_scripts_dir(self, tmp_path: Path) -> None:
+        """On POSIX a Scripts subdirectory next to the interpreter is not used."""
+        (tmp_path / "Scripts").mkdir()
+        env = PythonEnvironment(interpreter=tmp_path / "python")
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", False):
+            assert env.bin_dir == tmp_path
+
 
 class TestBinary:
     """Test PythonEnvironment.binary."""
@@ -172,3 +203,24 @@ class TestBinary:
         env = PythonEnvironment.resolve(python_executable=str(interpreter))
 
         assert env.binary("ruff") == interpreter.parent / f"ruff{suffix}"
+
+    def test_binary_found_in_windows_base_install(self, tmp_path: Path) -> None:
+        """A base Windows install's console scripts are found in <prefix>/Scripts."""
+        (tmp_path / "python.exe").write_text("")
+        scripts = tmp_path / "Scripts"
+        scripts.mkdir()
+        (scripts / "ruff.exe").write_text("")
+        env = PythonEnvironment(interpreter=tmp_path / "python.exe")
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", True):
+            assert env.binary("ruff") == scripts / "ruff.exe"
+
+    def test_binary_falls_back_to_interpreter_dir(self, tmp_path: Path) -> None:
+        """A script next to python.exe is still found when Scripts lacks it."""
+        (tmp_path / "Scripts").mkdir()
+        (tmp_path / "ruff.exe").write_text("")
+        env = PythonEnvironment(interpreter=tmp_path / "python.exe")
+
+        with patch("mcp_tools_py.utils.python_environment._IS_WINDOWS", True):
+            assert env.binary("ruff") == tmp_path / "ruff.exe"
+            assert env.binary("black") is None

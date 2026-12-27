@@ -225,8 +225,8 @@ pytest -m integration
 
 CI (`.github/workflows/ci.yml`) runs these checks, and all must pass:
 
-- **Code:** ruff format, ruff, pylint, mypy (strict)
-- **Tests:** unit and integration tests. Coverage, with diff coverage on PRs, is reported in the job summary, not enforced
+- **Code:** ruff format, ruff, pylint, mypy (strict, also for Windows)
+- **Tests:** unit and integration tests; unit tests also on Windows and Python 3.14. Coverage, with diff coverage on PRs, is reported in the job summary, not enforced
 - **Architecture and dependencies:** import-linter, tach, vulture, deptry
 - **Repo hygiene:** file size, no URL dependencies, no forbidden folders (such as `pr_info/` or `.scratch/`) in PRs
 
