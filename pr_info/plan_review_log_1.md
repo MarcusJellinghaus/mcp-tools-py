@@ -54,3 +54,20 @@ tasks
 applied
 applied
 applied
+
+## Round 3 — 2026-12-28
+
+**Findings**:
+
+pr_info/steps/step_4.md:222 — high — The plan misses two integration test files: `tests/test_code_checker_pytest/test_integration_env.py` (five calls) and `tests/test_code_checker_pytest/test_integration_show_output.py` (one call). Both call `run_tests` directly and read the return value as a `PytestReport` (`report = run_tests(...)`, then `report.summary.passed`). Once `run_tests` returns `PytestRun`, they break. Neither file is in the TESTS "Change" list, in the "run once" integration list at step_4.md:273-277, or in the file list in summary.md:154-160, so the step's TESTS item doesn't match the change. Add both files to all three lists and switch them to `run.report` (or assert `run.failure is None` first).
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_4.md, add `tests/test_code_checker_pytest/test_integration_env.py` (five `run_tests` calls) and `tests/test_code_checker_pytest/test_integration_show_output.py` (one call) to three lists: the TESTS "Change" list near line 222, the integration "run once" list at lines 273-277, and the file list in pr_info/steps/summary.md lines 154-160. In each of these tests, assert `run.failure is None`, then read the report as `run.report`, e.g. `run.report.summary.passed`, instead of using the return value as a `PytestReport`.
+
+**Changes**:
+
+applied
+applied
