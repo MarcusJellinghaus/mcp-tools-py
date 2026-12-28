@@ -17,6 +17,7 @@ import pytest
 from mcp_tools_py.code_checker_lint_imports import run_lint_imports_check_impl
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.subprocess_runner import execute_command
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 # Unique enough that no environment anywhere has it installed: a BROKEN verdict
 # can only come from the bridge having handed over the source tree below.
@@ -141,7 +142,7 @@ def test_root_package_is_found_through_the_bridge(tmp_path: Path) -> None:
 
 @pytest.mark.integration
 def test_unfindable_root_package_never_reports_passed(tmp_path: Path) -> None:
-    """A package no interpreter has must surface an error, never a green run."""
+    """A package no interpreter has must raise a tool failure, never report passed."""
     binary = _lint_imports()
     if binary is None:
         pytest.skip("lint-imports is not installed next to this interpreter")
@@ -150,10 +151,15 @@ def test_unfindable_root_package_never_reports_passed(tmp_path: Path) -> None:
     interpreter = _project_interpreter(tmp_path, project / "src")
     (project / ".importlinter").write_text(_config("nosuchpkg_i233"), encoding="utf-8")
 
-    report = run_lint_imports_check_impl(
-        str(binary),
-        str(project),
-        python_executable=str(interpreter),
-    )
+    with pytest.raises(ToolFailure) as raised:
+        run_lint_imports_check_impl(
+            str(binary),
+            str(project),
+            python_executable=str(interpreter),
+        )
 
-    assert "=== PASSED ===" not in report, report
+    message = str(raised.value)
+    assert "=== PASSED ===" not in message, message
+    assert (
+        "=== ERROR" in message or "Could not find package 'nosuchpkg_i233'" in message
+    ), message

@@ -92,3 +92,6 @@ _.run_format_code  # FastMCP tool handler
 # Fake tools in tests/test_tool_concurrency.py, registered by decorator and called by name over MCP
 slow_tool
 fast_tool
+
+# Nested FastMCP test tool in tests/test_is_error/test_wrapper_rows.py, called by name
+working
