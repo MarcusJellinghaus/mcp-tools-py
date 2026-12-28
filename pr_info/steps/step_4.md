@@ -186,6 +186,13 @@ Callers passing keys `PytestRun` doesn't have map them onto `failure=`:
   ("Error running pytest: boom") and the dicts step 1 converted in
   `test_toolkit_test_errors.py`, e.g.
   `test_exception_error_names_last_stderr_line`.
+- `skip_report=` → `failure=RunFailure(FailureKind.NO_TESTS, message,
+  skip_report=...)`: the three
+  `make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=...)` calls
+  in `tests/test_checker_tools_exit5.py`.
+- `marker_error=` → `failure=RunFailure(FailureKind.ERROR, message,
+  marker_error=...)` with `exit_code=4`: the `_results` helper in
+  `tests/test_code_checker_pytest/test_config_notes_reply.py`.
 
 Tests that today expect `skipped` from "No Tests Found" text in an ERROR
 verdict are built with `failure=RunFailure(FailureKind.NO_TESTS, <message>)`
@@ -205,9 +212,13 @@ Change:
 
 - `tests/test_code_checker/test_runners.py`,
   `tests/test_code_checker_pytest/test_runners.py`,
-  `tests/test_code_checker_pytest/test_test_paths_runner.py`: the ~13
+  `tests/test_code_checker_pytest/test_test_paths_runner.py`,
+  `tests/test_error_transparency.py`: the ~13
   `pytest.raises` blocks become checks of the returned `PytestRun`
-  (`failure.kind`, `failure.message`, `verdict.problems`, `exit_code`).
+  (`failure.kind`, `failure.message`, `verdict.problems`, `exit_code`). In
+  `test_error_transparency.py` the two `pytest.raises(RuntimeError)` blocks
+  around `run_tests` (missing pytest; no report file) assert
+  `failure.kind is FailureKind.ERROR` and the message they match today.
 - Every test reading dict keys of the result (`["verdict"]`,
   `.get("test_results")`, …): `test_code_checker/test_reporting.py`,
   `test_code_checker_pytest/test_workers_runner.py`, `test_reporting.py`,
