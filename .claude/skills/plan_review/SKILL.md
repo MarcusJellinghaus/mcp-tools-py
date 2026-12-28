@@ -34,7 +34,8 @@ We do not need to challenge them again unless absolutely necessary.
 - Test coverage strategy
 - TESTS in every step — present and matching the step (external-service tests only when the step is about that service)
 - Step granularity — each step should produce exactly one commit. Flag steps with multiple independent parts (A, B, C) that should be split.
+- **What a step may do** — every step asks only for what the `implement` run can do (see "What a step may do" in `.claude/knowledge_base/planning_principles.md`). Flag a step that does not as blocking the run.
 - Potential risks or blockers
-- **Requirement changes** — flag new dependencies (the dependency manifest) that should be applied during planning, not deferred to implementation
+- **Requirement changes** — flag dependency changes (the dependency manifest or lockfile); they are handled during planning as "Where the other work goes" in `.claude/knowledge_base/planning_principles.md` says, never in a step
 
 For planning standards, read every file under `.claude/knowledge_base/` (`*.md`).

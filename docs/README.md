@@ -41,5 +41,5 @@ Complete documentation for MCP Tools Py.
 
 ## Contributing
 
-- **[CONTRIBUTING.md](../CONTRIBUTING.md)** *(planned)* — Contribution guidelines
+- **[CONTRIBUTING.md](../CONTRIBUTING.md)** — How to contribute, developer setup and checks
 - Development setup instructions are in [INSTALL.md](../INSTALL.md) and [README.md](../README.md)

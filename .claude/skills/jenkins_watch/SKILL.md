@@ -55,7 +55,7 @@ Follows mcp-coder's automated workflow on Jenkins (create-plan, review-plan, imp
    | Monitor event (one or more lines) | One short line to the user, no tool calls. A label change prints once: the log-scan `  label: a → b` line, or the timestamped `label:` line when the log did not announce it |
    | Monitor expired (also the 10-min cap under `-p`) | Re-arm: same command, new task id |
    | Follower exit 0 (after `RESULT:`) | Nothing; wait for the completion notice |
-   | Follower non-zero exit | Exit 2 with `unrecognized arguments: --follow` (or `invalid choice: 'watch'`) → the installed mcp-coder is too old: tell the user to update it (`mcp-coder install <tool env> --source git`, or their usual update); don't re-arm. Otherwise re-arm once. A second non-zero exit in a row → stop re-arming, tell the user in one line |
+   | Follower non-zero exit | Exit 2 with `unrecognized arguments: --follow` or `unrecognized arguments: --important-only` (or `invalid choice: 'watch'`) → the installed mcp-coder is too old: tell the user to update it (`mcp-coder install <tool env> --source git`, or their usual update); don't re-arm. Otherwise re-arm once. A second non-zero exit in a row → stop re-arming, tell the user in one line |
    | Follower exit 3 (no reader left, or no new line for 35 min) | As a non-zero exit: re-arm once |
    | Monitor stopped for too many events | Don't re-arm; tell the user in one line |
    | Watcher completion notice, exit 2 | Read the background task output with native `Read` (stderr; as in step 2). It holds `--output: … exists` → `TaskStop` the Monitor → back to step 1 with a new n (step 1.5). Otherwise (no token, config, not in the issue cache, old tool env) → next row |

@@ -55,4 +55,4 @@ On a remote target, report the recommendations and run nothing branch-bound: `/r
 | Ready to merge | Create PR or merge via GitHub |
 | `mergeable_state=unstable — likely stale, re-check` | Re-run `check_branch_status` with the same arguments |
 | `Not ready to merge — non-green checks: …` | Wait for, or fix, the named checks |
-| `mergeable_state=unstable — could not list checks: …` | Grant the token "Checks: read" / "Commit statuses: read", or wait for the rate-limit reset shown |
+| `mergeable_state=unstable — could not list checks: …` | Grant the token "Commit statuses: read" (fine-grained PATs cannot read check runs — on a private repo use a classic PAT with `repo` scope), replace the token if it was rejected (401), or wait for the rate-limit reset shown |
