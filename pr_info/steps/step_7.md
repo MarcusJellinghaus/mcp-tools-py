@@ -51,7 +51,8 @@ class FormatterResult:
   - Order: steps → availability → `check_named_paths(project_dir, target_directories,
     "target_directories")` → `resolve_target_directories`.
   - After `_format_results`: if any step has `failure` or a step is missing from
-    `results`, raise `ToolFailure(output + "\n\n" + _progress_line(...))`.
+    `results`, build the progress line inline (see ALGORITHM; no new helper) and
+    raise `ToolFailure(f"{output}\n\n{line}")`.
 - Docstring: `Returns:` report; `Raises: ToolFailure` (step could not run or was skipped).
 
 ## ALGORITHM

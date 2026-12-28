@@ -59,6 +59,9 @@ when `report.failed`.
   `output = format_tach_report(result, max_issues=max_issues)`;
   `if result.raw is not None and result.return_code != 0 and not <parse-error signal from probe 2>: raise ToolFailure(output)`.
   (If probe 2 showed parse errors arrive as JSON diagnostics, the signal is not needed.)
+  Also `if result.return_code != 0 and result.raw is None and not result.diagnostics:
+  raise ToolFailure(output)` — the "tach check failed (exit code N, no output)" case
+  (crash).
   Broad except as above.
 - `run_tach_check`, `format_tach_report` and `TachResult` are not changed.
 - Docstrings: `Returns:` describe the report only; add `Raises: ToolFailure`.
@@ -84,7 +87,9 @@ lint_imports_report(...):
     the checked package → false; `extra_args=["--no-such-option"]` → true; no config → true;
     runner patched to time out → true;
   - tach: clean project → false; a boundary violation → false; an unparsable module →
-    false; no `tach.toml` → true; runner patched to time out → true.
+    false; no `tach.toml` → true; runner patched to time out → true; runner patched
+    to return `TachResult(None, 1, [], None)` (non-zero exit, no output) → true, text
+    "tach check failed (exit code 1, no output)."
 - `tests/test_code_checker_lint_imports/`: `lint_imports_report` sets `failed` for
   each case above; `run_lint_imports_check_impl` raises `ToolFailure` when failed.
 - `tests/test_code_checker_tach/`: adjust tool tests that asserted returned error texts.

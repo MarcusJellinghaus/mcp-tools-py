@@ -17,7 +17,9 @@ failed, file not found, `move_module` left the file in place, timeout) raises
 - Modified: `src/mcp_tools_py/refactoring/rope_tools.py`,
   `src/mcp_tools_py/refactoring/rope_cli.py`,
   `src/mcp_tools_py/refactoring/__init__.py` (docstrings only)
-- New: `tests/test_is_error/test_refactoring_rows.py`
+- New: `tests/test_is_error/test_refactoring_rows.py`,
+  `tests/test_refactoring/test_rope_outcome.py` (`tests/test_refactoring/test_rope_tools.py`
+  is close to the 750-line limit)
 
 ## WHAT
 
@@ -87,11 +89,13 @@ move_symbol(...):
 
 ## TESTS (write first)
 
-- `tests/test_refactoring/test_rope_tools.py`: `_impl` functions return the right
-  status for each case; `_run_rope_subprocess` maps timeout / exit 1 / bad JSON to
-  `failed` (patched `execute_command`); `move_symbol` with a refused validation raises
-  without the "cannot be rolled back" text and leaves no new files; with a `failed`
-  outcome raises with it; `move_module` that leaves the file in place raises.
+- `tests/test_refactoring/test_rope_outcome.py` (new file): `_impl` functions return
+  the right status for each case; `_run_rope_subprocess` maps timeout / exit 1 / bad
+  JSON to `failed` (patched `execute_command`); `move_symbol` with a refused validation
+  raises without the "cannot be rolled back" text and leaves no new files; with a
+  `failed` outcome raises with it; `move_module` that leaves the file in place raises.
+- `tests/test_refactoring/test_rope_tools.py`: only adjust existing asserts on returned
+  error texts (→ `pytest.raises(ToolFailure)` / `RopeOutcome`); add no new tests there.
 - `tests/test_refactoring/test_refactoring_tools.py`: old error texts →
   `pytest.raises(ToolFailure)`.
 - `tests/test_is_error/test_refactoring_rows.py` (real rope child on a `tmp_path`

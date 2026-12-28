@@ -72,7 +72,9 @@ check_named_paths(project_dir, paths, arg_name, folders_only):
     if any(not p.strip() for p in paths): raise ToolFailure(f"Error: {arg_name} contains an empty entry.")
     test = os.path.isdir if folders_only else os.path.exists
     missing = [p for p in paths if not test(os.path.join(project_dir, p))]
-    if missing: raise ToolFailure(f"Error: {arg_name} not found{' or not a folder' if folders_only else ''}: {', '.join(missing)}")
+    if missing and folders_only:
+        raise ToolFailure(f"Error: {arg_name} not found or not a folder: {', '.join(missing)}; name a folder path (package names are not accepted).")
+    if missing: raise ToolFailure(f"Error: {arg_name} not found: {', '.join(missing)}")
 ```
 
 ## DATA
@@ -83,7 +85,9 @@ No new types.
 
 - `tests/test_target_paths.py`: `None` passes; `[]` → raises; `[""]`, `["  "]` → raises;
   existing folder, existing file, absolute path, path outside the project pass;
-  missing entry → raises naming it; `folders_only=True` with a file → raises.
+  missing entry → raises naming it; `folders_only=True` with a file → raises with
+  "not found or not a folder: <entry>; name a folder path (package names are not
+  accepted)."
 - `tests/test_is_error/test_check_rows.py` (via `call_tool` on a `tmp_path` project with
   `src/pkg/__init__.py` and a `pyproject.toml`):
   - pylint/mypy with `target_directories=["missing"]`, `[]`, `[""]` → true;

@@ -55,7 +55,9 @@ for "No saved coverage run…", "stale — rerun…" and the refusals of `narrow
     `raise ToolFailure(<current text>)`.
   - With `coverage=True` (and not `use_last_coverage_run`): before resolving,
     `check_named_paths(project_dir, coverage_source, "coverage_source", folders_only=True)`;
-    the message asks for a folder (package names such as `pkg` are refused).
+    the message asks for a folder (package names such as `pkg` are refused):
+    `Error: coverage_source not found or not a folder: pkg; name a folder path
+    (package names are not accepted).`
     With `use_last_coverage_run`, nothing new is checked; `coverage_source=[]` still means
     "not narrowed".
   - `check_named_paths` for `extra_args` is **not** added (pytest reports missing paths
@@ -111,7 +113,9 @@ run_is_tool_error(run, collect_only, coverage_requested, has_coverage_data):
     both; the text still holds the full test result (the passed counts, resp. the
     collected test IDs) and says no coverage report was produced;
   - `coverage=True` passing → false; `coverage_source=["missing"]` → true;
-    `coverage_source=["pkg"]` (package name, not a folder path) → true;
+    `coverage_source=["pkg"]` (package name, not a folder path) → true, text contains
+    "coverage_source not found or not a folder: pkg; name a folder path (package names
+    are not accepted).";
     `coverage_source=[]` → true;
   - `use_last_coverage_run=True` with nothing saved → true; with a refused narrowing → true;
   - `combine_with_previous=True` without `coverage` → true.
