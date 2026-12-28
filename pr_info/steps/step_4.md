@@ -236,6 +236,16 @@ Change:
   (one call) use the return value of `run_tests` as a `PytestReport`. Each
   test assigns `run = run_tests(...)`, asserts `run.failure is None`, then
   reads the report as `run.report` (e.g. `run.report.summary.passed`).
+- The integration files in `tests/test_code_checker_pytest/` that read dict
+  keys of the `check_code_with_pytest` result:
+  `test_integration_collection_errors.py`, `test_integration_extra_args.py`,
+  `test_integration_marker_hint.py`, `test_integration_workers.py`,
+  `test_integration_xdist_collection.py`. Dict reads of the summary become
+  `run.report.summary.<field>`, e.g. `results["summary"]["deselected"]`
+  (`test_integration_extra_args.py:106`) → `run.report.summary.deselected`,
+  `results["summary"]["passed"]` (`test_integration_marker_hint.py:206`) →
+  `run.report.summary.passed`; `results["verdict"]` → `run.verdict`; other
+  keys map onto the `PytestRun` / `RunFailure` fields of the same meaning.
 - The NO_TESTS, TIMEOUT and ERROR conversions listed above.
 - Delete with their branches: "Invalid test summary format"
   (`test_final_validation.py`), FAILED without a report, PASSED
