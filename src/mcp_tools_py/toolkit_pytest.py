@@ -33,6 +33,7 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     cap_problems,
     format_error_text,
     format_suspicious_text,
+    is_collection_error,
 )
 from mcp_tools_py.toolkit_checks import _result_from_findings
 from mcp_tools_py.toolkit_summaries import (
@@ -53,8 +54,6 @@ logger = logging.getLogger(__name__)
 
 _FAILED_OUTCOMES = ("failed", "error")
 _XDIST_KEY = "pytest|collection|xdist"
-# pytest: "Interrupted: N error(s) during collection"
-_COLLECTION_INTERRUPTED = "during collection"
 # Run by path: mcp_tools_py isn't installed in the target environment.
 _COLLECT_SCRIPT = (
     Path(__file__).parent / "utils" / "target_scripts" / "collect_markers.py"
@@ -149,24 +148,6 @@ def _collector_findings(report: PytestReport) -> list[Finding]:
     return [*by_id.values(), *([xdist] if xdist else [])]
 
 
-def _is_collection_error(report: PytestReport, verdict: RunVerdict) -> bool:
-    """True when an ERROR verdict was caused by collection errors.
-
-    Exit code 1 (tests failed) without any failed/errored test means only
-    collectors failed. Exit code 2 is also pytest's KeyboardInterrupt code,
-    so it additionally needs pytest's "during collection" line.
-
-    Returns:
-        Whether `verdict` is an ERROR that collection errors explain.
-    """
-    if verdict.status is not RunStatus.ERROR:
-        return False
-    if verdict.exit_code == 1:
-        return True
-    output = report.error_context.error_message if report.error_context else ""
-    return verdict.exit_code == 2 and _COLLECTION_INTERRUPTED in output
-
-
 def _headline(label: str, head: str, detail: str = "") -> str:
     """One summary line: `head` named by `label`, then the detail.
 
@@ -243,7 +224,7 @@ def pytest_action_result(
 
     # Before the `known` gate: a real collection failure arrives as ERROR.
     collector_findings = _collector_findings(report) if report else []
-    collection_error = report is not None and _is_collection_error(report, verdict)
+    collection_error = report is not None and is_collection_error(report, verdict)
     known = (RunStatus.PASSED, RunStatus.FAILED, RunStatus.SUSPICIOUS)
     if report is None or (
         verdict.status not in known and not (collection_error and collector_findings)
