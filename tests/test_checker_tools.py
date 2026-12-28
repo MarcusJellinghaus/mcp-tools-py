@@ -15,6 +15,7 @@ from mcp_tools_py.code_checker_vulture.parsers import VultureMessage
 from mcp_tools_py.code_checker_vulture.runners import VultureResult
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.test_tool_availability._helpers import _dummy_python
 
 _VULTURE_CLEAN = VultureResult(error=None, messages=[], unparsed=[])
@@ -336,17 +337,18 @@ def test_pylint_auto_detects_directories(tool_context: ToolContext) -> None:
     assert mock_prompt.call_args[1]["target_directories"] == ["src", "tests"]
 
 
-def test_pylint_resolution_error_returns_message(tool_context: ToolContext) -> None:
-    """Pylint returns error string when directory resolution fails."""
+def test_pylint_resolution_error_raises(tool_context: ToolContext) -> None:
+    """Pylint raises ToolFailure when directory resolution fails."""
     run_pylint = _capture_tool(tool_context, "run_pylint_check")
 
-    with patch(
-        "mcp_tools_py.checker_tools.pylint_tool.resolve_target_directories",
-        return_value="Error resolving target directories: No target directories found",
+    with (
+        patch(
+            "mcp_tools_py.checker_tools.pylint_tool.resolve_target_directories",
+            return_value="Error resolving target directories: No target directories found",
+        ),
+        pytest.raises(ToolFailure, match="Error resolving target directories"),
     ):
-        result = run_pylint()
-
-    assert "Error resolving target directories" in result
+        run_pylint()
 
 
 def test_pylint_passes_default_timeout(tool_context: ToolContext) -> None:
@@ -368,8 +370,8 @@ def test_pylint_passes_default_timeout(tool_context: ToolContext) -> None:
     assert mock_prompt.call_args[1]["timeout_seconds"] == 120
 
 
-def test_pylint_invalid_timeout_returns_message(tool_context: ToolContext) -> None:
-    """An invalid configured timeout comes back as text, and pylint is never run."""
+def test_pylint_invalid_timeout_raises(tool_context: ToolContext) -> None:
+    """An invalid configured timeout raises ToolFailure, and pylint is never run."""
     (tool_context.project_dir / "pyproject.toml").write_text(
         textwrap.dedent("""\
             [tool.mcp-tools-py]
@@ -387,10 +389,10 @@ def test_pylint_invalid_timeout_returns_message(tool_context: ToolContext) -> No
             "mcp_tools_py.checker_tools.pylint_tool.get_pylint_prompt",
             return_value=(None, None),
         ) as mock_prompt,
+        pytest.raises(ToolFailure, match="pylint-timeout must be a positive integer"),
     ):
-        result = run_pylint()
+        run_pylint()
 
-    assert "pylint-timeout must be a positive integer" in result
     mock_prompt.assert_not_called()
 
 
@@ -413,17 +415,18 @@ def test_mypy_auto_detects_directories(tool_context: ToolContext) -> None:
     assert mock_prompt.call_args[1]["target_directories"] == ["src", "tests"]
 
 
-def test_mypy_resolution_error_returns_message(tool_context: ToolContext) -> None:
-    """Mypy returns error string when directory resolution fails."""
+def test_mypy_resolution_error_raises(tool_context: ToolContext) -> None:
+    """Mypy raises ToolFailure when directory resolution fails."""
     run_mypy = _capture_tool(tool_context, "run_mypy_check")
 
-    with patch(
-        "mcp_tools_py.checker_tools.mypy_tool.resolve_target_directories",
-        return_value="Error resolving target directories: No target directories found",
+    with (
+        patch(
+            "mcp_tools_py.checker_tools.mypy_tool.resolve_target_directories",
+            return_value="Error resolving target directories: No target directories found",
+        ),
+        pytest.raises(ToolFailure, match="Error resolving target directories"),
     ):
-        result = run_mypy()
-
-    assert "Error resolving target directories" in result
+        run_mypy()
 
 
 def test_mypy_passes_explicit_timeout(tool_context: ToolContext) -> None:
@@ -502,8 +505,8 @@ def test_mypy_max_issues_defaults_to_three(tool_context: ToolContext) -> None:
     assert mock_prompt.call_args[1]["max_issues"] == 3
 
 
-def test_mypy_invalid_timeout_returns_message(tool_context: ToolContext) -> None:
-    """An invalid timeout_seconds comes back as text, and mypy is never run."""
+def test_mypy_invalid_timeout_raises(tool_context: ToolContext) -> None:
+    """An invalid timeout_seconds raises ToolFailure, and mypy is never run."""
     run_mypy = _capture_tool(tool_context, "run_mypy_check")
 
     with (
@@ -515,10 +518,10 @@ def test_mypy_invalid_timeout_returns_message(tool_context: ToolContext) -> None
             "mcp_tools_py.checker_tools.mypy_tool.get_mypy_prompt",
             return_value=None,
         ) as mock_prompt,
+        pytest.raises(ToolFailure, match="timeout_seconds"),
     ):
-        result = run_mypy(timeout_seconds=0)
+        run_mypy(timeout_seconds=0)
 
-    assert "timeout_seconds" in result
     mock_prompt.assert_not_called()
 
 

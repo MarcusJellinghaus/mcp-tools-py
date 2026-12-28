@@ -7,6 +7,8 @@ from mcp_tools_py.code_checker_mypy import get_mypy_prompt
 from mcp_tools_py.code_checker_mypy.reporting import MYPY_SUCCESS_TEXT
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -79,21 +81,27 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 max_issues, including with max_issues=0.
 
         Returns:
-            A string containing mypy results or a prompt for an LLM to interpret
+            Formatted result.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         if not context.is_tool_available("mypy"):
-            return context.unavailable_message("mypy")
+            raise ToolFailure(context.unavailable_message("mypy"))
 
+        check_named_paths(
+            str(context.project_dir), target_directories, "target_directories"
+        )
         resolved = resolve_target_directories(
             str(context.project_dir), target_directories, "mypy"
         )
         if isinstance(resolved, str):
-            return resolved
+            raise ToolFailure(resolved)
 
         try:
             resolved_timeout = context.resolve_timeout("mypy", timeout_seconds)
         except ValueError as exc:
-            return f"Error: {exc}"
+            raise ToolFailure(f"Error: {exc}") from exc
 
         try:
             logger.info(
@@ -132,6 +140,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             return result
 
+        except ToolFailure:
+            raise
         except Exception as e:
             logger.error(
                 "Mypy check failed",

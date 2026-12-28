@@ -19,6 +19,7 @@ from mcp_tools_py.utils.report_budget import (
     LOCATION_HINT,
     LOCATIONS_PER_RULE,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
 def _make_message(
@@ -561,40 +562,33 @@ class TestGetPylintPromptMaxIssues:
             f"... and 50 more locations in 50 more rows — {LOCATION_HINT}"
         )
 
-    def test_error_passthrough_unchanged(self) -> None:
-        """Pylint error returns error string (unchanged behavior)."""
+    def test_error_raises(self) -> None:
+        """A pylint run that failed raises ToolFailure with the error text."""
         mock_result = PylintResult(return_code=1, messages=[], error="Pylint timed out")
-        with patch(
-            "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
-            return_value=mock_result,
+        with (
+            patch(
+                "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
+                return_value=mock_result,
+            ),
+            pytest.raises(ToolFailure) as exc_info,
         ):
-            result, _ = get_pylint_prompt("/project", python_executable=sys.executable)
+            get_pylint_prompt("/project", python_executable=sys.executable)
 
-        assert result is not None
-        assert "Pylint timed out" in result
+        assert str(exc_info.value) == "Pylint analysis failed: Pylint timed out"
 
 
 class TestGetPylintPromptWorkersNote:
     """The second element of get_pylint_prompt is the run's workers note."""
 
     @pytest.mark.parametrize(
-        ("messages", "error"),
-        [
-            ([_make_message()], None),
-            ([], None),
-            ([], "Pylint timed out"),
-        ],
-        ids=["issues", "no-issues", "error"],
+        "messages", [[_make_message()], []], ids=["issues", "no-issues"]
     )
-    def test_workers_note_returned(
-        self, messages: list[PylintMessage], error: str | None
-    ) -> None:
-        """Issues, no-issues and error results all return the note."""
+    def test_workers_note_returned(self, messages: list[PylintMessage]) -> None:
+        """Issues and no-issues results both return the note."""
         note = "workers: 4 (auto, Windows, CPU load 48 %)"
         mock_result = PylintResult(
             return_code=4 if messages else 0,
             messages=messages,
-            error=error,
             workers_note=note,
         )
         with patch(
@@ -606,6 +600,25 @@ class TestGetPylintPromptWorkersNote:
             )
 
         assert workers_note == note
+
+    def test_workers_note_kept_in_failure(self) -> None:
+        """A failed run raises with the workers note before the error text."""
+        note = "workers: 4 (auto, Windows, CPU load 48 %)"
+        mock_result = PylintResult(
+            return_code=1, messages=[], error="Pylint timed out", workers_note=note
+        )
+        with (
+            patch(
+                "mcp_tools_py.code_checker_pylint.reporting.get_pylint_results",
+                return_value=mock_result,
+            ),
+            pytest.raises(ToolFailure) as exc_info,
+        ):
+            get_pylint_prompt("/project", python_executable=sys.executable)
+
+        assert str(exc_info.value) == (
+            f"{note}\n\nPylint analysis failed: Pylint timed out"
+        )
 
     def test_workers_note_none(self) -> None:
         """A result without a note returns None as the second element."""

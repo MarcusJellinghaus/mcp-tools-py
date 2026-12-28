@@ -9,6 +9,7 @@ import pytest
 from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _PYLINT_NO_ISSUES = "Pylint check completed. No issues found that require attention."
 
@@ -73,8 +74,9 @@ def test_pylint_unknown_option_is_failure(tmp_path: Path) -> None:
     context = ToolContext(project_dir=tmp_path, environment=PythonEnvironment.resolve())
     run_pylint = _capture_tool(context, "run_pylint_check")
 
-    result = run_pylint(extra_args=["--no-such-option"])
+    with pytest.raises(ToolFailure) as exc_info:
+        run_pylint(extra_args=["--no-such-option"])
 
-    assert "Pylint analysis failed" in result
-    assert "no-such-option" in result
-    assert "No issues found" not in result
+    message = str(exc_info.value)
+    assert "Pylint analysis failed" in message
+    assert "no-such-option" in message

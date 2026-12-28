@@ -22,6 +22,7 @@ from mcp_tools_py.utils.report_counts import (
     format_total_line,
     plural,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 # Severity priority: lower = more severe
 SEVERITY_PRIORITY: dict[str, int] = {
@@ -222,9 +223,12 @@ def get_pylint_prompt(
 
     Returns:
         A ``(prompt, workers_note)`` pair. ``prompt`` holds the issue details
-        and instructions, None if no issues were found, or the error message
-        if pylint execution failed (e.g., timeout). ``workers_note`` is the
-        run's one-line ``workers:`` note, or None when the run has none.
+        and instructions, or None if no issues were found. ``workers_note`` is
+        the run's one-line ``workers:`` note, or None when the run has none.
+
+    Raises:
+        ToolFailure: pylint could not run (e.g., timeout); the message keeps
+            the workers note.
     """
     logger.debug(
         "Starting pylint prompt generation",
@@ -240,7 +244,7 @@ def get_pylint_prompt(
     )
 
     # Check if there was an error running pylint (e.g., timeout, execution failure)
-    if pylint_results.error:
+    if pylint_results.error is not None:
         logger.error(
             "Pylint execution error detected",
             extra={
@@ -248,9 +252,16 @@ def get_pylint_prompt(
                 "return_code": pylint_results.return_code,
             },
         )
-        return (
-            f"Pylint analysis failed: {pylint_results.error}",
-            pylint_results.workers_note,
+        raise ToolFailure(
+            "\n\n".join(
+                filter(
+                    None,
+                    [
+                        pylint_results.workers_note,
+                        f"Pylint analysis failed: {pylint_results.error}",
+                    ],
+                )
+            )
         )
 
     max_issues = max(0, max_issues)

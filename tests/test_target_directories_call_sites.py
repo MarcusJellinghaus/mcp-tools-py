@@ -16,9 +16,12 @@ from mcp_tools_py.formatter.formatter_tools import FormatterTools
 from mcp_tools_py.toolkit import _run_format
 from mcp_tools_py.toolkit_checks import _CHECK_RUNNERS
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _SENTINEL = "Error resolving target directories: sentinel"
 _RUFF_FORMATTER = '[tool.mcp-tools-py]\nformatter = "ruff"\n'
+# MCP tools that report the resolver's error as ToolFailure instead of a reply
+_RAISING_TOOLS = {"run_pylint_check", "run_mypy_check"}
 
 
 def _write_ruff_formatter_config(tool_context: ToolContext) -> None:
@@ -58,14 +61,19 @@ def _capture_tools(tool_context: ToolContext) -> dict[str, Any]:
 def test_mcp_tool_passes_its_tool(
     tool_context: ToolContext, function_name: str, module: str, expected_tool: str
 ) -> None:
-    """Each MCP tool passes its tool and returns the resolver's error."""
+    """Each MCP tool passes its tool and reports the resolver's error."""
     _write_ruff_formatter_config(tool_context)
     function = _capture_tools(tool_context)[function_name]
 
     with patch(
         f"{module}.resolve_target_directories", return_value=_SENTINEL
     ) as mock_resolve:
-        result = function()
+        if function_name in _RAISING_TOOLS:
+            with pytest.raises(ToolFailure) as exc_info:
+                function()
+            result = str(exc_info.value)
+        else:
+            result = function()
 
     assert _SENTINEL in result
     assert mock_resolve.call_args.args == (

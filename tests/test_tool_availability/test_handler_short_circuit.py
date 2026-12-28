@@ -4,6 +4,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+
 from mcp_tools_py.code_checker_tach.runners import TachResult
 from tests._pytest_results import make_pytest_results
 from tests._tool_capture import capture_tools
@@ -67,29 +70,35 @@ class TestToolHandlerShortCircuit:
         assert "Restart the server" in result
         mock_check.assert_not_called()
 
-    def test_pylint_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When pylint is unavailable, tool handler returns error string."""
+    def test_pylint_unavailable_raises(self, tmp_path: Path) -> None:
+        """When pylint is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pylint=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pylint=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pylint_check"]()
+            tools["run_pylint_check"]()
 
-        assert "pylint is not available" in result
-        assert "Restart the server" in result
+        assert "pylint is not available" in str(exc_info.value)
+        assert "Restart the server" in str(exc_info.value)
 
-    def test_mypy_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When mypy is unavailable, tool handler returns error string."""
+    def test_mypy_unavailable_raises(self, tmp_path: Path) -> None:
+        """When mypy is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(mypy=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(mypy=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_mypy_check"]()
+            tools["run_mypy_check"]()
 
-        assert "mypy is not available" in result
-        assert "Restart the server" in result
+        assert "mypy is not available" in str(exc_info.value)
+        assert "Restart the server" in str(exc_info.value)
 
     def test_available_tool_runs_normally(
         self, tmp_path: Path, all_modules_importable: Any
