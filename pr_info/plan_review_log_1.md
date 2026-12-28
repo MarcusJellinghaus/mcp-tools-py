@@ -57,3 +57,26 @@ applied
 applied
 applied
 applied
+
+## Round 3 — 2026-12-28
+
+**Findings**:
+
+`pr_info/steps/step_5.md:96` — high — `tests/test_tool_availability/test_handler_short_circuit.py` builds a real `ToolServer` (FastMCP is patched, but tools still register through `GuardedMCP`/`wrap_tool` with `error_class=ToolError`). Its lint-imports "unavailable" test and `run_tach_check` test will therefore get `ToolError`, not `ToolFailure`. The TESTS item says `pytest.raises(ToolFailure)`, which would fail. Change it to `pytest.raises(ToolError)` with the same text.
+`pr_info/steps/step_6.md:127` — high — Same problem: `test_pytest_unavailable_returns_error` and `test_pytest_json_report_missing_returns_error` call the tools through a real `ToolServer` (`_create_server` + `capture_tools`), so they will see `ToolError`. The TESTS item says `pytest.raises(ToolFailure)`. Change it to `pytest.raises(ToolError)`.
+`pr_info/steps/step_6.md:108` — high — The collection-error row with `coverage=True` asserts "text says no coverage report was produced" for both `-n 0` and `-n 2`. The issue says pytest-cov mostly still writes its data under xdist, so the `-n 2` run will usually have data and show a digest instead. That assertion would then fail. Assert `isError` false for both runs, and the "no coverage report" text only for the serial run.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_5.md (around line 96), change the TESTS item for tests/test_tool_availability/test_handler_short_circuit.py (the lint-imports 'unavailable' test and the run_tach_check test) from pytest.raises(ToolFailure) to pytest.raises(ToolError), with the same expected text. These tests build a real ToolServer, so GuardedMCP/wrap_tool turns the failure into ToolError.
+- In pr_info/steps/step_6.md (around line 127), change the TESTS item for test_pytest_unavailable_returns_error and test_pytest_json_report_missing_returns_error from pytest.raises(ToolFailure) to pytest.raises(ToolError), with the same expected text. These tests call the tools through a real ToolServer (_create_server + capture_tools).
+- In pr_info/steps/step_6.md (around line 108), change the coverage=True collection-error row: assert isError false for both the -n 0 and -n 2 runs, but assert the 'no coverage report was produced' text only for the serial (-n 0) run. Under xdist, pytest-cov usually still writes data and a digest is shown.
+
+**Changes**:
+
+applied
+applied
+applied
+applied
