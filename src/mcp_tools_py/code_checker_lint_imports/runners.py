@@ -13,12 +13,16 @@ from mcp_tools_py.utils.environment_info import locate_packages
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT
 from mcp_tools_py.utils.report_budget import bound_text
 from mcp_tools_py.utils.subprocess_runner import execute_command
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 logger = logging.getLogger(__name__)
 
 _VERBOSE_FLAGS: tuple[str, ...] = ("-v", "--verbose")
 _CONFIG_CANDIDATES: tuple[str, ...] = ("setup.cfg", ".importlinter", "pyproject.toml")
 _CONTRACT_HINT: str = "Run with --contract <name> for individual results."
+# lint-imports' message for a module of the checked package it cannot parse:
+# a finding about the code, not a failure of the run.
+_SYNTAX_ERROR: str = "Syntax error in"
 
 _SUMMARY_RE = re.compile(r"Contracts:\s+(\d+)\s+kept,\s+(\d+)\s+broken")
 _BROKEN_LINE_RE = re.compile(r"^(?P<name>.+?)\s+BROKEN\s+\[", re.MULTILINE)
@@ -421,12 +425,15 @@ class LintImportsReport(NamedTuple):
     """The report text of one lint-imports run, and whether it timed out.
 
     `output` is lint-imports' own combined stdout/stderr, uncapped; empty
-    when lint-imports did not run to completion.
+    when lint-imports did not run to completion.  `failed` is set when
+    lint-imports could not run or printed neither a contract verdict nor a
+    syntax error in the checked code.
     """
 
     text: str
     timed_out: bool = False
     output: str = ""
+    failed: bool = False
 
 
 @log_function_call
@@ -459,15 +466,22 @@ def run_lint_imports_check_impl(
 
     Returns:
         Structured report (info lines + state header + summary + raw output,
-        capped), or a single `=== ERROR: ... ===` line.
+        capped).
+
+    Raises:
+        ToolFailure: lint-imports could not run or its output is unreadable;
+            the message is the report text.
     """
-    return lint_imports_report(
+    report = lint_imports_report(
         lint_imports_binary,
         project_dir,
         extra_args,
         timeout_seconds,
         python_executable=python_executable,
-    ).text
+    )
+    if report.failed:
+        raise ToolFailure(report.text)
+    return report.text
 
 
 def lint_imports_report(
@@ -481,7 +495,8 @@ def lint_imports_report(
     """Run lint-imports and return the structured report with its timeout flag.
 
     Lets a caller tell a timeout apart from other errors without parsing the
-    report text.  The text is what `run_lint_imports_check_impl` returns.
+    report text.  The text is what `run_lint_imports_check_impl` returns, or
+    raises when `failed` is set.
 
     Args:
         lint_imports_binary: Path to the lint-imports executable, which
@@ -494,8 +509,9 @@ def lint_imports_report(
 
     Returns:
         The report text, with `timed_out` set only when lint-imports was
-        killed at `timeout_seconds`, and `output` holding lint-imports'
-        combined output once it ran to completion.
+        killed at `timeout_seconds`, `output` holding lint-imports'
+        combined output once it ran to completion, and `failed` set when
+        lint-imports could not run or its output is unreadable.
     """
     cleaned_args, stripped = _strip_verbose_flags(extra_args)
     info_lines = ["[Info: stripped --verbose/-v from extra_args]"] if stripped else []
@@ -506,7 +522,8 @@ def lint_imports_report(
         located = locate_packages(python_executable, names)
         if isinstance(located, str):
             return LintImportsReport(
-                f"=== ERROR: could not locate {', '.join(names)}: {located} ==="
+                f"=== ERROR: could not locate {', '.join(names)}: {located} ===",
+                failed=True,
             )
         usable, skipped, unresolved = located
         usable, in_cwd = _without_cwd(usable, project_dir)
@@ -545,10 +562,12 @@ def lint_imports_report(
         return LintImportsReport(
             f"=== ERROR: lint-imports timed out after {timeout_seconds} seconds ===",
             timed_out=True,
+            failed=True,
         )
     if result.execution_error:
         return LintImportsReport(
-            f"=== ERROR: lint-imports failed to run: {result.execution_error} ==="
+            f"=== ERROR: lint-imports failed to run: {result.execution_error} ===",
+            failed=True,
         )
 
     combined = "\n".join(s for s in (result.stdout, result.stderr) if s)
@@ -557,10 +576,12 @@ def lint_imports_report(
     broken_contracts = _parse_broken_contracts(combined)
     warnings = _parse_warnings(combined)
     state = _classify_state(result.return_code, summary)
+    failed = state == "ERROR" and _SYNTAX_ERROR not in combined
 
     return LintImportsReport(
         _format_report(
             state, summary, broken_contracts, warnings, combined, info_lines
         ),
         output=combined,
+        failed=failed,
     )

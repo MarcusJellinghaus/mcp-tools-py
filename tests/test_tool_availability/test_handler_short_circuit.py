@@ -177,7 +177,7 @@ class TestToolHandlerShortCircuit:
             assert venv_bin == str(server.context.environment.bin_dir)
             assert venv_bin == str(Path("/custom"))
 
-    def test_lint_imports_unavailable_returns_error(self, tmp_path: Path) -> None:
+    def test_lint_imports_unavailable_raises(self, tmp_path: Path) -> None:
         """A tool env without the script names that directory, like the others."""
         with _patched_tool_env(tmp_path) as tool_bin_dir:
             with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
@@ -187,8 +187,10 @@ class TestToolHandlerShortCircuit:
                     python_executable=_dummy_python(tmp_path),
                 )
 
-            result = tools["run_lint_imports_check"]()
+            with pytest.raises(ToolError) as exc_info:
+                tools["run_lint_imports_check"]()
 
+        result = str(exc_info.value)
         assert "lint-imports is not available" in result
         assert str(tool_bin_dir) in result
         assert "reinstall mcp-tools-py" in result

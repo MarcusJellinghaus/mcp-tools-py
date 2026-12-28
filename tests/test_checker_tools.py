@@ -700,11 +700,11 @@ def test_ruff_fix_resolution_error_returns_message(tool_context: ToolContext) ->
 
 
 def test_tach_unavailable_returns_error(tool_context: ToolContext) -> None:
-    """When tach is not available, return an error message."""
+    """When tach is not available, raise with the not-available message."""
     _remove_console_script(tool_context, "tach")
     run_tach_check = _capture_tool(tool_context, "run_tach_check")
-    result = run_tach_check()
-    assert "tach is not available" in result
+    with pytest.raises(ToolFailure, match="tach is not available"):
+        run_tach_check()
 
 
 def test_tach_success_returns_report(tool_context: ToolContext) -> None:

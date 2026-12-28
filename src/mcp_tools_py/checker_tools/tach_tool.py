@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from mcp_tools_py.code_checker_tach import format_tach_report
 from mcp_tools_py.code_checker_tach import run_tach_check as run_tach
 from mcp_tools_py.log_utils import log_function_call
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -32,11 +33,14 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
         Returns:
             A status line saying whether `tach check` passed or failed, by its
             exit code, then the grouped report. Output tach prints that is not
-            its JSON (e.g. a config error) follows the status line as-is.
+            its JSON follows the status line as-is.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         tach_binary = context.tool_environment.binary("tach")
         if not context.is_tool_available("tach") or tach_binary is None:
-            return context.unavailable_message("tach")
+            raise ToolFailure(context.unavailable_message("tach"))
 
         try:
             logger.info(
@@ -48,7 +52,13 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 project_dir=str(context.project_dir),
                 timeout_seconds=context.resolve_timeout("tach"),
             )
+            if result.error is not None:
+                raise ToolFailure(result.error)
             output = format_tach_report(result, max_issues=max_issues)
+            # Diagnostics, files tach could not parse included, arrive as its
+            # JSON; a failed run without that JSON is a config error or a crash.
+            if result.return_code != 0 and not result.diagnostics:
+                raise ToolFailure(output)
             logger.info(
                 "tach check completed",
                 extra={
@@ -58,6 +68,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
             return output
 
+        except ToolFailure:
+            raise
         except Exception as e:
             error_msg = f"Unexpected error running tach: {type(e).__name__}: {e}"
             logger.error(
@@ -68,4 +80,4 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     "project_dir": str(context.project_dir),
                 },
             )
-            return error_msg
+            raise ToolFailure(error_msg) from e

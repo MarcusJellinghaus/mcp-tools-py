@@ -13,6 +13,7 @@ from mcp_tools_py.code_checker_lint_imports.runners import (
     _root_packages,
     run_lint_imports_check_impl,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.conftest import make_command_result
 from tests.test_code_checker_lint_imports._fixtures import CLEAN_OUTPUT, MODULE_PATH
 
@@ -712,12 +713,14 @@ class TestPythonpathBridge:
         """
         mock_locate.return_value = reason
 
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir=self._project(tmp_path),
-            python_executable="/bad/python",
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir=self._project(tmp_path),
+                python_executable="/bad/python",
+            )
 
+        result = str(exc_info.value)
         assert result == f"=== ERROR: could not locate pkg: {reason} ==="
         assert result.count("pkg") == 1
         mock_exec.assert_not_called()
