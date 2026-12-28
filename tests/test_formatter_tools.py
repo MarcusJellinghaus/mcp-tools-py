@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.formatter.formatter_tools import FormatterTools, _format_results
 from mcp_tools_py.formatter.models import FormatterResult
@@ -28,7 +29,9 @@ def _capture_run_format_code(tool_context: ToolContext, guarded: bool = False) -
     """
     mock_mcp = MagicMock()
     captured_fns = capture_tools(mock_mcp)
-    FormatterTools(tool_context).register(GuardedMCP(mock_mcp) if guarded else mock_mcp)
+    FormatterTools(tool_context).register(
+        GuardedMCP(mock_mcp, error_class=ToolError) if guarded else mock_mcp
+    )
     return captured_fns["run_format_code"]
 
 

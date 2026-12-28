@@ -57,6 +57,16 @@ def test_text_limit_bound_text_is_reexport() -> None:
     assert bound_text is upstream
 
 
+def test_tool_wrapper_reexports() -> None:
+    from mcp_coder_utils.tool_wrapper import ToolFailure as u_tf
+    from mcp_coder_utils.tool_wrapper import wrap_tool as u_wt
+
+    from mcp_tools_py.utils.tool_wrapper import ToolFailure, wrap_tool
+
+    assert ToolFailure is u_tf
+    assert wrap_tool is u_wt
+
+
 def test_importlinter_config_has_isolation_contract() -> None:
     """Verify the isolation contract is defined in .importlinter."""
     import pathlib

@@ -8,11 +8,12 @@ import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from mcp_tools_py.utils.report_budget import guard_output
+from mcp_tools_py.utils.report_budget import GUARD_CHARS, guard_output
+from mcp_tools_py.utils.tool_wrapper import ToolFailure, wrap_tool
 
 logger = logging.getLogger(__name__)
 
-# Seconds a call waits for its lock before returning the busy reply.
+# Seconds a call waits for its lock before failing with the busy error.
 # Read at call time, so tests can patch it.
 LOCK_WAIT_SECONDS: float = 10.0
 LOCK_KEY_ATTR = "__lock_key__"
@@ -68,7 +69,7 @@ def _lock_doc_line(name: str, key: str) -> str:
     return (
         f"Calls of {', '.join(members)} run one at a time in this server; "
         f"a call that waits more than {LOCK_WAIT_SECONDS:g} s for a running one "
-        "returns a busy message instead."
+        "fails with a busy error instead."
     )
 
 
@@ -118,12 +119,26 @@ class GuardedMCP:
 
     Each tool runs in a worker thread. Tools sharing a lock key (see
     TOOL_LOCK_KEYS) run one at a time; a call that waits more than
-    LOCK_WAIT_SECONDS returns a busy message instead.
+    LOCK_WAIT_SECONDS fails with a busy error instead.
+
+    Every tool is registered through `wrap_tool`: a `ToolFailure` or any other
+    exception reaches the client as `error_class(message)`, which FastMCP
+    reports with `isError: true`. A `ToolFailure` message is bounded by
+    `guard_output` first, like a reply.
     """
 
-    def __init__(self, mcp: FastMCPProtocol) -> None:
-        """Wrap `mcp`; registrations go through the global output guard."""
+    def __init__(
+        self, mcp: FastMCPProtocol, *, error_class: Callable[[str], Exception]
+    ) -> None:
+        """Wrap `mcp`; registrations go through the global output guard.
+
+        Args:
+            mcp: The server tools are registered on.
+            error_class: Exception raised to the server for a failed call, e.g.
+                FastMCP's `ToolError`; passed in so `utils` needs no `mcp` import.
+        """
         self._mcp = mcp
+        self._error_class = error_class
         self._locks: dict[str, threading.Lock] = {}
         self._holders: dict[str, tuple[str, float]] = {}
 
@@ -137,7 +152,10 @@ class GuardedMCP:
 
             @functools.wraps(func)
             def guarded(*args: Any, **kwargs: Any) -> Any:
-                result = func(*args, **kwargs)
+                try:
+                    result = func(*args, **kwargs)
+                except ToolFailure as exc:
+                    raise ToolFailure(guard_output(str(exc))) from exc
                 if isinstance(result, str):
                     return guard_output(result)
                 return result
@@ -164,9 +182,17 @@ class GuardedMCP:
                 wrapper.__doc__ = _append_paragraph(
                     wrapper.__doc__, _lock_doc_line(name, key)
                 )
-            setattr(wrapper, GUARD_ATTR, True)
-            setattr(wrapper, LOCK_KEY_ATTR, key)
-            return register(wrapper)
+            # Every exception becomes error_class, so the client gets isError.
+            registered = wrap_tool(
+                wrapper,
+                error_class=self._error_class,
+                name=name,
+                expected=(Exception,),
+                max_error_chars=GUARD_CHARS,
+            )
+            setattr(registered, GUARD_ATTR, True)
+            setattr(registered, LOCK_KEY_ATTR, key)
+            return register(registered)
 
         return decorator
 
@@ -192,7 +218,7 @@ class GuardedMCP:
                 else:
                     message = _busy_message(holder[0], time.monotonic() - holder[1])
                 logger.info("%s busy: %s", name, message)
-                return message
+                raise ToolFailure(message)
             try:
                 if cancelled.is_set():
                     logger.debug(
