@@ -87,3 +87,19 @@ tasks
 **Changes**:
 
 applied
+
+## Round 5 — 2026-12-28
+
+**Findings**:
+
+pr_info/steps/step_4.md:213 — high — The TESTS "Change" list doesn't cover the unit tests that patch `runners.run_tests`. These are in `tests/test_code_checker/test_runners.py`, `tests/test_code_checker_pytest/test_runners.py`, `test_test_paths_runner.py` and `test_workers_runner.py`, 17 mock sites in all. Some set `mock_run_tests.return_value = PytestReport(...)` (e.g. `test_code_checker_pytest/test_runners.py:218`, `:279`). Once `check_code_with_pytest` calls `dataclasses.replace` on what `run_tests` returns, and no longer computes `classify_run` itself, those mocks break. Each must return `PytestRun(classify_run(report), code, report=report)`. Others raise an exception with attached attributes: `test_skip_report_from_attribute` (`test_code_checker_pytest/test_runners.py:162-174`) imports `_SKIP_REPORT_ATTR` at line 17, a constant step 4 deletes. That test has to go, since the new exit-5 runner test covers the same path, or switch to returning a `NO_TESTS` failure. Neither change is listed, so the step's TESTS item doesn't match the change.
+
+**Decisions**:
+
+tasks
+
+- In the TESTS "Change" list in pr_info/steps/step_4.md (near line 213), add the unit tests that patch `runners.run_tests`. They are in `tests/test_code_checker/test_runners.py`, `tests/test_code_checker_pytest/test_runners.py`, `test_test_paths_runner.py` and `test_workers_runner.py`: 17 mock sites in all. Each mock that sets `return_value = PytestReport(...)` must return `PytestRun(classify_run(report), code, report=report)` instead (e.g. `test_code_checker_pytest/test_runners.py:218`, `:279`). Each mock that raises an exception with attached attributes must return a `PytestRun` carrying the matching `RunFailure`. Convert `test_skip_report_from_attribute` (`test_code_checker_pytest/test_runners.py:162-174`) so the mock returns a `PytestRun` with `failure=RunFailure(FailureKind.NO_TESTS, <message>, skip_report=...)`, and remove the `_SKIP_REPORT_ATTR` import at line 17. Add these files to the file list in pr_info/steps/summary.md.
+
+**Changes**:
+
+applied
