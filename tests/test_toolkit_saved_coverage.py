@@ -122,8 +122,7 @@ def test_failed_without_findings_saves_the_data(project: Path) -> None:
     results = make_pytest_results(
         RunStatus.FAILED,
         ["some problem"],
-        test_results=report,
-        summary_text="Collected 0 tests in 0.0 seconds",
+        report=report,
     )
     data = {"files": {"src/pkg/mod.py": {"summary": {"num_statements": 1}}}}
 

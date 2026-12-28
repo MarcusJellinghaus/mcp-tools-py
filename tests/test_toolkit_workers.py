@@ -9,7 +9,13 @@ from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 
 from mcp_tools_py.code_checker_pytest.models import ErrorContext, PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.pytest_config import EffectiveConfig
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus, RunVerdict
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+    RunVerdict,
+)
 from mcp_tools_py.toolkit import PythonToolkit
 from tests._pytest_results import make_pytest_results
 
@@ -27,16 +33,11 @@ def _report(collected: int, passed: int | None = None) -> PytestReport:
     )
 
 
-def _passed_results(**extra: Any) -> dict[str, Any]:
-    return make_pytest_results(
-        RunStatus.PASSED,
-        test_results=_report(1, passed=1),
-        summary_text="Collected 1 tests in 0.0 seconds",
-        **extra,
-    )
+def _passed_results(**extra: Any) -> PytestRun:
+    return make_pytest_results(RunStatus.PASSED, report=_report(1, passed=1), **extra)
 
 
-def _error_results(problems: list[str], exit_code: int) -> dict[str, Any]:
+def _error_results(problems: list[str], exit_code: int) -> PytestRun:
     report = _report(0)
     report.error_context = ErrorContext(
         exit_code=exit_code,
@@ -48,13 +49,12 @@ def _error_results(problems: list[str], exit_code: int) -> dict[str, Any]:
         RunStatus.ERROR,
         problems,
         verdict=RunVerdict(RunStatus.ERROR, problems, exit_code),
-        summary_text="Collected 0 tests in 0.0 seconds",
-        test_results=report,
+        report=report,
         workers_note=_NOTE,
     )
 
 
-def _run_with(tmp_path: Path, results: dict[str, Any]) -> ActionResult:
+def _run_with(tmp_path: Path, results: PytestRun) -> ActionResult:
     request = ActionRequest(
         action="test", depth="standard", project_dir=tmp_path, params={}
     )
@@ -81,7 +81,7 @@ class TestWorkersNote:
     def test_no_workers_note_leaves_summary_unchanged(self, tmp_path: Path) -> None:
         result = _run_with(tmp_path, _passed_results(workers_note=None))
 
-        assert result.summary == "Collected 1 tests in 0.0 seconds"
+        assert result.summary == "Collected 1 tests in 0.00 seconds | ✅ Passed: 1"
 
     def test_error_carries_workers_note(self, tmp_path: Path) -> None:
         result = _run_with(tmp_path, _error_results(["problem"], 3))
@@ -91,7 +91,14 @@ class TestWorkersNote:
         assert "\n" not in result.summary
 
     def test_skipped_carries_workers_note(self, tmp_path: Path) -> None:
-        result = _run_with(tmp_path, _error_results(["No Tests Found: none"], 5))
+        run = make_pytest_results(
+            RunStatus.ERROR,
+            ["No Tests Found: none"],
+            failure=RunFailure(FailureKind.NO_TESTS, "No Tests Found: none"),
+            workers_note=_NOTE,
+        )
+
+        result = _run_with(tmp_path, run)
 
         assert result.status == "skipped"
         assert result.summary.endswith(f"; {_NOTE}")

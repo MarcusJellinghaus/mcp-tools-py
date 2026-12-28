@@ -1,6 +1,6 @@
 """The pytest side of PythonToolkit's `test` action.
 
-Maps a `check_code_with_pytest` result onto an `ActionResult`, resolves the
+Maps a `check_code_with_pytest` PytestRun onto an `ActionResult`, resolves the
 markers `test@unattended` excludes from the toolkit config, and runs its
 marker groups. Sits below `mcp_tools_py.toolkit` and never imports it.
 """
@@ -22,14 +22,16 @@ from mcp_tools_py.code_checker_pytest.models import PytestReport, Test
 from mcp_tools_py.code_checker_pytest.reporting import (
     XDIST_MARKER,
     collectors_failed_line,
+    get_test_summary,
     selected_count,
 )
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.utils import get_pytest_exit_code_info
 from mcp_tools_py.code_checker_pytest.verdict import (
     XDIST_HINT,
+    FailureKind,
+    PytestRun,
     RunStatus,
-    RunVerdict,
     cap_problems,
     format_error_text,
     format_suspicious_text,
@@ -158,34 +160,30 @@ def _headline(label: str, head: str, detail: str = "") -> str:
     return f"{line} - {detail}" if detail else line
 
 
-def _error_action(
-    result: dict[str, Any],
-    report: PytestReport | None,
-    verdict: RunVerdict,
-    context: ToolContext,
-    label: str,
-) -> ActionResult:
+def _error_action(run: PytestRun, context: ToolContext, label: str) -> ActionResult:
     """The "error" or "skipped" result of a run whose verdict isn't mapped.
 
     Returns:
-        "skipped" for no tests found, else "error"; the summary is one line
-        naming `label` (the timeout and its source on a timeout), `raw`
-        holds the problems or `format_error_text`.
+        "skipped" for a run without tests (`FailureKind.NO_TESTS`), else
+        "error"; the summary is one line naming `label` (the timeout and its
+        source on a timeout), `raw` holds the problems or `format_error_text`.
     """
+    verdict, report, failure = run.verdict, run.report, run.failure
     problems = verdict.problems
     first = problems[0] if problems else ""
-    error_message: str = result.get("error_message") or first
-    if result.get("timed_out"):
+    error_message = failure.message if failure else first
+    kind = failure.kind if failure else None
+    if kind is FailureKind.TIMEOUT:
         headline = f"{label} {timeout_text(context, 'pytest')}"
-    elif any("No Tests Found" in p for p in problems):
+    elif kind is FailureKind.NO_TESTS:
         return ActionResult(
             status="skipped",
             summary=_headline(label, error_message),
             raw="\n".join(problems),
         )
     elif report is None:
-        stderr: str = result.get("stderr") or ""
-        headline = _headline(label, error_message, _last_line(stderr))
+        stderr = failure.stderr if failure else None
+        headline = _headline(label, error_message, _last_line(stderr or ""))
     else:
         code = verdict.exit_code
         meaning = get_pytest_exit_code_info(code)[0]
@@ -198,15 +196,15 @@ def _error_action(
 
 
 def pytest_action_result(
-    result: dict[str, Any], context: ToolContext, label: str = "pytest"
+    run: PytestRun, context: ToolContext, label: str = "pytest"
 ) -> ActionResult:
-    """Map a `check_code_with_pytest` result onto an ActionResult (no notes).
+    """Map a `check_code_with_pytest` PytestRun onto an ActionResult (no notes).
 
     Failed collectors become findings too, also when collection errors
     alone made the verdict ERROR (exit 1, or exit 2 "during collection").
 
     Args:
-        result: The `check_code_with_pytest` result.
+        run: The `check_code_with_pytest` PytestRun.
         context: The context of the run, used to name a timeout's source.
         label: Names the run in `error` and `skipped` summaries.
 
@@ -219,8 +217,7 @@ def pytest_action_result(
         "Not verified" summary. `error` and `skipped` summaries are one line
         led by `label`, with the details in `raw`.
     """
-    verdict: RunVerdict = result["verdict"]
-    report: PytestReport | None = result.get("test_results")
+    verdict, report = run.verdict, run.report
 
     # Before the `known` gate: a real collection failure arrives as ERROR.
     collector_findings = _collector_findings(report) if report else []
@@ -229,9 +226,9 @@ def pytest_action_result(
     if report is None or (
         verdict.status not in known and not (collection_error and collector_findings)
     ):
-        return _error_action(result, report, verdict, context, label)
+        return _error_action(run, context, label)
 
-    summary_text: str = result["summary_text"]
+    summary_text = get_test_summary(report)
     findings = [
         *(
             Finding(
@@ -528,10 +525,10 @@ def collect_marks(
     return marks
 
 
-def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) -> str:
+def _group_line(name: str, run: PytestRun, status: str, elapsed: float) -> str:
     """One summary/log line for a finished group.
 
-    The outcome comes from the verdict, so a timeout reads "timed out" and a
+    The outcome comes from the run, so a timeout reads "timed out" and a
     SUSPICIOUS run "ok (not verified)"; the failed-collector count is kept.
 
     Returns:
@@ -539,13 +536,12 @@ def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) 
         the test count is left out when the group has no report and was not
         skipped.
     """
-    report: PytestReport | None = result.get("test_results")
-    verdict: RunVerdict = result["verdict"]
+    report, verdict = run.report, run.verdict
     if report is not None:
         tests: int | None = selected_count(report.summary)
     else:
         tests = 0 if status == "skipped" else None
-    if result.get("timed_out"):
+    if run.failure is not None and run.failure.kind is FailureKind.TIMEOUT:
         outcome = "timed out"
     elif verdict.status is RunStatus.SUSPICIOUS:
         outcome = f"{status} (not verified)"
@@ -557,7 +553,7 @@ def _group_line(name: str, result: dict[str, Any], status: str, elapsed: float) 
         outcome,
         collectors or None,
         f"{elapsed:.1f} s",
-        result.get("workers_note"),
+        run.workers_note,
     ]
     return f"{name}: " + ", ".join(p for p in parts if p)
 
@@ -649,7 +645,7 @@ def run_unattended(
     not_run: list[str] = []
     for i, (name, markers) in enumerate(groups):
         start = time.monotonic()
-        result = check_code_with_pytest(
+        run = check_code_with_pytest(
             str(context.project_dir),
             python_executable=str(context.environment.interpreter),
             test_folder=context.test_folder,
@@ -660,9 +656,9 @@ def run_unattended(
             timeout_seconds=context.resolve_timeout("pytest"),
         )
         elapsed = time.monotonic() - start
-        action = pytest_action_result(result, context, label=f"pytest (group {name})")
-        paths_note = paths_note or result.get("test_paths_note")
-        line = _group_line(name, result, action.status, elapsed)
+        action = pytest_action_result(run, context, label=f"pytest (group {name})")
+        paths_note = paths_note or run.test_paths_note
+        line = _group_line(name, run, action.status, elapsed)
         logger.info(line)
         statuses.append(action.status)
         for finding in action.findings:

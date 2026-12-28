@@ -8,7 +8,6 @@ from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.models import Warning as ReportWarning
-from mcp_tools_py.code_checker_pytest.reporting import get_test_summary
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from mcp_tools_py.toolkit import PythonToolkit
 from tests._pytest_results import make_pytest_results
@@ -35,8 +34,7 @@ def test_toolkit_summary_has_no_warnings_count(
     results = make_pytest_results(
         status,
         ["worker crashed"] if status is RunStatus.ERROR else None,
-        test_results=report,
-        summary_text=get_test_summary(report),
+        report=report,
     )
     request = ActionRequest(
         action="test", depth="standard", project_dir=tmp_path, params={}

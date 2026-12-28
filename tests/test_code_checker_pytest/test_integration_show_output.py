@@ -44,13 +44,16 @@ class TestPassingOutputIntegration:
         self, temp_project: Path, n_args: list[str]
     ) -> None:
         """Setup, call, teardown and stderr output all appear in the prompt."""
-        report = run_tests(
+        run = run_tests(
             project_dir=str(temp_project),
             test_folder="tests",
             python_executable=sys.executable,
             extra_args=n_args,
             timeout_seconds=60,
         )
+        assert run.failure is None
+        assert run.report is not None
+        report = run.report
         assert report.summary.passed == 1
 
         result = create_prompt_for_passing_output(report)

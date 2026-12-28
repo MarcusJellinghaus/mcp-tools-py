@@ -15,7 +15,12 @@ from mcp_tools_py.code_checker_pytest.models import (
     Summary,
     Test,
 )
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+)
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
 from mcp_tools_py.toolkit_pytest import resolve_excluded_markers, unattended_groups
 from tests._pytest_results import make_pytest_results
@@ -54,44 +59,37 @@ def _report(
     )
 
 
-def _passed(count: int = 1) -> dict[str, Any]:
-    return make_pytest_results(
-        RunStatus.PASSED,
-        test_results=_report(count, passed=count),
-        summary_text=f"Collected {count} tests in 0.0 seconds",
-    )
+def _passed(count: int = 1) -> PytestRun:
+    return make_pytest_results(RunStatus.PASSED, report=_report(count, passed=count))
 
 
-def _skipped() -> dict[str, Any]:
-    return make_pytest_results(RunStatus.ERROR, [_NO_TESTS])
-
-
-def _timed_out() -> dict[str, Any]:
+def _skipped() -> PytestRun:
     return make_pytest_results(
         RunStatus.ERROR,
-        [
-            "Subprocess timed out after 1800 seconds.",
-            "Command: python -m pytest",
-        ],
-        timed_out=True,
+        [_NO_TESTS],
+        failure=RunFailure(FailureKind.NO_TESTS, _NO_TESTS),
     )
 
 
-def _failing(nodeid: str) -> dict[str, Any]:
+def _timed_out() -> PytestRun:
+    message = "Subprocess timed out after 1800 seconds."
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [message, "Command: python -m pytest"],
+        failure=RunFailure(FailureKind.TIMEOUT, message),
+    )
+
+
+def _failing(nodeid: str) -> PytestRun:
     failing = Test(nodeid=nodeid, lineno=1, keywords=[], outcome="failed")
     return make_pytest_results(
-        RunStatus.FAILED,
-        test_results=_report(1, failed=1, tests=[failing]),
-        summary_text="Collected 1 tests in 0.0 seconds",
+        RunStatus.FAILED, report=_report(1, failed=1, tests=[failing])
     )
 
 
-def _failed_collectors(collectors: list[Collector]) -> dict[str, Any]:
+def _failed_collectors(collectors: list[Collector]) -> PytestRun:
     return make_pytest_results(
-        RunStatus.FAILED,
-        ["problem"],
-        test_results=_report(0, collectors=collectors),
-        summary_text="Collected 0 tests in 0.0 seconds",
+        RunStatus.FAILED, ["problem"], report=_report(0, collectors=collectors)
     )
 
 
@@ -102,7 +100,7 @@ def _collector(nodeid: str, longrepr: str = "E   ImportError: boom") -> Collecto
 def _run(
     tmp_path: Path,
     registered: list[str] | ActionResult,
-    results: list[dict[str, Any]],
+    results: list[PytestRun],
     marks: dict[str, list[str]] | str | None = None,
     config: dict[str, Any] | None = None,
 ) -> tuple[ActionResult, MagicMock, MagicMock]:
@@ -194,8 +192,7 @@ class TestRunUnattended:
         crashed = make_pytest_results(
             RunStatus.ERROR,
             ["Error running pytest: boom"],
-            error_message="Error running pytest: boom",
-            stderr="",
+            failure=RunFailure(FailureKind.ERROR, "Error running pytest: boom"),
         )
 
         result, mock_pytest, _ = _run(tmp_path, ["integration"], [_passed(), crashed])
@@ -209,11 +206,7 @@ class TestRunUnattended:
         assert "\n" not in result.summary
 
     def test_suspicious_group_is_ok_not_verified(self, tmp_path: Path) -> None:
-        suspicious = make_pytest_results(
-            RunStatus.SUSPICIOUS,
-            test_results=_report(2),
-            summary_text="Collected 2 tests in 0.0 seconds",
-        )
+        suspicious = make_pytest_results(RunStatus.SUSPICIOUS, report=_report(2))
 
         result, _, _ = _run(tmp_path, ["integration"], [suspicious, _passed()])
 

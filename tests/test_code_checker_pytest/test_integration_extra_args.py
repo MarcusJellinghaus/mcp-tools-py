@@ -29,7 +29,7 @@ def temp_project(tmp_path: Path) -> Path:
 def _run(project: Path, args: list[str], test_folder: str = "tests") -> PytestReport:
     """Sanitize args the way the server does, then run pytest."""
     sanitized = sanitize_extra_args(args, None, project_dir=str(project))
-    return run_tests(
+    run = run_tests(
         project_dir=str(project),
         test_folder=test_folder,
         python_executable=sys.executable,
@@ -37,6 +37,9 @@ def _run(project: Path, args: list[str], test_folder: str = "tests") -> PytestRe
         skip_default_test_folder=sanitized.has_path_args,
         timeout_seconds=60,
     )
+    assert run.failure is None
+    assert run.report is not None
+    return run.report
 
 
 def _nodeids(report: PytestReport) -> list[str]:
@@ -95,12 +98,13 @@ class TestCollectOnlyIntegration:
     def test_check_code_with_pytest_reports_deselected(
         self, temp_project: Path
     ) -> None:
-        """The summary dict carries the deselected count."""
-        results = check_code_with_pytest(
+        """The report summary carries the deselected count."""
+        run = check_code_with_pytest(
             project_dir=str(temp_project),
             test_folder="tests",
             python_executable=sys.executable,
             extra_args=["--collect-only", "-k", "test_in"],
             timeout_seconds=60,
         )
-        assert results["summary"]["deselected"] == 1
+        assert run.report is not None
+        assert run.report.summary.deselected == 1

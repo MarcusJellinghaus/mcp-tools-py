@@ -9,7 +9,7 @@ import pytest
 
 from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.code_checker_pytest.marker_hint import RERUN_TIP
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 from tests._pytest_results import make_pytest_results
 from tests._tool_capture import tools_from_mock
 from tests.conftest import make_environment_info
@@ -48,13 +48,13 @@ def _pyproject(project_dir: Path, *lines: str) -> None:
     )
 
 
-def _passed(**fields: Any) -> dict[str, Any]:
+def _passed(**fields: Any) -> PytestRun:
     return make_pytest_results(
         exit_code=0, summary={"passed": 2, "collected": 2}, **fields
     )
 
 
-def _call(run_pytest_check: Any, results: dict[str, Any], **kwargs: Any) -> str:
+def _call(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
     with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
         reply: str = run_pytest_check(**kwargs)
     return reply

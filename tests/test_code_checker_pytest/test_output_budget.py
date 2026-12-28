@@ -170,8 +170,7 @@ def test_coverage_digest_and_failures_fit_under_the_guard(
     ):
         mock_check.return_value = make_pytest_results(
             RunStatus.FAILED,
-            summary={"failed": 15, "collected": 15},
-            test_results=report,
+            report=report,
         )
         result = run_pytest_check(coverage=True, coverage_source=["src"])
 
@@ -220,8 +219,7 @@ def test_large_digest_and_long_failures_are_not_cut_by_the_guard(
     ):
         mock_check.return_value = make_pytest_results(
             RunStatus.FAILED,
-            summary={"failed": 3, "collected": 3},
-            test_results=report,
+            report=report,
         )
         result = run_pytest_check(
             coverage=True, coverage_source=["src"], max_modules=200

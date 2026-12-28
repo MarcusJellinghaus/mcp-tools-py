@@ -1,7 +1,7 @@
 """CheckerTools orchestrator. Public API: from mcp_tools_py.checker_tools import CheckerTools."""
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from mcp_tools_py.checker_tools import (
     bandit_tool,
@@ -25,10 +25,11 @@ from mcp_tools_py.code_checker_pytest.reporting import (
     create_prompt_for_failed_tests,
     create_prompt_for_passing_output,
     did_not_run_line,
-    should_show_details,
+    get_test_summary,
     warnings_part,
 )
 from mcp_tools_py.code_checker_pytest.verdict import (
+    PytestRun,
     RunStatus,
     format_collect_only_text,
     format_collection_problems,
@@ -93,7 +94,7 @@ class CheckerTools:
 
     def _format_pytest_result_with_details(
         self,
-        test_results: dict[str, Any],
+        run: PytestRun,
         show_details: bool,
         show_output: bool = False,
         collect_only: bool = False,
@@ -117,31 +118,22 @@ class CheckerTools:
         Returns:
             User-facing summary of the pytest outcome.
         """
-        verdict = test_results["verdict"]
-        report = test_results.get("test_results")
+        verdict = run.verdict
+        report = run.report
 
-        summary = test_results.get("summary", {})
-        if not isinstance(summary, dict):
-            return "Error: Invalid test summary format"
-
-        summary_text = test_results.get("summary_text") or ""
-        if summary_text:
-            summary_text += warnings_part(report)
+        summary_text = (
+            get_test_summary(report) + warnings_part(report) if report else ""
+        )
 
         def finish(text: str) -> str:
             if show_output and report is not None and report.tests:
                 return _with_passing_output(text, report, max_lines, max_chars)
             return text
 
-        if verdict.status is RunStatus.PASSED:
-            if summary_text:
-                result = f"Pytest check completed. {summary_text}"
-            else:
-                passed_count = summary.get("passed") or 0
-                result = f"Pytest check completed. All {passed_count} tests passed successfully."
-            return finish(result)
-        if verdict.status is RunStatus.FAILED:
-            if report is None or not should_show_details(test_results, show_details):
+        if report is not None and verdict.status is RunStatus.PASSED:
+            return finish(f"Pytest check completed. {summary_text}")
+        if report is not None and verdict.status is RunStatus.FAILED:
+            if not show_details:
                 return finish(f"Pytest found failures. {summary_text}".rstrip())
             failed_tests_prompt = create_prompt_for_failed_tests(
                 report,
@@ -157,14 +149,14 @@ class CheckerTools:
                     filter(None, [counts, format_collection_problems(verdict), text])
                 )
             )
-        if verdict.status is RunStatus.SUSPICIOUS:
-            if collect_only and report:
+        if report is not None and verdict.status is RunStatus.SUSPICIOUS:
+            if collect_only:
                 return format_collect_only_text(report)
             return format_suspicious_text(
-                summary.get("collected") or 0, summary.get("deselected")
+                report.summary.collected, report.summary.deselected
             )
         text = format_error_text(report, verdict, show_warnings=True)
-        skip_report = test_results.get("skip_report")
+        skip_report = run.failure.skip_report if run.failure else None
         if skip_report is not None:
             block = skipped_block(
                 skip_report,

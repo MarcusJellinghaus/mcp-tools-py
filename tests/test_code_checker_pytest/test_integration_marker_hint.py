@@ -19,7 +19,7 @@ from mcp_tools_py.code_checker_pytest.pytest_config import (
 )
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 from tests._tool_capture import tools_from_mock
 
 _INI_WAY_OUT = ' — to run without: extra_args=["-o", "addopts="]'
@@ -57,9 +57,14 @@ def _project(project: Path, table: str, tests: str = _SLOW_TESTS) -> Path:
     return project
 
 
+def _marker_error(run: PytestRun) -> str | None:
+    """pytest's ERROR: line for a bad -m expression, or None."""
+    return run.failure.marker_error if run.failure else None
+
+
 def _run(
     project: Path, extra_args: list[str]
-) -> tuple[dict[str, Any], list[str], list[str]]:
+) -> tuple[PytestRun, list[str], list[str]]:
     """Run pytest the way run_pytest_check does.
 
     Returns:
@@ -73,7 +78,7 @@ def _run(
         timeout_seconds=120,
     )
     effective = effective_config(str(project), None, sanitized.cleaned_args, None)
-    notes = marker_notes(effective, results["exit_code"], results["marker_error"])
+    notes = marker_notes(effective, results.exit_code, _marker_error(results))
     return results, addopts_notes(effective), notes
 
 
@@ -105,7 +110,7 @@ def test_unregistered_name_without_strict_exits_5_with_hint(tmp_path: Path) -> N
 
     results, _, notes = _run(project, ["-m", "unit"])
 
-    assert results["exit_code"] == 5
+    assert results.exit_code == 5
     assert notes == [f"{_UNIT_HINT} Registered: slow", STRICT_SUGGESTION]
 
 
@@ -121,9 +126,11 @@ def test_unregistered_name_with_strict_shows_pytest_line_and_hint(
 
     results, _, notes = _run(project, ["-m", "unit"])
 
-    assert results["exit_code"] == 4
-    assert results["marker_error"].startswith("ERROR: Unknown marker(s)")
-    assert notes == [results["marker_error"], f"{_UNIT_HINT} Registered: slow"]
+    assert results.exit_code == 4
+    marker_error = _marker_error(results)
+    assert marker_error is not None
+    assert marker_error.startswith("ERROR: Unknown marker(s)")
+    assert notes == [marker_error, f"{_UNIT_HINT} Registered: slow"]
 
 
 @pytest.mark.integration
@@ -138,10 +145,10 @@ def test_unregistered_name_with_strict_under_xdist(tmp_path: Path) -> None:
     results, _, notes = _run(project, ["-m", "unit", "-n", "2"])
 
     if relays:
-        assert results["exit_code"] == 4
-        assert notes == [results["marker_error"], f"{_UNIT_HINT} Registered: slow"]
+        assert results.exit_code == 4
+        assert notes == [_marker_error(results), f"{_UNIT_HINT} Registered: slow"]
     else:
-        assert results["exit_code"] == 3
+        assert results.exit_code == 3
         assert notes == [f"{_UNIT_HINT} Registered: slow", RERUN_TIP]
 
 
@@ -162,7 +169,7 @@ def test_syntax_error_gets_rerun_tip_only_under_old_xdist(
 
     results, _, notes = _run(project, ["-m", "a and", *numprocesses])
 
-    assert results["exit_code"] == exit_code
+    assert results.exit_code == exit_code
     assert (RERUN_TIP in notes) is tip
     if exit_code == 4:
         assert "Wrong expression passed to '-m'" in notes[0]
@@ -179,7 +186,7 @@ def test_list_addopts_m_unit_in_either_table(tmp_path: Path, header: str) -> Non
 
     results, addopts, notes = _run(project, [])
 
-    assert results["exit_code"] == 5
+    assert results.exit_code == 5
     assert addopts == [f"addopts (pyproject.toml): -m unit{_INI_WAY_OUT}"]
     assert notes == [
         f"{_UNIT_HINT} The project config registers none.",
@@ -202,9 +209,10 @@ def test_xdist_default_m_has_no_deselected_count_and_shows_the_line(
 
     results, _, _ = _run(project, [])
 
-    assert results["verdict"].status is RunStatus.PASSED
-    assert results["summary"]["passed"] == 1
-    assert not results["summary"]["deselected"]
+    assert results.verdict.status is RunStatus.PASSED
+    assert results.report is not None
+    assert results.report.summary.passed == 1
+    assert not results.report.summary.deselected
 
     reply = _tool(project)()
 

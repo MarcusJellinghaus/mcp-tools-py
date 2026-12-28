@@ -133,8 +133,7 @@ class TestParameterCombinationsValidation:
         result = CheckerTools(server.context)._format_pytest_result_with_details(
             make_pytest_results(
                 RunStatus.FAILED,
-                summary={"failed": 1, "collected": 1, "passed": 0},
-                test_results=mock_test_results,
+                report=mock_test_results,
             ),
             show_details=True,
         )
@@ -150,7 +149,6 @@ class TestParameterCombinationsValidation:
             make_pytest_results(
                 RunStatus.FAILED,
                 summary={"failed": 2, "collected": 10, "passed": 8},
-                test_results=None,
             ),
             show_details=False,
         )
@@ -184,13 +182,15 @@ class TestParameterCombinationsValidation:
         result = CheckerTools(server.context)._format_pytest_result_with_details(
             make_pytest_results(
                 RunStatus.FAILED,
-                summary={"failed": 1, "collected": 2, "passed": 1},
-                test_results=mock_test_results,
+                report=mock_test_results,
             ),
             show_details=False,
         )
 
-        assert result == "Pytest found failures."
+        assert result == (
+            "Pytest found failures. "
+            "Collected 2 tests in 1.00 seconds | ✅ Passed: 1 | ❌ Failed: 1"
+        )
 
     def test_collection_errors_always_shown(self, temp_project: Path) -> None:
         """Test that collection errors are shown regardless of show_details setting."""
@@ -200,7 +200,6 @@ class TestParameterCombinationsValidation:
         test_result = make_pytest_results(
             RunStatus.FAILED,
             summary={"failed": 0, "collected": 0, "passed": 0, "error": 1},
-            test_results=None,
         )
 
         # Both should handle collection errors
@@ -213,7 +212,8 @@ class TestParameterCombinationsValidation:
 
         # Both should report failures, never completion
         assert "Pytest found failures" in result_false
-        assert "Pytest found failures" in result_true
+        assert "Pytest found issues that need attention" in result_true
+        assert "completed" not in result_true
 
 
 class TestOutputFormatConsistency:
@@ -225,7 +225,6 @@ class TestOutputFormatConsistency:
 
         success_result = make_pytest_results(
             summary={"failed": 0, "collected": 5, "passed": 5},
-            summary_text="All tests passed",
         )
 
         result_false = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -240,8 +239,8 @@ class TestOutputFormatConsistency:
         assert "completed" in result_true
 
         # Should contain summary information
-        assert "All tests passed" in result_false
-        assert "All tests passed" in result_true
+        assert "Passed: 5" in result_false
+        assert "Passed: 5" in result_true
 
     def test_error_message_consistency(self) -> None:
         """Test that error messages are consistent."""
@@ -262,25 +261,6 @@ class TestOutputFormatConsistency:
         assert "pytest execution failed" in result_false
         assert "pytest execution failed" in result_true
 
-    def test_invalid_summary_handling(self) -> None:
-        """Test handling of invalid summary data."""
-        server = ToolServer(Path("/tmp"))
-
-        invalid_result = make_pytest_results(
-            summary="invalid_summary_format",  # Should be dict
-        )
-
-        result_false = CheckerTools(server.context)._format_pytest_result_with_details(
-            invalid_result, show_details=False
-        )
-        result_true = CheckerTools(server.context)._format_pytest_result_with_details(
-            invalid_result, show_details=True
-        )
-
-        # Both should handle invalid format gracefully
-        assert "Invalid test summary format" in result_false
-        assert "Invalid test summary format" in result_true
-
 
 class TestPerformanceBenchmarks:
     """Test performance impact of show_details parameter."""
@@ -293,7 +273,6 @@ class TestPerformanceBenchmarks:
         # Create test data
         test_result = make_pytest_results(
             summary={"failed": 0, "collected": 100, "passed": 100},
-            summary_text="All 100 tests passed",
         )
 
         # Both code paths should complete successfully and return valid strings
@@ -318,7 +297,6 @@ class TestPerformanceBenchmarks:
         large_summary = make_pytest_results(
             RunStatus.FAILED,
             summary={"failed": 10, "collected": 1000, "passed": 990},
-            test_results=None,
         )
 
         # Should complete without memory issues
@@ -416,16 +394,11 @@ class TestEdgeCases:
     """Test edge cases and error conditions."""
 
     def test_none_values_handling(self) -> None:
-        """Test handling of None values in summary."""
+        """Test handling of None counts in the report summary."""
         server = ToolServer(Path("/tmp"))
 
         result_with_nones = make_pytest_results(
-            summary={
-                "failed": None,
-                "passed": None,
-                "collected": None,
-                "error": None,
-            },
+            summary={"failed": None, "passed": None, "error": None},
         )
 
         # Should handle None values gracefully

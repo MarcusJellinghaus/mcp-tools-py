@@ -3,12 +3,11 @@
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 
 UserConfig = Callable[[str], Path]
 _SERIAL_TEST = (
@@ -36,7 +35,7 @@ def _project(tmp_path: Path, test_source: str) -> Path:
     return project
 
 
-def _run(project: Path, env_vars: dict[str, str] | None = None) -> dict[str, Any]:
+def _run(project: Path, env_vars: dict[str, str] | None = None) -> PytestRun:
     return check_code_with_pytest(
         str(project),
         python_executable=sys.executable,
@@ -54,9 +53,9 @@ def test_env_zero_runs_serially(tmp_path: Path) -> None:
 
     result = _run(project, {"PYTEST_XDIST_AUTO_NUM_WORKERS": "0"})
 
-    assert result["verdict"].status is RunStatus.PASSED
-    assert result["workers_serial"] is True
-    assert result["workers_note"] == "workers: serial (PYTEST_XDIST_AUTO_NUM_WORKERS)"
+    assert result.verdict.status is RunStatus.PASSED
+    assert result.workers_serial is True
+    assert result.workers_note == "workers: serial (PYTEST_XDIST_AUTO_NUM_WORKERS)"
 
 
 @pytest.mark.integration
@@ -68,9 +67,9 @@ def test_config_zero_runs_serially(tmp_path: Path, user_config: UserConfig) -> N
 
     result = _run(project)
 
-    assert result["verdict"].status is RunStatus.PASSED
-    assert result["workers_serial"] is True
-    assert result["workers_note"] == "workers: serial (config.toml)"
+    assert result.verdict.status is RunStatus.PASSED
+    assert result.workers_serial is True
+    assert result.workers_note == "workers: serial (config.toml)"
 
 
 @pytest.mark.integration
@@ -82,6 +81,6 @@ def test_config_two_runs_in_workers(tmp_path: Path, user_config: UserConfig) -> 
 
     result = _run(project)
 
-    assert result["verdict"].status is RunStatus.PASSED
-    assert result["workers_serial"] is False
-    assert result["workers_note"] == "workers: 2 (config.toml)"
+    assert result.verdict.status is RunStatus.PASSED
+    assert result.workers_serial is False
+    assert result.workers_note == "workers: 2 (config.toml)"
