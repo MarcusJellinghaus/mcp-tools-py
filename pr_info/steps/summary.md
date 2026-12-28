@@ -17,7 +17,8 @@ exceptions:
    group now stops the later groups, as every `error` does.
 2. **`error_type`** in the error records "Pytest execution failed" (runner) and
    "Pytest code check failed" (`check_code_with_pytest`) holds the failure kind
-   (`"timeout"`, `"no_tests"`, `"error"`) instead of an exception class name.
+   (`"timeout"` or `"error"`; NO_TESTS writes no error record) instead of an
+   exception class name.
    Messages, levels, number and order of the records stay.
 
 ## Architectural / design changes
@@ -86,10 +87,12 @@ Design rules:
 ### `run_tests` (`code_checker_pytest/runners.py`)
 
 Name and signature stay; the return type becomes `PytestRun`. It becomes:
-build the command → build the environment → execute → interpret, with the
-temporary folder removed in one `finally`.
+build the command → build the environment → execute → interpret, all inside
+one `try` whose `finally` removes the temporary folder (so a `ValueError` from
+`resolve_test_paths` while building the command can't leak it).
 
-- `_build_command(...) -> list[str]` and `_build_env(env_vars, venv_bin) -> dict[str, str]`.
+- `_build_command(...) -> list[str]` and `_build_env(env_vars, venv_bin) -> dict[str, str]`,
+  extracted first in step 3 without a behaviour change.
 - `_interpret(...) -> PytestRun` checks in this order: timeout (before
   `execution_error`, a timeout sets both), `execution_error`, exit 5
   (`NO_TESTS`, report read before clean-up), exit 3 / 4 / > 5, no report file
@@ -163,10 +166,11 @@ Modified (tests):
   `test_toolkit_saved_coverage.py`, `test_toolkit_warnings_count.py`,
   `tests/test_tool_availability/test_handler_short_circuit.py`
 
-Created (tests):
-
-- `tests/test_code_checker_pytest/test_runner_failures.py` — return values and
-  log records of the failure paths of `run_tests` / `check_code_with_pytest`
+New tests for the return values and log records of the failure paths of
+`run_tests` / `check_code_with_pytest` go into
+`tests/test_code_checker_pytest/test_runners.py`. Only if that would take it
+past 750 lines is `tests/test_code_checker_pytest/test_runner_failures.py`
+created for them.
 
 No new source module, so no `.importlinter` / `tach.toml` change.
 
@@ -174,5 +178,6 @@ No new source module, so no `.importlinter` / `tach.toml` change.
 
 1. Tests only: hand-built result dicts in toolkit tests → `make_pytest_results`.
 2. Add the types and `is_collection_error` to `verdict.py`; `toolkit_pytest.py` imports it.
-3. `run_tests` / `check_code_with_pytest` return `PytestRun`; callers, test helper and tests follow (one commit, as the issue requires).
-4. Docs: `architecture.md`, `upgrade-notes.md`.
+3. Extract `_build_command` and `_build_env` from `run_tests`; no behaviour change, existing tests cover it.
+4. `run_tests` / `check_code_with_pytest` return `PytestRun`; callers, test helper and tests follow (one commit, as the issue requires).
+5. Docs: `architecture.md`, `upgrade-notes.md`.

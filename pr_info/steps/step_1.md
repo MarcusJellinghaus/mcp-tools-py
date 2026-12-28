@@ -8,7 +8,7 @@ Commit once when the changed tests pass.
 
 ## Why
 
-The issue asks for this first: after it, step 3 changes the return type, its
+The issue asks for this first: after it, step 4 changes the return type, its
 callers and the helper in one commit, and the toolkit tests follow by changing
 only `tests/_pytest_results.py` and the kwargs they pass.
 

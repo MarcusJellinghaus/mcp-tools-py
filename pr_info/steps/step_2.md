@@ -81,7 +81,8 @@ return verdict.exit_code == 2 and _COLLECTION_INTERRUPTED in output
 ## DATA
 
 `FailureKind` values are the strings `"timeout"`, `"no_tests"`, `"error"`
-(they are logged as `error_type` in step 3).
+(`"timeout"` and `"error"` are logged as `error_type` in step 4; NO_TESTS
+writes no error record).
 
 ## TESTS
 
