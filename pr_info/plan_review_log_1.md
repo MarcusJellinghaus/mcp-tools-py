@@ -31,3 +31,29 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-28
+
+**Findings**:
+
+`pr_info/steps/step_9.md:90` — medium — Step 9 adds its new rope tests (`_impl` statuses, `_run_rope_subprocess` mapping, `move_symbol` refused/failed, `move_module` left in place) to `tests/test_refactoring/test_rope_tools.py`. That file already has 712 lines, so these tests would push it past the 750-line limit. The issue says new tests go into new files: put them in a new file, e.g. `tests/test_refactoring/test_rope_outcome.py`.
+`pr_info/steps/step_5.md:60` — medium — The tach raise condition only covers `result.raw is not None and return_code != 0`. When tach exits non-zero with no output, `run_tach_check` returns `TachResult(None, rc, [], None)` and the reply is "tach check failed (exit code N, no output)". The plan leaves that `isError: false`, but the issue's "crash, unreadable output → true" row covers it. Also raise when `return_code != 0 and result.raw is None and not result.diagnostics`, and add a client-session row (runner patched to return that result → true) to step 5's TESTS.
+`pr_info/steps/step_6.md:58` — low — The issue says package names in `coverage_source` are refused "with a message that asks for a folder". The shared `check_named_paths` text in `pr_info/steps/step_3.md:75` ("not found or not a folder: pkg") does not ask for one. Give the exact `folders_only` message, e.g. "…; name a folder path (package names are not accepted)".
+`pr_info/steps/step_7.md:54` — low — HOW calls `_progress_line(...)`, but `formatter/formatter_tools.py` has no such helper, and ALGORITHM builds the line inline. Either name `_progress_line` as a new helper in WHAT, or have HOW use the inline line from ALGORITHM.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_9.md (around line 90), move the new rope tests out of tests/test_refactoring/test_rope_tools.py, which is already near the 750-line limit, into a new file such as tests/test_refactoring/test_rope_outcome.py. These are the _impl statuses, the _run_rope_subprocess mapping, move_symbol refused/failed and move_module left in place. Update WHERE and TESTS to match.
+- In pr_info/steps/step_5.md (around line 60), extend the tach raise condition so it also raises ToolFailure when return_code != 0, result.raw is None and there are no diagnostics. This is the 'tach check failed (exit code N, no output)' case. Add a client-session row to step 5's TESTS: runner patched to return TachResult(None, rc, [], None) → isError true.
+- In pr_info/steps/step_3.md (around line 75) and pr_info/steps/step_6.md (around line 58), give the exact folders_only refusal message for coverage_source and make it ask for a folder, e.g. 'not found or not a folder: pkg; name a folder path (package names are not accepted)'. Have the step 6 tests assert that wording.
+- In pr_info/steps/step_7.md (around line 54), make HOW match ALGORITHM: build the progress line inline instead of calling the nonexistent _progress_line(...), or declare _progress_line as a new helper in formatter/formatter_tools.py under WHAT.
+
+**Changes**:
+
+applied
+applied
+applied
+applied
+applied
