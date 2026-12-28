@@ -106,7 +106,9 @@ run_is_tool_error(run, collect_only, coverage_requested, has_coverage_data):
     no tests (exit 5) → true; `extra_args=["--no-such-option"]` → true;
     `extra_args=["missing_dir"]` → true; `--collect-only` → false;
   - `coverage=True` with a collection error, once with `extra_args=["-n", "0"]` and once
-    with `["-n", "2"]` → false in both, text says no coverage report was produced;
+    with `["-n", "2"]` → false in both; only the serial (`-n 0`) run's text must say no
+    coverage report was produced (under xdist pytest-cov usually still writes data and
+    a digest is shown);
   - `coverage=True` without coverage data and tests passed (patch the coverage read,
     `read_coverage_report` as looked up in `pytest_tool.py`, to return `None`), and
     `coverage=True` with `extra_args=["--collect-only"]` and the same patch → true in
@@ -126,8 +128,9 @@ run_is_tool_error(run, collect_only, coverage_requested, has_coverage_data):
   tool-level tests → `pytest.raises(ToolFailure)` / `ToolError`, asserting the same text.
 - `tests/test_tool_availability/test_handler_short_circuit.py`:
   `test_pytest_unavailable_returns_error` and
-  `test_pytest_json_report_missing_returns_error` → `pytest.raises(ToolFailure)` with
-  the same unavailable text instead of a returned string.
+  `test_pytest_json_report_missing_returns_error` → `pytest.raises(ToolError)` with
+  the same unavailable text instead of a returned string (they call the tools through
+  a real `ToolServer`: `_create_server` + `capture_tools`).
 - Toolkit tests (`tests/test_toolkit_test*.py`, `tests/test_toolkit_saved_coverage.py`)
   pass unchanged.
 - Slow or integration tests: none (real pytest runs here are unit-speed; no
