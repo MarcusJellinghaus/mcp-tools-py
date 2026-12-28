@@ -37,6 +37,22 @@ def test_long_line_gets_truncation_marker() -> None:
     assert result == "x" * LINE_CHARS + " [line truncated: 2000 chars]"
 
 
+def test_shortened_line_within_budget_ends_with_hint() -> None:
+    """Only a line was shortened: the text is joined and the hint ends it."""
+    result = bound_text("short\n" + "x" * 2000, hint="narrow it")
+    assert result == (
+        "short\n" + "x" * LINE_CHARS + " [line truncated: 2000 chars]\n" + "narrow it"
+    )
+
+
+def test_guard_keeps_a_line_the_tool_already_shortened() -> None:
+    """A line bound_text shortened passes guard_output unchanged, without GUARD_HINT."""
+    bounded = bound_text("x" * (LINE_CHARS + 100))
+    result = guard_output(bounded)
+    assert result == bounded
+    assert GUARD_HINT not in result
+
+
 def test_many_lines_keep_head_tail_marker_and_hint() -> None:
     """1000 lines: bounded, first and last kept, omitted count right, hint last."""
     lines = [f"line {i}" for i in range(1000)]

@@ -49,6 +49,14 @@ def test_user_app_data_reexport() -> None:
     assert get_user_app_data_dir is upstream
 
 
+def test_text_limit_bound_text_is_reexport() -> None:
+    from mcp_coder_utils.text_limit import bound_text as upstream
+
+    from mcp_tools_py.utils.text_limit import bound_text
+
+    assert bound_text is upstream
+
+
 def test_importlinter_config_has_isolation_contract() -> None:
     """Verify the isolation contract is defined in .importlinter."""
     import pathlib
