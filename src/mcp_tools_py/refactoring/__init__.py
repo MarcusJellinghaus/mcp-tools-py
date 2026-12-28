@@ -105,7 +105,13 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the move was not carried out: source file not
+                    found, symbol not found, name collision, rope failed or
+                    timed out. After a failure mid-way the message lists the
+                    symbols moved and not moved.
+            """  # noqa: DOC502 - propagated from rope_move_symbol.
             resolved = timeout_seconds if timeout_seconds is not None else timeout
             return rope_move_symbol(
                 project_dir,
@@ -134,7 +140,11 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the rename was not carried out: file not found,
+                    symbol not found, rope failed or timed out.
+            """  # noqa: DOC502 - propagated from rope_rename_symbol.
             return rope_rename_symbol(
                 project_dir,
                 file,
@@ -160,7 +170,12 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the module was not moved: file not found, file
+                    untracked in a git repo, rope failed or timed out, or
+                    the file stayed in place.
+            """  # noqa: DOC502 - propagated from rope_move_module.
             return rope_move_module(
                 project_dir,
                 source_module,

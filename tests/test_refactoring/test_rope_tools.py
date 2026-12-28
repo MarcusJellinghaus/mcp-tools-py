@@ -16,6 +16,7 @@ from mcp_tools_py.refactoring.rope_tools import (
     rename_symbol,
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 # --- Shared fixture ---
 
@@ -106,7 +107,9 @@ def test_move_symbol_creates_init_files(sample_project: Path) -> None:
 
 def test_move_symbol_not_found(sample_project: Path) -> None:
     """Error with available symbols when symbol not found."""
-    result = move_symbol(sample_project, "src/foo.py", ["nonexistent"], "src/baz.py")
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(sample_project, "src/foo.py", ["nonexistent"], "src/baz.py")
+    result = str(exc_info.value)
     assert "not found" in result.lower()
     assert "my_func" in result
 
@@ -114,7 +117,9 @@ def test_move_symbol_not_found(sample_project: Path) -> None:
 def test_move_symbol_name_collision(sample_project: Path) -> None:
     """Error when destination already defines same symbol name."""
     (sample_project / "src" / "baz.py").write_text("def my_func(): pass\n")
-    result = move_symbol(sample_project, "src/foo.py", ["my_func"], "src/baz.py")
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(sample_project, "src/foo.py", ["my_func"], "src/baz.py")
+    result = str(exc_info.value)
     assert "collision" in result.lower() or "already" in result.lower()
 
 
@@ -167,13 +172,14 @@ def test_move_symbol_batch_ordering(sample_project: Path) -> None:
 
 def test_move_symbol_batch_validation_all_or_nothing(sample_project: Path) -> None:
     """If any symbol fails validation, no symbols are moved."""
-    result = move_symbol(
-        sample_project,
-        "src/foo.py",
-        ["my_func", "nonexistent"],
-        "src/baz.py",
-    )
-    assert "not found" in result.lower()
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(
+            sample_project,
+            "src/foo.py",
+            ["my_func", "nonexistent"],
+            "src/baz.py",
+        )
+    assert "not found" in str(exc_info.value).lower()
     # No symbols should have been moved
     foo_text = (sample_project / "src" / "foo.py").read_text()
     assert "def my_func" in foo_text
@@ -183,12 +189,14 @@ def test_move_symbol_batch_validation_all_or_nothing(sample_project: Path) -> No
 def test_move_symbol_batch_collision_check(sample_project: Path) -> None:
     """If any symbol collides with destination, entire batch fails."""
     (sample_project / "src" / "baz.py").write_text("class MyClass: pass\n")
-    result = move_symbol(
-        sample_project,
-        "src/foo.py",
-        ["my_func", "MyClass"],
-        "src/baz.py",
-    )
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(
+            sample_project,
+            "src/foo.py",
+            ["my_func", "MyClass"],
+            "src/baz.py",
+        )
+    result = str(exc_info.value)
     assert "collision" in result.lower() or "already" in result.lower()
     # No symbols should have been moved
     foo_text = (sample_project / "src" / "foo.py").read_text()
@@ -197,13 +205,14 @@ def test_move_symbol_batch_collision_check(sample_project: Path) -> None:
 
 def test_move_symbol_batch_duplicate_names(sample_project: Path) -> None:
     """Duplicate symbol names in the list are rejected."""
-    result = move_symbol(
-        sample_project,
-        "src/foo.py",
-        ["my_func", "my_func"],
-        "src/baz.py",
-    )
-    assert "duplicate" in result.lower()
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(
+            sample_project,
+            "src/foo.py",
+            ["my_func", "my_func"],
+            "src/baz.py",
+        )
+    assert "duplicate" in str(exc_info.value).lower()
 
 
 # --- result output tests ---
@@ -353,8 +362,9 @@ def test_rename_dry_run(sample_project: Path) -> None:
 
 def test_rename_not_found(sample_project: Path) -> None:
     """Error with available symbols when symbol not found."""
-    result = rename_symbol(sample_project, "src/foo.py", "nonexistent", "new_name")
-    assert "not found" in result.lower()
+    with pytest.raises(ToolFailure) as exc_info:
+        rename_symbol(sample_project, "src/foo.py", "nonexistent", "new_name")
+    assert "not found" in str(exc_info.value).lower()
 
 
 # --- move_module tests ---
@@ -394,9 +404,11 @@ def test_move_module_attribute_error_hint(sample_project: Path) -> None:
         "rope.refactor.move.create_move",
         side_effect=AttributeError("'NoneType' object has no attribute 'is_folder'"),
     ):
-        result = _move_module_impl(
+        outcome = _move_module_impl(
             sample_project, "src/foo.py", "src/pkg", dry_run=True
         )
+    assert outcome.status == "failed"
+    result = outcome.text
     # Original error text preserved for debugging
     assert "is_folder" in result
     # Actionable hint appended
@@ -416,9 +428,11 @@ def test_move_symbol_attribute_error_hint(sample_project: Path) -> None:
         "rope.refactor.move.create_move",
         side_effect=AttributeError("'NoneType' object has no attribute 'is_folder'"),
     ):
-        result = _move_symbol_impl(
+        outcome = _move_symbol_impl(
             sample_project, "src/foo.py", ["my_func"], "src/baz.py", dry_run=True
         )
+    assert outcome.status == "failed"
+    result = outcome.text
     # Original error text preserved for debugging
     assert "Error moving symbol:" in result
     assert "is_folder" in result
@@ -457,10 +471,10 @@ def test_move_symbol_dry_run_timeout_leaves_no_files(
         "mcp_tools_py.refactoring.rope_tools.execute_command",
         fake_execute_command(_create_sub_package(sub)),
     )
-    result = move_symbol(
-        sample_project, "src/foo.py", ["my_func"], "src/sub/new.py", dry_run=True
-    )
-    assert "timed out" in result
+    with pytest.raises(ToolFailure, match="timed out"):
+        move_symbol(
+            sample_project, "src/foo.py", ["my_func"], "src/sub/new.py", dry_run=True
+        )
     assert not sub.exists()
 
 
@@ -492,9 +506,9 @@ def test_move_symbol_real_timeout_lists_moved(
         "mcp_tools_py.refactoring.rope_tools.execute_command",
         fake_execute_command(move_one),
     )
-    result = move_symbol(
-        sample_project, "src/foo.py", ["my_func", "MyClass"], "src/baz.py"
-    )
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(sample_project, "src/foo.py", ["my_func", "MyClass"], "src/baz.py")
+    result = str(exc_info.value)
     assert "timed out" in result
     assert "Moved: my_func" in result
     assert "Not moved: MyClass" in result
@@ -526,9 +540,10 @@ def test_move_symbol_real_failure_nothing_moved_cleans_up(
         "mcp_tools_py.refactoring.rope_tools.execute_command",
         fake_execute_command(_create_sub_package(sub)),
     )
-    result = move_symbol(sample_project, "src/foo.py", ["my_func"], "src/sub/new.py")
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(sample_project, "src/foo.py", ["my_func"], "src/sub/new.py")
     assert not sub.exists()
-    assert "Moved: (none)" in result
+    assert "Moved: (none)" in str(exc_info.value)
 
 
 def test_move_symbol_real_rope_error_nothing_moved_cleans_up(
@@ -538,7 +553,7 @@ def test_move_symbol_real_rope_error_nothing_moved_cleans_up(
     sub = sample_project / "src" / "sub"
     rope_error = CommandResult(
         return_code=0,
-        stdout='{"result": "Error moving symbol: boom"}',
+        stdout='{"status": "failed", "result": "Error moving symbol: boom"}',
         stderr="",
         timed_out=False,
     )
@@ -546,7 +561,9 @@ def test_move_symbol_real_rope_error_nothing_moved_cleans_up(
         "mcp_tools_py.refactoring.rope_tools.execute_command",
         fake_execute_command(_create_sub_package(sub), rope_error),
     )
-    result = move_symbol(sample_project, "src/foo.py", ["my_func"], "src/sub/new.py")
+    with pytest.raises(ToolFailure) as exc_info:
+        move_symbol(sample_project, "src/foo.py", ["my_func"], "src/sub/new.py")
+    result = str(exc_info.value)
     assert "Error moving symbol: boom" in result
     assert "Moved: (none)" in result
     assert "Not moved: my_func" in result
