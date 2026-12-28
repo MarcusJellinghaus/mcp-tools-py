@@ -132,7 +132,8 @@ def _failed(i: int) -> Test:
 
 @pytest.fixture
 def run_pytest_check(tmp_path: Path, all_modules_importable: Any) -> Iterator[Any]:
-    """run_pytest_check over tmp_path, with pytest-cov reported installed."""
+    """run_pytest_check over tmp_path with a `src` folder, pytest-cov reported installed."""
+    (tmp_path / "src").mkdir()
     with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
         mock_tool = MagicMock()
         mock_fastmcp.return_value.tool.return_value = mock_tool

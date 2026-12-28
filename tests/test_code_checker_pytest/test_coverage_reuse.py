@@ -10,6 +10,7 @@ from mcp_tools_py.code_checker_pytest.coverage_store import (
     narrow_files,
     write_saved,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.test_code_checker_pytest._coverage_report import (
     _file,
     _run,
@@ -94,14 +95,20 @@ class TestFormatLastRun:
         write_saved(str(project), saved, None)
 
     def test_no_saved_run(self, tmp_path: Path) -> None:
-        """The reply says what to do."""
-        assert format_last_run(str(tmp_path), None, 10) == self.NO_RUN
+        """The failure says what to do."""
+        with pytest.raises(ToolFailure) as exc_info:
+            format_last_run(str(tmp_path), None, 10)
+
+        assert str(exc_info.value) == self.NO_RUN
 
     def test_corrupt_metadata_reads_as_no_saved_run(self, tmp_path: Path) -> None:
-        """Corrupt metadata isn't an error."""
+        """Corrupt metadata reads like no saved run."""
         _write_metadata(tmp_path, b"{not json")
 
-        assert format_last_run(str(tmp_path), None, 10) == self.NO_RUN
+        with pytest.raises(ToolFailure) as exc_info:
+            format_last_run(str(tmp_path), None, 10)
+
+        assert str(exc_info.value) == self.NO_RUN
 
     def test_without_narrowing_shows_everything(self, tmp_path: Path) -> None:
         """An empty coverage_source doesn't narrow."""
@@ -122,12 +129,14 @@ class TestFormatLastRun:
         assert result.startswith("50.0%  10 stmts  4 missed  |  1 modules measured")
         assert "src/other" not in result
 
-    def test_refused_narrowing_is_the_reply(self, tmp_path: Path) -> None:
+    def test_refused_narrowing_is_a_failure(self, tmp_path: Path) -> None:
         """A path outside what was measured gives no numbers."""
         self._save(tmp_path)
 
-        result = format_last_run(str(tmp_path), ["lib"], 10)
+        with pytest.raises(ToolFailure) as exc_info:
+            format_last_run(str(tmp_path), ["lib"], 10)
 
+        result = str(exc_info.value)
         assert "'lib'" in result
         assert "stmts" not in result
 
@@ -165,7 +174,10 @@ class TestFormatLastRun:
         hashes = {"src/edited.py": "old", "src/deleted.py": "old"}
         write_saved(str(tmp_path), _saved(hashes=hashes, roots=["src"]), None)
 
-        assert format_last_run(str(tmp_path), None, 10) == (
+        with pytest.raises(ToolFailure) as exc_info:
+            format_last_run(str(tmp_path), None, 10)
+
+        assert str(exc_info.value) == (
             "stale — rerun: 3 files changed since the last coverage run. "
             "Run with coverage=True."
         )
@@ -175,6 +187,7 @@ class TestFormatLastRun:
         _write_source(tmp_path, "src/new.py")
         write_saved(str(tmp_path), _saved(hashes={}, roots=["src"]), None)
 
-        assert "stale — rerun: 1 file changed" in format_last_run(
-            str(tmp_path), None, 10
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            format_last_run(str(tmp_path), None, 10)
+
+        assert "stale — rerun: 1 file changed" in str(exc_info.value)

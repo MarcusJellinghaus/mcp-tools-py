@@ -7,11 +7,19 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests._coverage_project import _run_pytest_check, _write_project
 
 NO_RUN = "No saved coverage run. Run with coverage=True first."
+
+
+def _error(tool: Any, **kwargs: Any) -> str:
+    """The text of the ToolError `tool(**kwargs)` raises."""
+    with pytest.raises(ToolError) as exc_info:
+        tool(**kwargs)
+    return str(exc_info.value)
 
 
 @pytest.fixture
@@ -40,8 +48,8 @@ class TestArguments:
         self, tmp_path: Path, mock_pytest_run: MagicMock, name: str, value: Any
     ) -> None:
         """The error names the argument and pytest doesn't run."""
-        result = _run_pytest_check(tmp_path)(
-            use_last_coverage_run=True, **{name: value}
+        result = _error(
+            _run_pytest_check(tmp_path), use_last_coverage_run=True, **{name: value}
         )
 
         assert result == (
@@ -53,8 +61,11 @@ class TestArguments:
         self, tmp_path: Path, mock_pytest_run: MagicMock
     ) -> None:
         """Several conflicting arguments are listed together."""
-        result = _run_pytest_check(tmp_path)(
-            use_last_coverage_run=True, markers=["unit"], coverage=True
+        result = _error(
+            _run_pytest_check(tmp_path),
+            use_last_coverage_run=True,
+            markers=["unit"],
+            coverage=True,
         )
 
         assert result.endswith("cannot be used with: markers, coverage.")
@@ -64,7 +75,8 @@ class TestArguments:
         self, tmp_path: Path, mock_pytest_run: MagicMock
     ) -> None:
         """Empty collections and a None timeout are no conflict."""
-        result = _run_pytest_check(tmp_path)(
+        result = _error(
+            _run_pytest_check(tmp_path),
             use_last_coverage_run=True,
             markers=[],
             extra_args=[],
@@ -80,8 +92,8 @@ class TestArguments:
         self, tmp_path: Path, mock_pytest_run: MagicMock
     ) -> None:
         """Only None means no timeout was given."""
-        result = _run_pytest_check(tmp_path)(
-            use_last_coverage_run=True, timeout_seconds=0
+        result = _error(
+            _run_pytest_check(tmp_path), use_last_coverage_run=True, timeout_seconds=0
         )
 
         assert "timeout_seconds" in result
@@ -97,7 +109,7 @@ class TestArguments:
         tool = _run_pytest_check(tmp_path)
         monkeypatch.setattr(ToolContext, "is_tool_available", lambda *_: False)
 
-        assert tool(use_last_coverage_run=True) == NO_RUN
+        assert _error(tool, use_last_coverage_run=True) == NO_RUN
         mock_pytest_run.assert_not_called()
 
 
@@ -133,7 +145,7 @@ class TestRealProject:
         """A project that never ran with coverage has nothing to reuse."""
         _write_project(tmp_path)
 
-        result = _run_pytest_check(tmp_path)(use_last_coverage_run=True)
+        result = _error(_run_pytest_check(tmp_path), use_last_coverage_run=True)
 
         assert "coverage=True" in result
         assert "stmts" not in result
@@ -161,7 +173,7 @@ class TestRealProject:
             with path.open("a", encoding="utf-8") as file:
                 file.write("# changed\n")
 
-        result = _run_pytest_check(covered_project)(use_last_coverage_run=True)
+        result = _error(_run_pytest_check(covered_project), use_last_coverage_run=True)
 
         assert result.startswith("stale — rerun: 1 file changed")
         assert "stmts" not in result
@@ -187,8 +199,10 @@ class TestRealProject:
         self, covered_project: Path
     ) -> None:
         """Tests were not measured, so narrowing to them gives no numbers."""
-        result = _run_pytest_check(covered_project)(
-            use_last_coverage_run=True, coverage_source=["tests"]
+        result = _error(
+            _run_pytest_check(covered_project),
+            use_last_coverage_run=True,
+            coverage_source=["tests"],
         )
 
         assert "'tests'" in result

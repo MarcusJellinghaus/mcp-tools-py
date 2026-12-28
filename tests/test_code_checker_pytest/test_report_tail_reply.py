@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.code_checker_pytest.models import PytestReport, StageInfo, Summary
 from mcp_tools_py.code_checker_pytest.models import Test as ReportTest
@@ -351,8 +352,12 @@ def test_snapshot_update_on_error_without_tests_gets_no_note(
         exit_code=4,
     )
 
-    reply = _call(run_pytest_check, results, extra_args=["--snapshot-update"])
+    with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
+        with pytest.raises(ToolError) as exc_info:
+            run_pytest_check(extra_args=["--snapshot-update"])
 
+    reply = str(exc_info.value)
+    assert "unrecognized arguments: --snapshot-update" in reply
     assert SNAPSHOT_NOTE not in reply
 
 

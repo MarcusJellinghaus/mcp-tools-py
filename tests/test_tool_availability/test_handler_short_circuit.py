@@ -41,19 +41,23 @@ class TestToolHandlerShortCircuit:
             )
         return server, registered_tools
 
-    def test_pytest_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When pytest is unavailable, tool handler returns error string."""
+    def test_pytest_unavailable_raises(self, tmp_path: Path) -> None:
+        """When pytest is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pytest=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pytest=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pytest_check"]()
+            tools["run_pytest_check"]()
 
+        result = str(exc_info.value)
         assert "pytest is not available" in result
         assert "Restart the server" in result
 
-    def test_pytest_json_report_missing_returns_error(self, tmp_path: Path) -> None:
+    def test_pytest_json_report_missing_raises(self, tmp_path: Path) -> None:
         """Without pytest-json-report in the project env, pytest is never run."""
         _, tools = self._server_with(tmp_path)
 
@@ -63,9 +67,11 @@ class TestToolHandlerShortCircuit:
                 return_value=make_environment_info(distributions={}),
             ),
             patch(_PYTEST_RUNNER) as mock_check,
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pytest_check"]()
+            tools["run_pytest_check"]()
 
+        result = str(exc_info.value)
         assert "pytest-json-report is not available" in result
         assert "Restart the server" in result
         mock_check.assert_not_called()

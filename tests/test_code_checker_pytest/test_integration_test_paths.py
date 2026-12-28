@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.toolkit import PythonToolkit
@@ -103,7 +104,14 @@ def test_run_pytest_check_selects_tests(tmp_path: Path, row: Row) -> None:
     _write_pyproject(tmp_path, row.testpaths)
     _write_tests(tmp_path, row.folders)
 
-    reply = _tool(tmp_path, row.test_folder)(extra_args=row.extra_args or None)
+    tool = _tool(tmp_path, row.test_folder)
+    if row.passed is None:
+        # Nothing ran: the run could not deliver, so it is an MCP error.
+        with pytest.raises(ToolError) as exc_info:
+            tool(extra_args=row.extra_args or None)
+        reply = str(exc_info.value)
+    else:
+        reply = tool(extra_args=row.extra_args or None)
 
     match = re.search(r"Passed: (\d+)", reply)
     passed = int(match.group(1)) if match else None

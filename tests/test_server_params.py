@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.code_checker_pytest.models import (
     Collector,
@@ -29,6 +30,13 @@ from tests.test_tool_availability._helpers import _dummy_python, _patched_tool_e
 
 def _get_tool(mock_tool: MagicMock, name: str) -> Any:
     return tools_from_mock(mock_tool)[name]
+
+
+def _error(tool: Any, **kwargs: Any) -> str:
+    """The text of the ToolError `tool(**kwargs)` raises."""
+    with pytest.raises(ToolError) as exc_info:
+        tool(**kwargs)
+    return str(exc_info.value)
 
 
 @pytest.fixture
@@ -667,10 +675,10 @@ def test_run_pytest_check_simplified_signature(
     assert "show_details" not in params
 
 
-def test_run_pytest_check_never_raises(
+def test_run_pytest_check_unexpected_error_is_a_tool_error(
     mock_server: tuple[Any, MagicMock],
 ) -> None:
-    """Test that run_pytest_check returns a string on error, never raises."""
+    """An unexpected exception reaches the client as a ToolError with its text."""
     _server, mock_tool = mock_server
 
     with patch(
@@ -680,10 +688,8 @@ def test_run_pytest_check_never_raises(
 
         run_pytest_check = _get_tool(mock_tool, "run_pytest_check")
 
-        # Should not raise
-        result = run_pytest_check()
+        result = _error(run_pytest_check)
 
-        assert isinstance(result, str)
         assert "Unexpected error" in result
         assert "RuntimeError" in result
         assert "something broke" in result
@@ -843,14 +849,14 @@ class TestPytestTimeoutArgument:
 
         assert mock_check_pytest.call_args[1]["timeout_seconds"] == 900
 
-    def test_invalid_timeout_returns_message(self, all_modules_importable: Any) -> None:
-        """An invalid timeout_seconds comes back as text, and pytest is never run."""
+    def test_invalid_timeout_is_a_tool_error(self, all_modules_importable: Any) -> None:
+        """An invalid timeout_seconds is refused, and pytest is never run."""
         run_pytest_check = _capture_pytest_tool()
 
         with patch(
             "mcp_tools_py.checker_tools.pytest_tool.check_code_with_pytest"
         ) as mock_check_pytest:
-            result = run_pytest_check(timeout_seconds=0)
+            result = _error(run_pytest_check, timeout_seconds=0)
 
         assert "timeout_seconds" in result
         mock_check_pytest.assert_not_called()
@@ -911,7 +917,12 @@ class TestPytestCoverage:
     def run_pytest_check(
         self, tmp_path: Path, all_modules_importable: Any
     ) -> Iterator[Any]:
-        """run_pytest_check over tmp_path, with pytest-cov reported installed."""
+        """run_pytest_check over tmp_path, with pytest-cov reported installed.
+
+        The folders the tests name as coverage_source exist.
+        """
+        for folder in ("src", "a", "b"):
+            (tmp_path / folder).mkdir()
         with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
             mock_tool = MagicMock()
             mock_fastmcp.return_value.tool.return_value = mock_tool
@@ -940,7 +951,7 @@ class TestPytestCoverage:
             patch(_GET_ENVIRONMENT_INFO, return_value=make_environment_info()),
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
         ):
-            result = run_pytest_check(coverage=True, coverage_source=["src"])
+            result = _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         assert "pytest-cov is not available" in result
         mock_check.assert_not_called()
@@ -956,7 +967,8 @@ class TestPytestCoverage:
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
-            run_pytest_check(coverage=True, coverage_source=["src"])
+            # No coverage data for a passing run is an error, after the run.
+            _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         mock_check.assert_called_once()
 
@@ -969,7 +981,8 @@ class TestPytestCoverage:
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
-            run_pytest_check(
+            _error(
+                run_pytest_check,
                 extra_args=["--cov-fail-under=90"],
                 env_vars={"TEST_ENV": "value"},
                 coverage=True,
@@ -990,7 +1003,7 @@ class TestPytestCoverage:
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
-            run_pytest_check(coverage=True, coverage_source=["src"])
+            _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         data_file = Path(mock_check.call_args[1]["env_vars"]["COVERAGE_FILE"])
         assert not data_file.parent.exists()
@@ -1019,7 +1032,7 @@ class TestPytestCoverage:
             '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
         )
         with patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check:
-            result = run_pytest_check(coverage=True)
+            result = _error(run_pytest_check, coverage=True)
 
         assert "coverage_source" in result
         mock_check.assert_not_called()
@@ -1058,7 +1071,7 @@ class TestPytestCoverage:
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = make_pytest_results(RunStatus.ERROR, ["boom"])
-            result = run_pytest_check(coverage=True, coverage_source=["src"])
+            result = _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         assert result.endswith("Coverage report was not produced.")
         assert "stmts" not in result
@@ -1080,7 +1093,7 @@ class TestPytestCoverage:
         )
 
     def test_suspicious_run_has_no_warning(self, run_pytest_check: Any) -> None:
-        """A SUSPICIOUS run is not reported as failed."""
+        """A SUSPICIOUS run is an error, but its digest does not report failures."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
@@ -1089,19 +1102,19 @@ class TestPytestCoverage:
                 RunStatus.SUSPICIOUS,
                 report=_parsed_report(Summary(collected=3, total=3)),
             )
-            result = run_pytest_check(coverage=True, coverage_source=["src"])
+            result = _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         assert "stmts" in result
         assert "⚠" not in result
 
     def test_missing_report_is_stated(self, run_pytest_check: Any) -> None:
-        """No coverage JSON gives a one-line note instead of a digest."""
+        """No coverage JSON for a passing run is an error with a one-line note."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
             patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
-            result = run_pytest_check(coverage=True, coverage_source=["src"])
+            result = _error(run_pytest_check, coverage=True, coverage_source=["src"])
 
         assert result.endswith("Coverage report was not produced.")
 
@@ -1110,22 +1123,25 @@ class TestPytestVerdictLogging:
     """run_pytest_check logs at a level that follows the verdict status."""
 
     @pytest.mark.parametrize(
-        ("results", "level", "message"),
+        ("results", "level", "message", "is_error"),
         [
             (
                 make_pytest_results(summary={"passed": 1}),
                 logging.INFO,
                 "Pytest execution completed",
+                False,
             ),
             (
                 make_pytest_results(RunStatus.FAILED, summary={"failed": 1}),
                 logging.INFO,
                 "Pytest execution completed",
+                False,
             ),
             (
                 make_pytest_results(RunStatus.SUSPICIOUS, summary={"collected": 3}),
                 logging.WARNING,
                 "Pytest run reported no outcomes",
+                True,
             ),
         ],
         ids=["passed", "failed", "suspicious"],
@@ -1135,6 +1151,7 @@ class TestPytestVerdictLogging:
         results: PytestRun,
         level: int,
         message: str,
+        is_error: bool,
         caplog: pytest.LogCaptureFixture,
         all_modules_importable: Any,
     ) -> None:
@@ -1144,7 +1161,10 @@ class TestPytestVerdictLogging:
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results),
             caplog.at_level(logging.DEBUG, logger=_PYTEST_TOOL),
         ):
-            run_pytest_check()
+            if is_error:
+                _error(run_pytest_check)
+            else:
+                run_pytest_check()
 
         records = [r for r in caplog.records if r.getMessage() == message]
         assert len(records) == 1

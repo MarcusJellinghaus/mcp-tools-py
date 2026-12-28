@@ -125,6 +125,44 @@ def is_collection_error(report: PytestReport, verdict: RunVerdict) -> bool:
     return verdict.exit_code == 2 and _COLLECTION_INTERRUPTED in output
 
 
+def run_is_tool_error(
+    run: PytestRun,
+    *,
+    collect_only: bool,
+    coverage_requested: bool,
+    has_coverage_data: bool,
+) -> bool:
+    """True when the run could not deliver what was asked for (MCP isError).
+
+    False for a run with a report and verdict PASSED or FAILED, SUSPICIOUS with
+    --collect-only, or ERROR explained by collection errors; such a run is True only
+    when coverage was requested, no data exists, and it passed or was --collect-only.
+
+    Args:
+        run: The result of the pytest run.
+        collect_only: The call has ``--collect-only``.
+        coverage_requested: The call has ``coverage=True``.
+        has_coverage_data: Coverage data was read for the run.
+
+    Returns:
+        Whether the reply is an MCP error.
+    """
+    report, status = run.report, run.verdict.status
+    if report is None:
+        return True
+    passed_like = status is RunStatus.PASSED or (
+        status is RunStatus.SUSPICIOUS and collect_only
+    )
+    ran = (
+        passed_like
+        or status is RunStatus.FAILED
+        or is_collection_error(report, run.verdict)
+    )
+    if not ran:
+        return True
+    return coverage_requested and not has_coverage_data and passed_like
+
+
 def classify_run(report: PytestReport) -> RunVerdict:
     """Decide the status of a pytest run; the first matching rule wins.
 

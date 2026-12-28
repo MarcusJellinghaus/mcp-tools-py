@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.code_checker_pytest.coverage_store import (
     METADATA_FILE,
@@ -97,9 +98,10 @@ def test_run_with_no_report_clears_saved_data(project: Path) -> None:
     tool(coverage=True)
     assert load_saved(str(project)) is not None
 
-    result = tool(coverage=True, extra_args=["-k", "nomatch"])
+    with pytest.raises(ToolError) as exc_info:
+        tool(coverage=True, extra_args=["-k", "nomatch"])
 
-    assert "Coverage report was not produced." in result
+    assert "Coverage report was not produced." in str(exc_info.value)
     assert not (project / STORE_DIR).exists()
 
 
