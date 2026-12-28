@@ -241,11 +241,12 @@ class TestRunTestUnattended:
         assert result.status == "ok"
 
 
-def _passed_results() -> dict[str, Any]:
+def _passed_results(**fields: Any) -> dict[str, Any]:
     return make_pytest_results(
         RunStatus.PASSED,
         test_results=_report(1, passed=1),
         summary_text="Collected 1 tests in 0.0 seconds",
+        **fields,
     )
 
 
@@ -500,11 +501,9 @@ class TestRunTestPathsNote:
     """The test_paths_note of the result leads the summary of every return."""
 
     def test_skipped(self, tmp_path: Path) -> None:
-        results = {
-            **_error_results(5, "", []),
-            "verdict": RunVerdict(RunStatus.ERROR, ["No Tests Found: none"], 5),
-            "test_paths_note": "NOTE",
-        }
+        results = _error_results(
+            5, "", [], problem="No Tests Found: none", test_paths_note="NOTE"
+        )
 
         result = _run_with(tmp_path, results)
 
@@ -512,10 +511,7 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_error(self, tmp_path: Path) -> None:
-        results = {
-            **_error_results(3, "INTERNALERROR> boom", []),
-            "test_paths_note": "NOTE",
-        }
+        results = _error_results(3, "INTERNALERROR> boom", [], test_paths_note="NOTE")
 
         result = _run_with(tmp_path, results)
 
@@ -523,10 +519,9 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_failed_without_findings(self, tmp_path: Path) -> None:
-        results = {
-            **_failed_results([_collector("tests/test_x.py", outcome="passed")]),
-            "test_paths_note": "NOTE",
-        }
+        results = _failed_results(
+            [_collector("tests/test_x.py", outcome="passed")], test_paths_note="NOTE"
+        )
 
         result = _run_with(tmp_path, results)
 
@@ -534,7 +529,7 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_passed(self, tmp_path: Path) -> None:
-        results = {**_passed_results(), "test_paths_note": "NOTE"}
+        results = _passed_results(test_paths_note="NOTE")
 
         result = _run_with(tmp_path, results)
 
@@ -549,7 +544,11 @@ def _collector(
 
 
 def _error_results(
-    exit_code: int, output: str, collectors: list[Collector]
+    exit_code: int,
+    output: str,
+    collectors: list[Collector],
+    problem: str = "problem",
+    **fields: Any,
 ) -> dict[str, Any]:
     report = _report(0, collectors=collectors)
     report.error_context = ErrorContext(
@@ -558,19 +557,23 @@ def _error_results(
         error_message=output,
         suggestion="",
     )
-    return {
-        "verdict": RunVerdict(RunStatus.ERROR, ["problem"], exit_code),
-        "summary_text": "Collected 0 tests in 0.0 seconds",
-        "test_results": report,
-    }
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [problem],
+        verdict=RunVerdict(RunStatus.ERROR, [problem], exit_code),
+        summary_text="Collected 0 tests in 0.0 seconds",
+        test_results=report,
+        **fields,
+    )
 
 
-def _failed_results(collectors: list[Collector]) -> dict[str, Any]:
+def _failed_results(collectors: list[Collector], **fields: Any) -> dict[str, Any]:
     return make_pytest_results(
         RunStatus.FAILED,
         ["problem"],
         test_results=_report(0, collectors=collectors),
         summary_text="Collected 0 tests in 0.0 seconds",
+        **fields,
     )
 
 

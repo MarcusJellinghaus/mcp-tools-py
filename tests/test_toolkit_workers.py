@@ -28,12 +28,12 @@ def _report(collected: int, passed: int | None = None) -> PytestReport:
 
 
 def _passed_results(**extra: Any) -> dict[str, Any]:
-    results = make_pytest_results(
+    return make_pytest_results(
         RunStatus.PASSED,
         test_results=_report(1, passed=1),
         summary_text="Collected 1 tests in 0.0 seconds",
+        **extra,
     )
-    return {**results, **extra}
 
 
 def _error_results(problems: list[str], exit_code: int) -> dict[str, Any]:
@@ -44,12 +44,14 @@ def _error_results(problems: list[str], exit_code: int) -> dict[str, Any]:
         error_message="INTERNALERROR> boom",
         suggestion="",
     )
-    return {
-        "verdict": RunVerdict(RunStatus.ERROR, problems, exit_code),
-        "summary_text": "Collected 0 tests in 0.0 seconds",
-        "test_results": report,
-        "workers_note": _NOTE,
-    }
+    return make_pytest_results(
+        RunStatus.ERROR,
+        problems,
+        verdict=RunVerdict(RunStatus.ERROR, problems, exit_code),
+        summary_text="Collected 0 tests in 0.0 seconds",
+        test_results=report,
+        workers_note=_NOTE,
+    )
 
 
 def _run_with(tmp_path: Path, results: dict[str, Any]) -> ActionResult:

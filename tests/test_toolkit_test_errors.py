@@ -12,9 +12,9 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     PROBLEMS_HINT,
     XDIST_HINT,
     RunStatus,
-    RunVerdict,
 )
 from mcp_tools_py.toolkit import PythonToolkit
+from tests._pytest_results import make_pytest_results
 from tests.conftest import make_environment_info
 from tests.test_toolkit_test import (
     _GET_ENVIRONMENT_INFO,
@@ -101,12 +101,13 @@ _COMMAND = "Command: python -m pytest"
 
 def _timeout_results() -> dict[str, Any]:
     message = "Subprocess timed out after 300 seconds."
-    return {
-        "verdict": RunVerdict(RunStatus.ERROR, [message, _COMMAND], 0),
-        "timed_out": True,
-        "error_message": message,
-        "stderr": None,
-    }
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [message, _COMMAND],
+        timed_out=True,
+        error_message=message,
+        stderr=None,
+    )
 
 
 def _run_depth(tmp_path: Path, depth: str, results: dict[str, Any]) -> ActionResult:
@@ -171,11 +172,12 @@ class TestRunTestErrorSummaries:
     def test_skipped_is_one_line_with_details_in_raw(self, tmp_path: Path) -> None:
         message = "No Tests Found: Pytest did not find any tests to run."
         problem = f"{message}\nstdout:\ncollected 0 items"
-        results = {
-            "verdict": RunVerdict(RunStatus.ERROR, [problem, _COMMAND], 0),
-            "error_message": message,
-            "stderr": None,
-        }
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [problem, _COMMAND],
+            error_message=message,
+            stderr=None,
+        )
 
         result = _run_depth(tmp_path, "standard", results)
 
@@ -187,13 +189,12 @@ class TestRunTestErrorSummaries:
 
     def test_exception_error_names_last_stderr_line(self, tmp_path: Path) -> None:
         message = "Usage Error: pytest rejected the arguments"
-        results = {
-            "verdict": RunVerdict(
-                RunStatus.ERROR, [f"{message}\nstderr: ...", _COMMAND], 0
-            ),
-            "error_message": message,
-            "stderr": "usage: pytest\nERROR: Unknown marker\n",
-        }
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [f"{message}\nstderr: ...", _COMMAND],
+            error_message=message,
+            stderr="usage: pytest\nERROR: Unknown marker\n",
+        )
 
         result = _run_depth(tmp_path, "standard", results)
 
@@ -203,9 +204,11 @@ class TestRunTestErrorSummaries:
         assert _COMMAND in result.raw
 
     def test_xdist_problem_keeps_hint_out_of_summary(self, tmp_path: Path) -> None:
-        results = _error_results(3, "INTERNALERROR> boom", [])
-        results["verdict"] = RunVerdict(
-            RunStatus.ERROR, ["Different tests were collected between gw0 and gw1."], 3
+        results = _error_results(
+            3,
+            "INTERNALERROR> boom",
+            [],
+            problem="Different tests were collected between gw0 and gw1.",
         )
 
         result = _run_with(tmp_path, results)
