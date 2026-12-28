@@ -157,7 +157,8 @@ Modified (tests):
   `test_coverage_reuse.py`, `_coverage_report.py`, and the integration files
   `test_integration_collection_errors.py`, `test_integration_extra_args.py`,
   `test_integration_marker_hint.py`, `test_integration_workers.py`,
-  `test_integration_xdist_collection.py`
+  `test_integration_xdist_collection.py`, `test_integration_env.py`,
+  `test_integration_show_output.py`
 - `tests/`: `test_checker_tools_formatting.py`, `test_checker_tools_exit5.py`,
   `test_final_validation.py`, `test_server_params.py`, `test_error_transparency.py`,
   `test_pytest_tool_workers.py`, `test_pytest_tool_combine.py`, `test_pytest_tool_reuse.py`,

@@ -231,6 +231,11 @@ Change:
   `test_pytest_tool_combine.py`, `test_pytest_tool_reuse.py`, all
   `test_toolkit*.py` using the helper,
   `test_tool_availability/test_handler_short_circuit.py`.
+- `tests/test_code_checker_pytest/test_integration_env.py` (five `run_tests`
+  calls) and `tests/test_code_checker_pytest/test_integration_show_output.py`
+  (one call) use the return value of `run_tests` as a `PytestReport`. Each
+  test assigns `run = run_tests(...)`, asserts `run.failure is None`, then
+  reads the report as `run.report` (e.g. `run.report.summary.passed`).
 - The NO_TESTS, TIMEOUT and ERROR conversions listed above.
 - Delete with their branches: "Invalid test summary format"
   (`test_final_validation.py`), FAILED without a report, PASSED
@@ -273,7 +278,8 @@ report with an ERROR verdict and exit code 2.
 Slow or integration tests exercising this step (run once, `integration`
 marker): `tests/test_code_checker_pytest/test_integration_collection_errors.py`,
 `test_integration_extra_args.py`, `test_integration_marker_hint.py`,
-`test_integration_workers.py`, `test_integration_xdist_collection.py`; also
+`test_integration_workers.py`, `test_integration_xdist_collection.py`,
+`test_integration_env.py`, `test_integration_show_output.py`; also
 the real-subprocess tests in `tests/test_code_checker/test_runners.py`.
 
 ## Precondition
