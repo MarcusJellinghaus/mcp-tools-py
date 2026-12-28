@@ -39,7 +39,8 @@ else: no tool call beyond the operation's own, no other Bash command.
   path. Report the log path, the line starting
   `merged PR #` or `refused: `, the exit code, and — on exit 2, or when neither line
   appears — the last log line, verbatim. If the log has a line with
-  `invalid choice: 'merge-pr'` or `unrecognized arguments: --repo`, report that line. Leave
+  `invalid choice: 'merge-pr'` or `unrecognized arguments: --repo`, report that line. Also
+  quote verbatim every log line containing `close it by hand`. Leave
   the log in place: you have no delete tool; `/epic_run` deletes it after reading your
   report.
 - **`switch <branch>`** — call `git_branch(name=<branch>)`, plus `update=True` when the prompt

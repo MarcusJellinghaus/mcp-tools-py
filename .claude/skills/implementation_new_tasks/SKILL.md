@@ -25,6 +25,7 @@ Please update the **summary** (`pr_info/steps/summary.md`).
 - Each step must include a **clear LLM prompt** that references the summary and that specific step
 - Apply **KISS principle** - minimize complexity, maximize maintainability
 - Keep code changes minimal and follow best practices
+- Steps ask only for what the `implement` run can do — see "What a step may do" in `.claude/knowledge_base/planning_principles.md`
 
 ### Each Step Must Specify:
 - **WHERE**: File paths and module structure

@@ -54,6 +54,10 @@ You are a software engineer analysing a GitHub issue for a supervisor. Your prel
   sections changed, answer only the named questions to measure and skip the claim check.
 - **Claims marked "unverified"** — check every claim in your scope that the issue marks
   "unverified" and report each one as confirmed or wrong.
+- **Same kind** — for each error you find, search for every case of the same kind and report
+  them together in this report, not one per round. In a scoped follow-up round the search for
+  same-kind cases may go beyond the changed sections: for this search it overrides "Scoped
+  follow-up round" ("check claims only in those sections").
 - **Writes** — only `.scratch/` probes (see CLAUDE.md "Scratch probes"); delete the `.scratch/`
   files you wrote with `delete_this_file` before you report; never delete `.scratch/` itself —
   other sessions may use it. Never edit the issue or any other file.

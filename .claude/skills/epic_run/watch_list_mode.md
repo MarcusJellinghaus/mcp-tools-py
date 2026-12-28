@@ -1,6 +1,6 @@
 # Watcher epic and list mode
 
-The epic-mode (`--epic`) and list-mode (`--issues`) lines of `mcp-coder watch`, and `/epic_run`'s list-mode rules. `/jenkins_watch`'s result table covers only one issue or all builds; its watcher mechanics (run folder, n, Monitor, reading the output) apply unchanged — except epic mode: its own run folder (`SKILL.md`, "Start"), no `--log-dir`, `--watch-only` or `--since`, no restarts. "Notes" and "Exit codes" apply to both modes.
+The epic-mode (`--epic`) and list-mode (`--issues`) lines of `mcp-coder watch`, and `/epic_run`'s list-mode rules. `/jenkins_watch`'s result table covers only one issue or all builds; its watcher mechanics (run folder, n, Monitor, reading the output) apply, except that both modes arm the Monitor with `--important-only` (`SKILL.md`, "Start"; "Watch list"); epic mode also: its own run folder (`SKILL.md`, "Start"), no `--log-dir`, `--watch-only` or `--since`, no restarts. "Notes" and "Exit codes" apply to both modes.
 
 ## Epic mode
 
@@ -66,7 +66,7 @@ Not applied in list mode: the `Epic` ignore label and assignment ("Flow"), the m
   3. an unanalysed `status-01` sub-issue without an open question to the user → early analysis in a free lane.
 
   A pending branch step overrides this order ("Branches"). No lane free → wait for the next event. After a branch step, resume the work picker.
-- **Merged blocker still open:** a waiting `status-01b` sub-issue has at least one open blocker, and every open blocker is at `status-99:merged` → the stop of that name.
+- **Merged blocker still open:** a waiting `status-01b` sub-issue has at least one open blocker, and every open blocker is at `status-99:merged` → the stop of that name. mcp-coder's merges normally close such blockers (`SKILL.md`, "Issues with a non-default base"), so this stop is the fallback (an older installed mcp-coder, a merge with GitHub's button, a failed close).
 - **On each event:** rebuild the table, act, run the work picker, rebuild the watch list ("Watch list"). Every unheld sub-issue finished → "End". No lane running, no branch step pending and no sub-issue at a bot step or `status-10` in the status table, but unheld sub-issues still unfinished (e.g. natively blocked by a held sub-issue, or by a blocker the run doesn't move forward) → the "Nothing left to run" stop: report each waiting sub-issue with its open blockers.
 - **Issues the run creates:** the question is asked for every one ("add #N to the run? yes / no"). Yes → the `add <entry>` line is the list change. No → `skip <entry>`; it stays a native blocker only, watched as a related issue.
 
@@ -83,11 +83,12 @@ Not applied in list mode: the `Epic` ignore label and assignment ("Flow"), the m
 - The watcher with `--issues` on the open listed issues at a bot step or at `status-10` (an open `status-99:merged` one is not listed), plus the related issues. Entries are `N` or `owner/repo#N`, comma-separated.
 - **Related issues:** open native blockers of the listed issues that aren't part of the run, issues the user skipped at "Issues the run creates", and issues the user names. Read them from the `Blocked by:` lines of the status table's reads; add them to `--issues` at each watcher start, so the run sees their progress without being told. The run doesn't analyse, approve or merge them; a related issue at `status-10` → one line per issue per session — "#R holds up #X; its PR is ready" — the user merges it or adds it to the run.
 - Rebuild the watch list on every event. Restart the watcher (`/jenkins_watch` step 1) if the list isn't empty and it differs from the running watcher's list (e.g. an issue moved onto a bot step by an approval or a retry label), or after a `RESULT:` line, a crash or a session resume; a list that goes from empty to non-empty starts a watcher. A `PR created` line alone leaves the list unchanged, so it never restarts the watcher: each new watcher prints that line again.
-- Back on `main` after a branch step: rebuild the watch list and restart or start the watcher as above.
+- Each start or restart through `/jenkins_watch` step 1 arms its Monitor with `mcp-coder watch --follow <run folder>/watch_<n>.out --important-only`, the same command as epic mode; re-arm with the same command. `RESULT:` lines and the `<entry> PR created` line pass the filter.
+- Back on the run branch (`main` in list mode) after a branch step: rebuild the watch list and restart or start the watcher as above.
 - The watch ends at the first entry's result. Restart the watcher with the list rebuilt from the status table, including the entry just acted on.
 - `status-10` never times out in list mode; the watch keeps watching it. Its PR reads give `your-turn <entry> status-10:pr-created (no open PR)` when the PR merged or closed, or `(PR lookup ambiguous)` when several branches or open PRs match.
 - Empty list (only human steps): don't start the watcher. Only a user message or a restart of `/epic_run` triggers the re-read.
-- No restart after a fast-forward of `main`. One watcher at a time: `TaskStop` the watcher task and its Monitor before a restart and before deleting the run folder. A restart never stops a running operator `merge` task.
+- No restart after a fast-forward of the run branch. One watcher at a time: `TaskStop` the watcher task and its Monitor before a restart and before deleting the run folder. A restart never stops a running operator `merge` task.
 - Resume: `--since <listed>` from the last `RESULT:` line if it is under ~23 h old (combinable with `--watch-only`), else `--watch-only` alone.
 
 ## Results
@@ -97,7 +98,7 @@ List mode. Per-entry results name the entries as passed: `RESULT: <name> <entrie
 | `RESULT:` | Meaning | Action |
 |---|---|---|
 | `your-turn <entries>` | The next step is a human's | As `SKILL.md` "Per sub-issue": run the step, or stop where "Stops that need the user" says so (`status-04`, `status-07`, failure labels, unless the hand-off is clear-cut) |
-| `your-turn <entry> status-10:pr-created (no open PR)` | No open PR: merged or closed before, between or during runs | Merged-PR lookup (`SKILL.md`): merged → after-merge handling for its base; issue still open (non-default base, or no `Closes #N`) → set `status-99:merged` through `epic-run-operator` (`status`, `from_status="status-10:pr-created"`, `reference_name` for another repo's issue); ignored when the session's own `merge-pr` already merged that PR (`SKILL.md`, Merging). Not merged, or not found → stop and ask |
+| `your-turn <entry> status-10:pr-created (no open PR)` | No open PR: merged or closed before, between or during runs | Merged-PR lookup (`SKILL.md`): merged → after-merge handling for its base; issue still open (non-default base, or no `Closes #N`) → set `status-99:merged` through `epic-run-operator` (`status`, `from_status="status-10:pr-created"`, `reference_name` for another repo's issue); a non-default base → also the "close #N by hand" line (`SKILL.md`, "Issues with a non-default base"); ignored when the session's own `merge-pr` already merged that PR (`SKILL.md`, Merging). Not merged, or not found → stop and ask |
 | `your-turn <entry> status-10:pr-created (PR lookup ambiguous)` | Several branches or open PRs for the issue | Stop and ask |
 | `done <entries>` | Closed, or a merged label | After-merge handling |
 | `stuck <entries>` | A bot label disagrees with its builds (reason in parentheses, before `; listed`) | Stop (`SKILL.md`, "Stops that need the user") |

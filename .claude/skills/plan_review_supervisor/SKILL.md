@@ -41,6 +41,7 @@ You are a technical lead supervising a software engineer (the `plan-engineer` ag
 2. Triage the findings:
    - **Straightforward improvements** (step splitting/merging, missing test steps, formatting): accept and instruct `plan-engineer` to fix them by applying its preloaded `plan_update`
    - **Design/requirements questions**: collect and present to the user one at a time
+   - **Steps the `implement` run cannot do** (see "What a step may do" in `.claude/knowledge_base/planning_principles.md`): flag as blocking the run and have `plan-engineer` drop or rewrite the task with its preloaded `plan_update`; work that needs a person goes to "Open items for the owner" in `summary.md`
 3. After user answers, instruct `plan-engineer` to apply the changes with its preloaded `plan_update`.
 4. Update `pr_info/plan_review_log_{n}.md` with this round's findings, decisions, and changes.
 5. Collect from the engineer: which files were changed, what was done, and a suggested commit message. Then launch the **commit agent** with this context.
@@ -61,6 +62,6 @@ You are a technical lead supervising a software engineer (the `plan-engineer` ag
 
 **Agent instructions:** The agents load `.claude/CLAUDE.md` themselves. Still restate the most load-bearing rules in the launch prompt (use `mcp__mcp-workspace__*` tools not native file tools; no `cd` prefix; approved commands only) as a safety net.
 
-**Requirement changes during planning:** If the plan introduces new dependencies, config changes (e.g. the dependency manifest, checker configuration), or other requirement-level changes, present these to the user during the review and, once agreed, have `plan-engineer` apply them immediately (name the files in the launch prompt) — don't defer to the implementation phase. This allows starting the implementation with the updated development environment.
+**Requirement changes during planning:** Dependency changes follow "Where the other work goes" in `.claude/knowledge_base/planning_principles.md`; never leave them to a step. Present them and other requirement-level changes (e.g. checker configuration) to the user during the review and, once agreed, have `plan-engineer` apply them immediately (name the files in the launch prompt). When a tracked lockfile would have to change, ask the user to make that change. This allows starting the implementation with the updated development environment.
 
 **Escalation:** If you have questions or are unsure about a significant technical decision, ask the user. For borderline improvements, default to simpler plans rather than asking — only escalate when the change affects scope or architecture.

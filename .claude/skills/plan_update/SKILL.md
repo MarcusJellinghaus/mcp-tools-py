@@ -25,3 +25,4 @@ Only put those decisions that we discussed, no invented decisions.
 - Preserve existing structure where possible
 - Ensure consistency across all step files
 - Update the summary if scope changes
+- Steps ask only for what the `implement` run can do — see "What a step may do" in `.claude/knowledge_base/planning_principles.md`
