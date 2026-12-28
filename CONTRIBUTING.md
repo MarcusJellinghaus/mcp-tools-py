@@ -1,9 +1,8 @@
 # Contributing to MCP Tools Py
 
-Thank you for your interest in contributing to MCP Tools Py! This document provides guidelines and information for developers who want to contribute to the project.
-
 ## Table of Contents
 
+- [How to contribute](#how-to-contribute)
 - [Development Environment Setup](#development-environment-setup)
 - [Development Workflow](#development-workflow)
 - [Code Quality Standards](#code-quality-standards)
@@ -11,6 +10,32 @@ Thank you for your interest in contributing to MCP Tools Py! This document provi
 - [Project Structure](#project-structure)
 - [Submitting Changes](#submitting-changes)
 - [Development Tools](#development-tools)
+
+## How to contribute
+
+Thank you for your interest in MCP Tools Py! These contributions help most:
+
+- **Bug reports**, ideally with reproduction steps. Security problems are the
+  exception: report them privately as described in [SECURITY.md](SECURITY.md),
+  not as a public issue.
+- **Ideas and feedback**, as new issues or comments on existing ones.
+- **Reports from using MCP Tools Py on your own projects**: what worked, what
+  didn't.
+
+MCP Tools Py is developed with
+[MCP Coder](https://github.com/MarcusJellinghaus/mcp_coder):
+
+- **Issues are implemented through mcp-coder's own pipeline, with the
+  maintainer reviewing at the gates. Please don't start on an implementation.**
+  The pipeline runs refine → plan → plan review → implement → code review →
+  PR → merge ([Development Process](https://github.com/MarcusJellinghaus/mcp_coder/blob/main/docs/processes-prompts/development-process.md)).
+- So please open an issue instead of a pull request, also for typos and small
+  docs fixes.
+
+The maintainer reads new issues and comments first; the automated workflows
+don't act on them until then (see [SECURITY.md](SECURITY.md)).
+
+The rest of this document describes the developer setup, checks and tests.
 
 ## Development Environment Setup
 
@@ -22,9 +47,9 @@ Thank you for your interest in contributing to MCP Tools Py! This document provi
 
 ### Initial Setup
 
-1. **Fork and clone the repository:**
+1. **Clone the repository:**
    ```bash
-   git clone https://github.com/your-username/mcp-tools-py.git
+   git clone https://github.com/MarcusJellinghaus/mcp-tools-py.git
    cd mcp-tools-py
    ```
 
@@ -215,6 +240,9 @@ pytest -m integration
 
 ### Pull Request Guidelines
 
+Pull requests come from the maintainer and the mcp-coder pipeline; from outside,
+please [open an issue](#how-to-contribute) instead. For these pull requests:
+
 1. **Create descriptive commit messages**
 2. **Reference issues** when applicable
 3. **Include test coverage** for new features
@@ -291,4 +319,4 @@ See `tests/manual_vscode_testing.md` for comprehensive VSCode integration testin
 
 ---
 
-**Happy Contributing!** Your contributions help make MCP Tools Py better for everyone.
+**Thank you!** Your bug reports, ideas and feedback help make MCP Tools Py better for everyone.

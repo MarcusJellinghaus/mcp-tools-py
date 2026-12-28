@@ -539,6 +539,14 @@ pip install -e ".[dev]"
 set PYTHONPATH=. && mcp dev src/server.py
 ```
 
+## Contributing
+
+Thank you for your interest! Bug reports, ideas and feedback are very welcome
+as issues (security problems: see [SECURITY.md](SECURITY.md)). Issues here are
+implemented through [MCP Coder](https://github.com/MarcusJellinghaus/mcp_coder)'s
+own pipeline, so please open an issue instead of a pull request; see
+[Contributing](CONTRIBUTING.md).
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
