@@ -34,3 +34,23 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2026-12-28
+
+**Findings**:
+
+pr_info/steps/step_4.md:177 — high — The helper mapping leaves out two keyword arguments that tests pass today. `test_checker_tools_exit5.py` calls `make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=...)` three times, and the `_results` helper in `test_code_checker_pytest/test_config_notes_reply.py` passes `marker_error=`. The new keyword-only signature at step_4.md:160-166 accepts neither, so these calls raise `TypeError`. Add both to the mapping: `skip_report=` → `failure=RunFailure(FailureKind.NO_TESTS, <message>, skip_report=...)`, and `marker_error=` → `failure=RunFailure(FailureKind.ERROR, <message>, marker_error=...)` together with `exit_code=4`.
+pr_info/steps/step_4.md:206 — medium — The list of `pytest.raises` blocks to turn into checks of the returned `PytestRun` names only three files. It leaves out `tests/test_error_transparency.py:81` and `:91`: two `pytest.raises(RuntimeError)` blocks around `run_tests`, for missing pytest and for no report file. Today these raise; after the change they return a failure, so the tests break. Add the file to this item.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_4.md (helper mapping near line 177), add mappings for the two keyword arguments that the signature at lines 160-166 rejects. Map `skip_report=` to `failure=RunFailure(FailureKind.NO_TESTS, <message>, skip_report=...)`; it is used by the three `make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=...)` calls in `test_checker_tools_exit5.py`. Map `marker_error=` to `failure=RunFailure(FailureKind.ERROR, <message>, marker_error=...)` with `exit_code=4`; it is used by the `_results` helper in `tests/test_code_checker_pytest/test_config_notes_reply.py`. Name both call sites in the mapping.
+- In pr_info/steps/step_4.md (near line 206), add `tests/test_error_transparency.py` to the list of `pytest.raises` blocks to convert. Its two `pytest.raises(RuntimeError)` blocks around `run_tests` (line 81, missing pytest; line 91, no report file) must become assertions on the returned `PytestRun` failure: its kind and its message.
+
+**Changes**:
+
+applied
+applied
+applied
