@@ -1,4 +1,4 @@
-"""isError rows of the rope tools, through a real client session and rope child."""
+"""isError rows of the rope and jedi tools, through a real client session."""
 
 import shutil
 import subprocess
@@ -180,3 +180,57 @@ async def test_move_module_of_untracked_file_is_an_error(tmp_path: Path) -> None
     assert is_error
     assert "not tracked by git" in text
     assert (project / "pkg" / "foo.py").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "args", "expected"),
+    [
+        ("list_symbols", {"file": "pkg/foo.py"}, "Symbols in pkg/foo.py:"),
+        ("list_symbols", {"file": "pkg/__init__.py"}, "No symbols found in"),
+        (
+            "find_references",
+            {"file": "pkg/foo.py", "symbol_name": "my_func"},
+            "References to 'my_func'",
+        ),
+    ],
+    ids=["list-symbols", "list-symbols-empty-module", "find-references"],
+)
+async def test_jedi_lookup_is_not_an_error(
+    tmp_path: Path, name: str, args: dict[str, Any], expected: str
+) -> None:
+    """Symbols or references listed, or none in the module, is a normal reply."""
+    is_error, text = await call_tool(_project(tmp_path), name, args)
+    assert not is_error, text
+    assert expected in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "args", "expected"),
+    [
+        (
+            "list_symbols",
+            {"file": "pkg/missing.py"},
+            "Error: file not found: pkg/missing.py",
+        ),
+        (
+            "find_references",
+            {"file": "pkg/missing.py", "symbol_name": "x"},
+            "Error: file not found: pkg/missing.py",
+        ),
+        (
+            "find_references",
+            {"file": "pkg/foo.py", "symbol_name": "nope"},
+            "Symbol 'nope' not found in pkg/foo.py.",
+        ),
+    ],
+    ids=["list-symbols-missing-file", "find-missing-file", "find-unknown-symbol"],
+)
+async def test_jedi_lookup_not_delivered_is_an_error(
+    tmp_path: Path, name: str, args: dict[str, Any], expected: str
+) -> None:
+    """A lookup that cannot deliver is an MCP error."""
+    is_error, text = await call_tool(_project(tmp_path), name, args)
+    assert is_error
+    assert expected in text

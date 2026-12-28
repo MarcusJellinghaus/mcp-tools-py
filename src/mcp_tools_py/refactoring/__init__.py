@@ -48,8 +48,13 @@ class RefactoringTools:
                 file: File path relative to project root.
 
             Returns:
-                Formatted listing of top-level symbols, or an error message.
-            """
+                Formatted listing of top-level symbols, or "No symbols found"
+                for a module without any.
+
+            Raises:
+                ToolFailure: file not found, the Python environment cannot be
+                    used, or jedi failed to analyse the file.
+            """  # noqa: DOC502 - propagated from jedi_list_symbols.
             return jedi_list_symbols(project_dir, file, interpreter)
 
         @mcp.tool()
@@ -62,8 +67,14 @@ class RefactoringTools:
                 symbol_name: Name of the top-level symbol to find.
 
             Returns:
-                Formatted listing of references, or an error message.
-            """
+                Formatted listing of references, or "No references found"
+                when jedi reports none.
+
+            Raises:
+                ToolFailure: file not found, symbol not found, the Python
+                    environment cannot be used, or jedi failed while finding
+                    references.
+            """  # noqa: DOC502 - propagated from jedi_find_references.
             return jedi_find_references(project_dir, file, symbol_name, interpreter)
 
     def _register_rope_tools(self, mcp: "FastMCPProtocol") -> None:
