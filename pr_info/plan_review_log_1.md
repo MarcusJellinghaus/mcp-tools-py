@@ -71,3 +71,19 @@ tasks
 
 applied
 applied
+
+## Round 4 — 2026-12-28
+
+**Findings**:
+
+pr_info/steps/step_4.md:222 — high — The TESTS "Change" list claims to name every test that reads dict keys of the result, but it leaves out five integration files that do: `test_integration_collection_errors.py`, `test_integration_extra_args.py`, `test_integration_marker_hint.py`, `test_integration_workers.py` and `test_integration_xdist_collection.py`. For example, `results["summary"]["deselected"]` at `test_integration_extra_args.py:106` and `results["summary"]["passed"]` at `test_integration_marker_hint.py:206`. These files appear only in the "run once" list at line 278, which says to run them, not to change them. Add them to the Change list and say how to read the result: `run.report.summary.<field>` instead of `results["summary"][...]`, `run.verdict` instead of `results["verdict"]`.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_4.md, add five integration files to the TESTS "Change" list near line 222: `test_integration_collection_errors.py`, `test_integration_extra_args.py`, `test_integration_marker_hint.py`, `test_integration_workers.py` and `test_integration_xdist_collection.py`. They are currently only in the "run once" list at line 278. Say how to rewrite their reads: dict reads such as `results["summary"]["deselected"]` (`test_integration_extra_args.py:106`) and `results["summary"]["passed"]` (`test_integration_marker_hint.py:206`) become `run.report.summary.<field>`, and `results["verdict"]` becomes `run.verdict`. Add the five files to the file list in pr_info/steps/summary.md too.
+
+**Changes**:
+
+applied
