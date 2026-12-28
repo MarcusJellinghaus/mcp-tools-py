@@ -47,6 +47,7 @@ _.msecs
 _.relativeCreated
 _.thread
 _.threadName
+_.process
 _.processName
 _.taskName
 _.asctime
@@ -76,6 +77,7 @@ _no_registered_markers  # Autouse fixture in tests/test_toolkit_verify.py
 _inputs  # Fixture named "inputs" in tests/test_code_checker_pytest/test_coverage_merge.py, invoked by pytest
 _temp_dir  # Fixture named "temp_dir" in tests/test_code_checker_pytest/test_coverage_merge.py, invoked by pytest
 _no_outer_tracing  # Autouse fixture in tests/test_subprocess_tracing.py and tests/test_repo_pytest_config.py
+_not_nested  # Autouse fixture in tests/test_code_checker_pytest/test_runner_failures.py
 python_executable  # Deprecated runner parameter, accepted and ignored until mcp_coder#1173
 
 # Data file variables used for module resolution
