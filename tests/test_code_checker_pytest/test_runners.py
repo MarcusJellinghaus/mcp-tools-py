@@ -14,12 +14,18 @@ from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.code_checker_pytest.models import Collector, PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.parsers import parse_pytest_report
 from mcp_tools_py.code_checker_pytest.runners import (
-    _SKIP_REPORT_ATTR,
     check_code_with_pytest,
     marker_error_line,
     run_tests,
 )
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+    RunVerdict,
+    classify_run,
+)
 from mcp_tools_py.server import ToolServer
 from mcp_tools_py.utils.subprocess_runner import MAX_STDERR_IN_ERROR
 from tests._pytest_results import make_pytest_results
@@ -39,10 +45,27 @@ _WRONG_EXPRESSION = (
 )
 
 
-def _check(project: Path) -> dict[str, Any]:
+def _check(project: Path) -> PytestRun:
     """Run check_code_with_pytest on a project with a tests folder."""
     (project / "tests").mkdir(exist_ok=True)
     return check_code_with_pytest(str(project), python_executable=sys.executable)
+
+
+def _failure(run: PytestRun) -> RunFailure:
+    """The failure of `run`, which must have one."""
+    assert run.failure is not None
+    return run.failure
+
+
+def _passed_report(root: Path) -> PytestReport:
+    return PytestReport(
+        created=0.0,
+        duration=0.1,
+        exitcode=0,
+        root=str(root),
+        environment={},
+        summary=Summary(collected=1, total=1, passed=1),
+    )
 
 
 class TestMarkerErrorLine:
@@ -83,11 +106,11 @@ class TestExitCodeTransport:
             return_code=4, stderr=f"{warnings}\n{_UNKNOWN_MARKER}\n"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 4
-        assert result["marker_error"] == _UNKNOWN_MARKER
-        verdict = result["verdict"]
+        assert run.exit_code == 4
+        assert _failure(run).marker_error == _UNKNOWN_MARKER
+        verdict = run.verdict
         assert verdict.status is RunStatus.ERROR
         assert verdict.exit_code == 0
         assert verdict.problems[0].startswith("Usage Error:")
@@ -102,10 +125,10 @@ class TestExitCodeTransport:
             return_code=4, stderr=f"{_WRONG_EXPRESSION}\n"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 4
-        assert result["marker_error"] == _WRONG_EXPRESSION
+        assert run.exit_code == 4
+        assert _failure(run).marker_error == _WRONG_EXPRESSION
 
     @patch(_EXECUTE)
     def test_unrelated_usage_error(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -114,10 +137,10 @@ class TestExitCodeTransport:
             return_code=4, stderr="ERROR: unrecognized arguments: --bogus\n"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 4
-        assert result["marker_error"] is None
+        assert run.exit_code == 4
+        assert _failure(run).marker_error is None
 
     @patch(_EXECUTE)
     def test_marker_line_ignored_off_exit_4(
@@ -128,10 +151,10 @@ class TestExitCodeTransport:
             return_code=3, stderr=f"{_UNKNOWN_MARKER}\n"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 3
-        assert result["marker_error"] is None
+        assert run.exit_code == 3
+        assert _failure(run).marker_error is None
 
     @patch(_EXECUTE)
     def test_no_tests_found(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -140,12 +163,13 @@ class TestExitCodeTransport:
             return_code=5, stdout="collected 0 items"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 5
-        assert result["marker_error"] is None
-        assert result["verdict"].problems[0].startswith("No Tests Found")
-        assert result["verdict"].exit_code == 0
+        assert run.exit_code == 5
+        assert _failure(run).kind is FailureKind.NO_TESTS
+        assert _failure(run).marker_error is None
+        assert run.verdict.problems[0].startswith("No Tests Found")
+        assert run.verdict.exit_code == 0
 
     @patch(_EXECUTE)
     def test_no_tests_found_without_report_file(
@@ -154,24 +178,27 @@ class TestExitCodeTransport:
         """Exit 5 without a report file leaves skip_report None."""
         mock_exec.return_value = make_command_result(return_code=5)
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["skip_report"] is None
+        assert _failure(run).skip_report is None
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_skip_report_from_attribute(
         self, mock_run_tests: MagicMock, tmp_path: Path
     ) -> None:
-        """check_code_with_pytest returns the report attached to the exception."""
+        """check_code_with_pytest keeps the skip report of the run's failure."""
         report = _exit5_report(tmp_path)
-        error = ValueError("No Tests Found: Pytest did not find any tests to run.")
-        setattr(error, _SKIP_REPORT_ATTR, report)
-        mock_run_tests.side_effect = error
+        message = "No Tests Found: Pytest did not find any tests to run."
+        mock_run_tests.return_value = PytestRun(
+            RunVerdict(RunStatus.ERROR, [message], 0),
+            5,
+            failure=RunFailure(FailureKind.NO_TESTS, message, skip_report=report),
+        )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["skip_report"] is report
-        assert result["verdict"].status is RunStatus.ERROR
+        assert _failure(run).skip_report is report
+        assert run.verdict.status is RunStatus.ERROR
 
     @patch(_EXECUTE)
     def test_internal_error(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -180,10 +207,10 @@ class TestExitCodeTransport:
             return_code=3, stdout="INTERNALERROR> boom"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] == 3
-        assert result["verdict"].exit_code == 0
+        assert run.exit_code == 3
+        assert run.verdict.exit_code == 0
 
     @patch(_EXECUTE)
     def test_timeout(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -192,12 +219,12 @@ class TestExitCodeTransport:
             return_code=1, timed_out=True, execution_error="timed out"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] is None
-        assert result["marker_error"] is None
-        assert result["verdict"].status is RunStatus.ERROR
-        assert result["timed_out"] is True
+        assert run.exit_code is None
+        assert _failure(run).marker_error is None
+        assert run.verdict.status is RunStatus.ERROR
+        assert _failure(run).kind is FailureKind.TIMEOUT
 
     @patch(_EXECUTE)
     def test_execution_error(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -206,35 +233,28 @@ class TestExitCodeTransport:
             return_code=1, execution_error="FileNotFoundError: python"
         )
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["exit_code"] is None
-        assert result["marker_error"] is None
-        assert result["timed_out"] is False
+        assert run.exit_code is None
+        assert _failure(run).marker_error is None
+        assert _failure(run).kind is FailureKind.ERROR
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_success_path(self, mock_run_tests: MagicMock, tmp_path: Path) -> None:
-        """On success, exit_code is the verdict's and marker_error is None."""
-        mock_run_tests.return_value = PytestReport(
-            created=0.0,
-            duration=0.1,
-            exitcode=0,
-            root=str(tmp_path),
-            environment={},
-            summary=Summary(collected=1, total=1, passed=1),
-        )
+        """On success, exit_code is the verdict's and there is no failure."""
+        report = _passed_report(tmp_path)
+        mock_run_tests.return_value = PytestRun(classify_run(report), 0, report=report)
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["verdict"].status is RunStatus.PASSED
-        assert result["exit_code"] == result["verdict"].exit_code
-        assert result["marker_error"] is None
-        assert result["skip_report"] is None
-        assert result["timed_out"] is False
+        assert run.verdict.status is RunStatus.PASSED
+        assert run.exit_code == run.verdict.exit_code
+        assert run.report is report
+        assert run.failure is None
 
 
 class TestErrorDetailKeys:
-    """check_code_with_pytest returns error_message and stderr on every path."""
+    """The failure keeps the message without detail and pytest's full stderr."""
 
     @patch(_EXECUTE)
     def test_timeout(self, mock_exec: MagicMock, tmp_path: Path) -> None:
@@ -248,14 +268,14 @@ class TestErrorDetailKeys:
         )
         (tmp_path / "tests").mkdir()
 
-        result = check_code_with_pytest(
+        run = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, timeout_seconds=5
         )
 
-        assert result["error_message"] == "Subprocess timed out after 5 seconds."
-        assert result["stderr"] == "boom\nlast"
-        assert "stdout" not in result
-        problem = result["verdict"].problems[0]
+        failure = _failure(run)
+        assert failure.message == "Subprocess timed out after 5 seconds."
+        assert failure.stderr == "boom\nlast"
+        problem = run.verdict.problems[0]
         assert problem.startswith("Subprocess timed out after 5 seconds. stderr: ")
         assert "boom" in problem
         assert "stdout: partial out" in problem
@@ -266,31 +286,23 @@ class TestErrorDetailKeys:
         stderr = "W" * 600 + "\nERROR: unrecognized arguments: --bogus\n"
         mock_exec.return_value = make_command_result(return_code=4, stderr=stderr)
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["error_message"].startswith("Usage Error:")
-        assert " stderr: " not in result["error_message"]
-        assert result["stderr"] == stderr
-        assert " stderr: " in result["verdict"].problems[0]
+        failure = _failure(run)
+        assert failure.message.startswith("Usage Error:")
+        assert " stderr: " not in failure.message
+        assert failure.stderr == stderr
+        assert " stderr: " in run.verdict.problems[0]
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_success(self, mock_run_tests: MagicMock, tmp_path: Path) -> None:
-        """On success both keys are present and None."""
-        mock_run_tests.return_value = PytestReport(
-            created=0.0,
-            duration=0.1,
-            exitcode=0,
-            root=str(tmp_path),
-            environment={},
-            summary=Summary(collected=1, total=1, passed=1),
-        )
+        """On success there is no failure."""
+        report = _passed_report(tmp_path)
+        mock_run_tests.return_value = PytestRun(classify_run(report), 0, report=report)
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert "error_message" in result
-        assert result["error_message"] is None
-        assert "stderr" in result
-        assert result["stderr"] is None
+        assert run.failure is None
 
     @patch("mcp_tools_py.code_checker_pytest.runners.resolve_test_paths")
     def test_error_before_subprocess(
@@ -300,10 +312,10 @@ class TestErrorDetailKeys:
         exc = ValueError("bad testpaths stderr: not a snippet")
         mock_resolve.side_effect = exc
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
-        assert result["error_message"] == str(exc)
-        assert result["stderr"] is None
+        assert _failure(run).message == str(exc)
+        assert _failure(run).stderr is None
 
 
 def _exit5_report(root: Path) -> PytestReport:
@@ -340,20 +352,22 @@ def _write_report(content: str | None) -> Any:
     return run
 
 
-def _call_run_tests(project: Path) -> ValueError:
-    """Run run_tests on `project`, expecting the exit-5 ValueError."""
+def _call_run_tests(project: Path) -> RunFailure:
+    """Run run_tests on `project`, expecting the exit-5 failure."""
     (project / "tests").mkdir(exist_ok=True)
-    with pytest.raises(ValueError) as info:
-        run_tests(str(project), None, sys.executable)
-    return info.value
+    run = run_tests(str(project), None, sys.executable)
+    failure = _failure(run)
+    assert failure.kind is FailureKind.NO_TESTS
+    assert run.exit_code == 5
+    return failure
 
 
 class TestExit5Report:
-    """run_tests attaches the parsed report to the exit-5 ValueError."""
+    """run_tests keeps the parsed report of an exit-5 run in its failure."""
 
     @patch(_EXECUTE)
     def test_report_attached(self, mock_exec: MagicMock, tmp_path: Path) -> None:
-        """A written report is parsed and attached; the message is unchanged."""
+        """A written report is parsed and kept; the message is unchanged."""
         data = {
             "created": 0.0,
             "duration": 0.1,
@@ -372,44 +386,44 @@ class TestExit5Report:
         }
         mock_exec.side_effect = _write_report(json.dumps(data))
 
-        error = _call_run_tests(tmp_path)
+        failure = _call_run_tests(tmp_path)
 
-        report = getattr(error, _SKIP_REPORT_ATTR)
+        report = failure.skip_report
         assert isinstance(report, PytestReport)
         assert report.collectors is not None
         assert report.collectors[0].outcome == "skipped"
-        assert str(error).startswith(
+        assert failure.message == (
             "No Tests Found: Pytest did not find any tests to run."
         )
 
     @patch(_EXECUTE)
     def test_no_report_file(self, mock_exec: MagicMock, tmp_path: Path) -> None:
-        """Without a report file the attribute is None."""
+        """Without a report file the skip report is None."""
         mock_exec.side_effect = _write_report(None)
 
-        error = _call_run_tests(tmp_path)
+        failure = _call_run_tests(tmp_path)
 
-        assert getattr(error, _SKIP_REPORT_ATTR) is None
-        assert str(error).startswith("No Tests Found")
+        assert failure.skip_report is None
+        assert failure.message.startswith("No Tests Found")
 
     @patch(_EXECUTE)
     def test_invalid_json(self, mock_exec: MagicMock, tmp_path: Path) -> None:
         """An unreadable report file gives None; the message is unchanged."""
         mock_exec.side_effect = _write_report("{not json")
 
-        error = _call_run_tests(tmp_path)
+        failure = _call_run_tests(tmp_path)
 
-        assert getattr(error, _SKIP_REPORT_ATTR) is None
-        assert str(error).startswith("No Tests Found")
+        assert failure.skip_report is None
+        assert failure.message.startswith("No Tests Found")
 
     @patch(_EXECUTE)
     def test_incomplete_json(self, mock_exec: MagicMock, tmp_path: Path) -> None:
         """Valid JSON missing report keys gives None."""
         mock_exec.side_effect = _write_report(json.dumps({"summary": {}}))
 
-        error = _call_run_tests(tmp_path)
+        failure = _call_run_tests(tmp_path)
 
-        assert getattr(error, _SKIP_REPORT_ATTR) is None
+        assert failure.skip_report is None
 
 
 _RUNNERS_LOGGER = "mcp_tools_py.code_checker_pytest.runners"
@@ -443,10 +457,10 @@ class TestExit5Logging:
         )
         caplog.set_level(logging.DEBUG)
 
-        result = _check(tmp_path)
+        run = _check(tmp_path)
 
         assert not _runner_records(caplog, logging.WARNING)
-        assert result["verdict"].problems[0].startswith("No Tests Found")
+        assert run.verdict.problems[0].startswith("No Tests Found")
 
     @patch(_EXECUTE)
     def test_run_tests_exit5_logs_nothing(
@@ -456,16 +470,16 @@ class TestExit5Logging:
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """run_tests still raises ValueError for exit 5, without logging it."""
+        """run_tests returns the exit-5 failure without logging it."""
         monkeypatch.delenv("PYTEST_SUBPROCESS_DEPTH", raising=False)
         mock_exec.return_value = make_command_result(
             return_code=5, stdout="collected 0 items"
         )
         caplog.set_level(logging.DEBUG)
 
-        error = _call_run_tests(tmp_path)
+        failure = _call_run_tests(tmp_path)
 
-        assert str(error).startswith("No Tests Found")
+        assert failure.message.startswith("No Tests Found")
         assert not _runner_records(caplog, logging.WARNING)
 
     @patch(_EXECUTE)
@@ -546,11 +560,7 @@ def test_fast_operation():
 
         pytest_report = parse_pytest_report(json.dumps(json_report))
 
-        test_results = make_pytest_results(
-            RunStatus.FAILED,
-            summary=json_report["summary"],
-            test_results=pytest_report,
-        )
+        test_results = make_pytest_results(RunStatus.FAILED, report=pytest_report)
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
             test_results, show_details=True
@@ -604,11 +614,7 @@ def test_fast_operation():
 
         pytest_report = parse_pytest_report(json.dumps(json_report))
 
-        test_results = make_pytest_results(
-            RunStatus.FAILED,
-            summary=json_report["summary"],
-            test_results=pytest_report,
-        )
+        test_results = make_pytest_results(RunStatus.FAILED, report=pytest_report)
 
         start_time = time.time()
         result = CheckerTools(server.context)._format_pytest_result_with_details(

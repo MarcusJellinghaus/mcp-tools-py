@@ -8,10 +8,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from mcp_tools_py.code_checker_pytest.models import PytestReport
+from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.pytest_config import effective_config
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    PytestRun,
+    RunStatus,
+    classify_run,
+)
 from mcp_tools_py.code_checker_pytest.workers import ENV_KEY
 
 UserConfig = Callable[[str], Path]
@@ -23,26 +27,23 @@ def _config(value: str) -> str:
     return f"[mcp_tools_py]\npytest_workers = {value}\n"
 
 
-def _report() -> PytestReport:
-    summary = MagicMock()
-    summary.collected = summary.total = summary.passed = 1
-    summary.failed = summary.error = summary.skipped = 0
-    summary.xfailed = summary.xpassed = summary.deselected = 0
-    return PytestReport(
+def _run() -> PytestRun:
+    report = PytestReport(
         created=0.0,
         duration=0.1,
         exitcode=0,
         root="/p",
         environment={},
-        summary=summary,
+        summary=Summary(collected=1, total=1, passed=1),
         tests=[],
     )
+    return PytestRun(classify_run(report), 0, report=report)
 
 
 @pytest.fixture
 def run_tests() -> Iterator[MagicMock]:
     """Patch run_tests in the runner module; it returns one passed test."""
-    with patch(f"{_RUNNERS}.run_tests", return_value=_report()) as mocked:
+    with patch(f"{_RUNNERS}.run_tests", return_value=_run()) as mocked:
         yield mocked
 
 
@@ -51,7 +52,7 @@ def _env_of(mocked: MagicMock) -> dict[str, str] | None:
     return env
 
 
-def _check(project: Path, **kwargs: Any) -> dict[str, Any]:
+def _check(project: Path, **kwargs: Any) -> PytestRun:
     return check_code_with_pytest(
         str(project), python_executable=sys.executable, **kwargs
     )
@@ -64,8 +65,8 @@ def test_config_count_reaches_run_tests(
 
     result = _check(tmp_path, extra_args=["-n", "auto"])
 
-    assert result["workers_note"] == "workers: 4 (config.toml)"
-    assert result["workers_serial"] is False
+    assert result.workers_note == "workers: 4 (config.toml)"
+    assert result.workers_serial is False
     env = _env_of(run_tests)
     assert env is not None
     assert env[ENV_KEY] == "4"
@@ -79,8 +80,8 @@ def test_config_is_reread_without_restart(
     user_config(_config("2"))
     second = _check(tmp_path, extra_args=["-n", "auto"])
 
-    assert first["workers_note"] == "workers: 4 (config.toml)"
-    assert second["workers_note"] == "workers: 2 (config.toml)"
+    assert first.workers_note == "workers: 4 (config.toml)"
+    assert second.workers_note == "workers: 2 (config.toml)"
     env = _env_of(run_tests)
     assert env is not None
     assert env[ENV_KEY] == "2"
@@ -93,8 +94,8 @@ def test_config_zero_is_serial(
 
     result = _check(tmp_path, extra_args=["-n", "auto"])
 
-    assert result["workers_serial"] is True
-    assert result["workers_note"] == "workers: serial (config.toml)"
+    assert result.workers_serial is True
+    assert result.workers_note == "workers: serial (config.toml)"
     env = _env_of(run_tests)
     assert env is not None
     assert env[ENV_KEY] == "0"
@@ -108,9 +109,9 @@ def test_error_return_carries_workers_keys(
 
     result = _check(tmp_path, extra_args=["-n", "auto"])
 
-    assert result["verdict"].status is RunStatus.ERROR
-    assert result["workers_note"] == "workers: serial (config.toml)"
-    assert result["workers_serial"] is True
+    assert result.verdict.status is RunStatus.ERROR
+    assert result.workers_note == "workers: serial (config.toml)"
+    assert result.workers_serial is True
 
 
 def test_passed_effective_is_used_as_given(
@@ -123,7 +124,7 @@ def test_passed_effective_is_used_as_given(
         result = _check(tmp_path, effective=effective)
 
     computed.assert_not_called()
-    assert result["workers_note"] == "workers: 3 (config.toml)"
+    assert result.workers_note == "workers: 3 (config.toml)"
     env = _env_of(run_tests)
     assert env is not None
     assert env[ENV_KEY] == "3"
@@ -136,6 +137,6 @@ def test_no_n_and_no_config_passes_env_through(
 
     result = _check(tmp_path, env_vars=env_vars)
 
-    assert result["workers_note"] is None
-    assert result["workers_serial"] is False
+    assert result.workers_note is None
+    assert result.workers_serial is False
     assert _env_of(run_tests) is env_vars

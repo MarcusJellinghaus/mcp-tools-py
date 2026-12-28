@@ -18,7 +18,7 @@ from mcp_tools_py.code_checker_pytest.models import (
     Summary,
 )
 from mcp_tools_py.code_checker_pytest.utils import SHOW_OUTPUT_NOTE
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus, RunVerdict
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus, RunVerdict
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from mcp_tools_py.utils.tool_context import CONSOLE_SCRIPT_TOOLS
 from tests._pytest_results import make_pytest_results
@@ -53,8 +53,7 @@ def test_run_pytest_check_parameters(
 
         # Setup mock result that check_code_with_pytest will return
         mock_check_pytest.return_value = make_pytest_results(
-            summary={"passed": 5, "failed": 0, "error": 0},
-            test_results=MagicMock(),
+            summary={"passed": 5, "failed": 0, "error": 0, "collected": 5},
         )
 
         # Import after patching to ensure mocks are in place
@@ -101,7 +100,8 @@ def test_run_pytest_check_parameters(
         )
 
         # Verify the result is properly formatted
-        assert "All 5 tests passed successfully" in result
+        assert "Pytest check completed. Collected 5 tests" in result
+        assert "Passed: 5" in result
 
 
 def test_run_pytest_check_collect_only_lists_ids(
@@ -134,9 +134,7 @@ def test_run_pytest_check_collect_only_lists_ids(
         mock_tool = MagicMock()
         mock_fastmcp.return_value.tool.return_value = mock_tool
         mock_check_pytest.return_value = make_pytest_results(
-            RunStatus.SUSPICIOUS,
-            summary={"collected": 4, "deselected": 3},
-            test_results=report,
+            RunStatus.SUSPICIOUS, report=report
         )
 
         from mcp_tools_py.server import ToolServer
@@ -209,7 +207,7 @@ def mock_server(all_modules_importable: Any) -> tuple[Any, MagicMock]:
 
 
 @pytest.fixture
-def mock_pytest_results_few_tests() -> dict[str, Any]:
+def mock_pytest_results_few_tests() -> PytestRun:
     """Mock results for ≤3 tests scenario."""
     return make_pytest_results(
         RunStatus.FAILED,
@@ -220,12 +218,11 @@ def mock_pytest_results_few_tests() -> dict[str, Any]:
             "collected": 3,
             "duration": 1.5,
         },
-        test_results=MagicMock(summary=Summary(collected=3, total=3)),
     )
 
 
 @pytest.fixture
-def mock_pytest_results_many_failures() -> dict[str, Any]:
+def mock_pytest_results_many_failures() -> PytestRun:
     """Mock results for >10 failures scenario."""
     return make_pytest_results(
         RunStatus.FAILED,
@@ -236,12 +233,11 @@ def mock_pytest_results_many_failures() -> dict[str, Any]:
             "collected": 22,
             "duration": 5.2,
         },
-        test_results=MagicMock(summary=Summary(collected=22, total=22)),
     )
 
 
 @pytest.fixture
-def mock_pytest_results_success() -> dict[str, Any]:
+def mock_pytest_results_success() -> PytestRun:
     """Mock results for successful test run."""
     return make_pytest_results(
         summary={
@@ -251,7 +247,6 @@ def mock_pytest_results_success() -> dict[str, Any]:
             "collected": 10,
             "duration": 2.3,
         },
-        test_results=None,
     )
 
 
@@ -269,7 +264,6 @@ def test_run_pytest_check_with_show_details_true(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 3, "failed": 0, "error": 0, "collected": 3},
-            test_results=None,
         )
 
         # Get the run_pytest_check function
@@ -288,7 +282,7 @@ def test_run_pytest_check_with_show_details_true(
         assert call_args[1]["verbosity"] == 2  # default from sanitize_extra_args
 
         # Verify result formatting
-        assert "All 3 tests passed successfully" in result
+        assert "Passed: 3" in result
 
 
 def test_run_pytest_check_with_show_details_false(
@@ -302,7 +296,6 @@ def test_run_pytest_check_with_show_details_false(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 5, "failed": 0, "error": 0, "collected": 5},
-            test_results=None,
         )
 
         # Get the run_pytest_check function
@@ -317,7 +310,7 @@ def test_run_pytest_check_with_show_details_false(
 
         # Verify verbosity defaults from sanitize_extra_args
         assert call_args[1]["verbosity"] == 2
-        assert "All 5 tests passed successfully" in result
+        assert "Passed: 5" in result
 
 
 def test_run_pytest_check_backward_compatibility(
@@ -331,7 +324,6 @@ def test_run_pytest_check_backward_compatibility(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 8, "failed": 0, "error": 0, "collected": 8},
-            test_results=None,
         )
 
         # Get the run_pytest_check function
@@ -341,7 +333,7 @@ def test_run_pytest_check_backward_compatibility(
         old_style_result = run_pytest_check(markers=["integration"])
 
         # Verify it works and produces expected result
-        assert "All 8 tests passed successfully" in old_style_result
+        assert "Passed: 8" in old_style_result
         mock_check.assert_called_once()
 
 
@@ -349,7 +341,7 @@ def test_run_pytest_check_backward_compatibility(
 
 
 def test_show_details_with_focused_test_run(
-    mock_server: tuple[Any, MagicMock], mock_pytest_results_few_tests: dict[str, Any]
+    mock_server: tuple[Any, MagicMock], mock_pytest_results_few_tests: PytestRun
 ) -> None:
     """Test show_details behavior with focused test run (≤3 tests)."""
     _server, mock_tool = mock_server
@@ -378,7 +370,7 @@ def test_show_details_with_focused_test_run(
 
 def test_show_details_with_many_failures(
     mock_server: tuple[Any, MagicMock],
-    mock_pytest_results_many_failures: dict[str, Any],
+    mock_pytest_results_many_failures: PytestRun,
 ) -> None:
     """Test show_details behavior with many failures (>10 failures)."""
     _server, mock_tool = mock_server
@@ -415,7 +407,6 @@ def test_show_details_output_length_limits(
     long_output_results = make_pytest_results(
         RunStatus.FAILED,
         summary={"passed": 0, "failed": 5, "error": 0, "collected": 5},
-        test_results=MagicMock(summary=Summary(collected=5, total=5)),
     )
 
     with (
@@ -495,7 +486,6 @@ def test_enhanced_reporting_integration_preparation(
         mock_check.return_value = make_pytest_results(
             RunStatus.FAILED,
             summary={"passed": 2, "failed": 1, "error": 0, "collected": 3},
-            test_results=MagicMock(summary=Summary(collected=3, total=3)),
         )
         mock_create_prompt.return_value = "Enhanced failure details..."
 
@@ -638,7 +628,6 @@ def test_integration_with_existing_server_parameters(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 3, "failed": 0, "error": 0, "collected": 3},
-            test_results=None,
         )
 
         # Get the run_pytest_check function
@@ -711,7 +700,6 @@ def test_run_pytest_check_prepends_dedup_notes(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 5, "failed": 0, "error": 0, "collected": 5},
-            test_results=None,
         )
 
         run_pytest_check = _get_tool(mock_tool, "run_pytest_check")
@@ -740,7 +728,6 @@ def test_run_pytest_check_prepends_test_paths_note(
         mock_check.return_value = make_pytest_results(
             test_paths_note="NOTE",
             summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
-            test_results=None,
         )
 
         run_pytest_check = _get_tool(mock_tool, "run_pytest_check")
@@ -760,7 +747,6 @@ def test_run_pytest_check_turns_s_into_show_output(
     ) as mock_check:
         mock_check.return_value = make_pytest_results(
             summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
-            test_results=None,
         )
 
         run_pytest_check = _get_tool(mock_tool, "run_pytest_check")
@@ -851,8 +837,7 @@ class TestPytestTimeoutArgument:
             "mcp_tools_py.checker_tools.pytest_tool.check_code_with_pytest"
         ) as mock_check_pytest:
             mock_check_pytest.return_value = make_pytest_results(
-                summary={"passed": 1, "failed": 0, "error": 0},
-                test_results=MagicMock(),
+                summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
             )
             run_pytest_check(timeout_seconds=900)
 
@@ -902,21 +887,19 @@ def _parsed_report(summary: Summary) -> PytestReport:
     )
 
 
-def _pytest_results(failed: int = 0) -> dict[str, Any]:
+def _pytest_results(failed: int = 0) -> PytestRun:
     return make_pytest_results(
         RunStatus.FAILED if failed else RunStatus.PASSED,
-        summary={"passed": 1, "failed": failed, "error": 0, "collected": 1},
-        test_results=_parsed_report(
+        report=_parsed_report(
             Summary(collected=1, total=1 + failed, passed=1, failed=failed, error=0)
         ),
     )
 
 
-def _error_results_with_report() -> dict[str, Any]:
+def _error_results_with_report() -> PytestRun:
     """ERROR result carrying a real report whose summary shows no failures."""
     return make_pytest_results(
-        summary={"passed": 5, "collected": 5},
-        test_results=_parsed_report(Summary(collected=5, total=5, passed=5)),
+        report=_parsed_report(Summary(collected=5, total=5, passed=5)),
         verdict=RunVerdict(RunStatus.ERROR, ["something broke"], 1),
     )
 
@@ -1051,7 +1034,7 @@ class TestPytestCoverage:
             result = run_pytest_check(coverage=True, coverage_source=["src"])
 
         assert "selection: full suite" in result
-        assert result.index("passed") < result.index("50.0%")
+        assert result.index("Passed") < result.index("50.0%")
         assert "untested" in result
         assert "⚠" not in result
 
@@ -1104,8 +1087,7 @@ class TestPytestCoverage:
         ):
             mock_check.return_value = make_pytest_results(
                 RunStatus.SUSPICIOUS,
-                summary={"collected": 3},
-                test_results=_parsed_report(Summary(collected=3, total=3)),
+                report=_parsed_report(Summary(collected=3, total=3)),
             )
             result = run_pytest_check(coverage=True, coverage_source=["src"])
 
@@ -1131,21 +1113,17 @@ class TestPytestVerdictLogging:
         ("results", "level", "message"),
         [
             (
-                make_pytest_results(summary={"passed": 1}, test_results=None),
+                make_pytest_results(summary={"passed": 1}),
                 logging.INFO,
                 "Pytest execution completed",
             ),
             (
-                make_pytest_results(
-                    RunStatus.FAILED, summary={"failed": 1}, test_results=None
-                ),
+                make_pytest_results(RunStatus.FAILED, summary={"failed": 1}),
                 logging.INFO,
                 "Pytest execution completed",
             ),
             (
-                make_pytest_results(
-                    RunStatus.SUSPICIOUS, summary={"collected": 3}, test_results=None
-                ),
+                make_pytest_results(RunStatus.SUSPICIOUS, summary={"collected": 3}),
                 logging.WARNING,
                 "Pytest run reported no outcomes",
             ),
@@ -1154,7 +1132,7 @@ class TestPytestVerdictLogging:
     )
     def test_log_level_follows_status(
         self,
-        results: dict[str, Any],
+        results: PytestRun,
         level: int,
         message: str,
         caplog: pytest.LogCaptureFixture,

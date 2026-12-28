@@ -1,7 +1,6 @@
 """Tests for timeouts and error summaries of PythonToolkit's `test` action."""
 
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -11,10 +10,13 @@ from mcp_tools_py.code_checker_pytest.coverage_store import start_coverage_run
 from mcp_tools_py.code_checker_pytest.verdict import (
     PROBLEMS_HINT,
     XDIST_HINT,
+    FailureKind,
+    PytestRun,
+    RunFailure,
     RunStatus,
-    RunVerdict,
 )
 from mcp_tools_py.toolkit import PythonToolkit
+from tests._pytest_results import make_pytest_results
 from tests.conftest import make_environment_info
 from tests.test_toolkit_test import (
     _GET_ENVIRONMENT_INFO,
@@ -99,17 +101,16 @@ class TestRunTestTimeout:
 _COMMAND = "Command: python -m pytest"
 
 
-def _timeout_results() -> dict[str, Any]:
+def _timeout_results() -> PytestRun:
     message = "Subprocess timed out after 300 seconds."
-    return {
-        "verdict": RunVerdict(RunStatus.ERROR, [message, _COMMAND], 0),
-        "timed_out": True,
-        "error_message": message,
-        "stderr": None,
-    }
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [message, _COMMAND],
+        failure=RunFailure(FailureKind.TIMEOUT, message),
+    )
 
 
-def _run_depth(tmp_path: Path, depth: str, results: dict[str, Any]) -> ActionResult:
+def _run_depth(tmp_path: Path, depth: str, results: PytestRun) -> ActionResult:
     request = ActionRequest(action="test", depth=depth, project_dir=tmp_path, params={})
     with (
         patch(_REGISTERED_MARKERS, return_value=[]),
@@ -171,11 +172,11 @@ class TestRunTestErrorSummaries:
     def test_skipped_is_one_line_with_details_in_raw(self, tmp_path: Path) -> None:
         message = "No Tests Found: Pytest did not find any tests to run."
         problem = f"{message}\nstdout:\ncollected 0 items"
-        results = {
-            "verdict": RunVerdict(RunStatus.ERROR, [problem, _COMMAND], 0),
-            "error_message": message,
-            "stderr": None,
-        }
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [problem, _COMMAND],
+            failure=RunFailure(FailureKind.NO_TESTS, message),
+        )
 
         result = _run_depth(tmp_path, "standard", results)
 
@@ -187,13 +188,15 @@ class TestRunTestErrorSummaries:
 
     def test_exception_error_names_last_stderr_line(self, tmp_path: Path) -> None:
         message = "Usage Error: pytest rejected the arguments"
-        results = {
-            "verdict": RunVerdict(
-                RunStatus.ERROR, [f"{message}\nstderr: ...", _COMMAND], 0
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [f"{message}\nstderr: ...", _COMMAND],
+            failure=RunFailure(
+                FailureKind.ERROR,
+                message,
+                stderr="usage: pytest\nERROR: Unknown marker\n",
             ),
-            "error_message": message,
-            "stderr": "usage: pytest\nERROR: Unknown marker\n",
-        }
+        )
 
         result = _run_depth(tmp_path, "standard", results)
 
@@ -203,9 +206,11 @@ class TestRunTestErrorSummaries:
         assert _COMMAND in result.raw
 
     def test_xdist_problem_keeps_hint_out_of_summary(self, tmp_path: Path) -> None:
-        results = _error_results(3, "INTERNALERROR> boom", [])
-        results["verdict"] = RunVerdict(
-            RunStatus.ERROR, ["Different tests were collected between gw0 and gw1."], 3
+        results = _error_results(
+            3,
+            "INTERNALERROR> boom",
+            [],
+            problem="Different tests were collected between gw0 and gw1.",
         )
 
         result = _run_with(tmp_path, results)
@@ -214,6 +219,32 @@ class TestRunTestErrorSummaries:
         assert result.summary.startswith("pytest: exit code 3 (Internal pytest error)")
         _assert_one_line(result)
         assert XDIST_HINT in result.raw
+
+    def test_no_tests_found_text_in_failure_without_report_is_error(
+        self, tmp_path: Path
+    ) -> None:
+        message = "Usage Error: No Tests Found in conftest.py output"
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [message, _COMMAND],
+            failure=RunFailure(FailureKind.ERROR, message),
+            exit_code=4,
+        )
+
+        result = _run_depth(tmp_path, "standard", results)
+
+        assert result.status == "error"
+        assert result.summary.startswith(f"pytest: {message}")
+
+    def test_no_tests_found_text_in_report_error_is_error(self, tmp_path: Path) -> None:
+        results = _error_results(
+            2, "KeyboardInterrupt", [], problem="pytest.exit: No Tests Found"
+        )
+
+        result = _run_with(tmp_path, results)
+
+        assert result.status == "error"
+        assert result.summary.startswith("pytest: exit code 2")
 
     def test_full_coverage_source_error_is_one_line(self, tmp_path: Path) -> None:
         (tmp_path / "tests").mkdir()

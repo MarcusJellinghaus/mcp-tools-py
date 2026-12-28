@@ -20,6 +20,7 @@ from mcp_tools_py.code_checker_pytest.parsers import parse_pytest_report
 from mcp_tools_py.code_checker_pytest.reporting import DROPPED_NOTICE, XDIST_MARKER
 from mcp_tools_py.code_checker_pytest.verdict import (
     XDIST_HINT,
+    PytestRun,
     RunStatus,
     RunVerdict,
     classify_run,
@@ -110,8 +111,6 @@ def test_format_pytest_result_success(checker_tools: CheckerTools) -> None:
             "collected": 10,
             "duration": 2.3,
         },
-        test_results=None,
-        summary_text="10 passed in 2.30s",
     )
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=True
@@ -131,7 +130,6 @@ def test_format_pytest_result_failure(checker_tools: CheckerTools) -> None:
             "collected": 7,
             "duration": 1.5,
         },
-        test_results=MagicMock(summary=Summary(collected=7, total=7)),
     )
     with patch(
         "mcp_tools_py.checker_tools.create_prompt_for_failed_tests"
@@ -175,13 +173,18 @@ def _passing_report_with_output() -> PytestReport:
     )
 
 
-def _passing_results() -> dict[str, Any]:
-    """Build the results dict of a passing run whose test printed."""
-    return make_pytest_results(
-        summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
-        test_results=_passing_report_with_output(),
-        summary_text="1 passed in 0.10s",
-    )
+_PASSING_SUMMARY = "Collected 1 tests in 0.10 seconds | ✅ Passed: 1"
+_FAILED_SUMMARY = "Collected 2 tests in 1.00 seconds | ✅ Passed: 1 | ❌ Failed: 1"
+
+
+def _passing_results() -> PytestRun:
+    """Build the result of a passing run whose test printed."""
+    return make_pytest_results(report=_passing_report_with_output())
+
+
+def _report_of(run: PytestRun) -> PytestReport:
+    assert run.report is not None
+    return run.report
 
 
 def test_format_pytest_result_success_with_show_output(
@@ -191,7 +194,7 @@ def test_format_pytest_result_success_with_show_output(
     result = checker_tools._format_pytest_result_with_details(
         _passing_results(), show_details=True, show_output=True
     )
-    assert result.startswith("Pytest check completed. 1 passed in 0.10s\n\n")
+    assert result.startswith(f"Pytest check completed. {_PASSING_SUMMARY}\n\n")
     assert "Captured output of passing tests:" in result
     assert "HELLO" in result
 
@@ -203,7 +206,7 @@ def test_format_pytest_result_success_without_show_output(
     result = checker_tools._format_pytest_result_with_details(
         _passing_results(), show_details=True
     )
-    assert result == "Pytest check completed. 1 passed in 0.10s"
+    assert result == f"Pytest check completed. {_PASSING_SUMMARY}"
 
 
 def _mixed_report() -> PytestReport:
@@ -248,14 +251,12 @@ def _mixed_report() -> PytestReport:
     )
 
 
-def _mixed_results(status: RunStatus) -> dict[str, Any]:
+def _mixed_results(status: RunStatus) -> PytestRun:
     """Build FAILED or ERROR results over the mixed report."""
     report = _mixed_report()
     return make_pytest_results(
-        summary={"passed": 1, "failed": 1, "error": 0, "collected": 2},
-        test_results=report,
+        report=report,
         verdict=RunVerdict(status, ["collection error"], report.exitcode),
-        summary_text="1 failed, 1 passed",
     )
 
 
@@ -393,12 +394,7 @@ def test_format_pytest_result_failed_with_collection_errors(
             )
         ]
     )
-    test_results = make_pytest_results(
-        summary={"passed": 1, "failed": 1, "collected": 2},
-        test_results=report,
-        verdict=classify_run(report),
-        summary_text="1 failed, 1 passed",
-    )
+    test_results = make_pytest_results(report=report, verdict=classify_run(report))
     with patch(
         "mcp_tools_py.checker_tools.create_prompt_for_failed_tests"
     ) as mock_prompt:
@@ -406,7 +402,7 @@ def test_format_pytest_result_failed_with_collection_errors(
         result = checker_tools._format_pytest_result_with_details(
             test_results, show_details=True
         )
-    assert result.startswith("1 failed, 1 passed\n\nCollection problems:\n")
+    assert result.startswith(f"{_FAILED_SUMMARY}\n\nCollection problems:\n")
     assert XDIST_HINT in result
     assert result.index(XDIST_HINT) < result.index(
         "Pytest found issues that need attention:"
@@ -419,31 +415,21 @@ def test_format_pytest_result_plain_failed_has_no_collection_block(
 ) -> None:
     """A plain FAILED run does not turn its error_message into a problems block."""
     report = _failed_report()
-    test_results = make_pytest_results(
-        summary={"passed": 1, "failed": 1, "collected": 2},
-        test_results=report,
-        verdict=classify_run(report),
-        summary_text="1 failed, 1 passed",
-    )
+    test_results = make_pytest_results(report=report, verdict=classify_run(report))
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=True
     )
     assert "Collection problems:" not in result
     assert result.startswith(
-        "1 failed, 1 passed\n\nPytest found issues that need attention:"
+        f"{_FAILED_SUMMARY}\n\nPytest found issues that need attention:"
     )
 
 
-def _stopped_results(summary: Summary) -> dict[str, Any]:
+def _stopped_results(summary: Summary) -> PytestRun:
     """Build FAILED results over a report with the given summary."""
     report = _failed_report()
     report.summary = summary
-    return make_pytest_results(
-        summary={"passed": 1, "failed": 1, "collected": summary.collected},
-        test_results=report,
-        verdict=classify_run(report),
-        summary_text="1 failed, 1 passed",
-    )
+    return make_pytest_results(report=report, verdict=classify_run(report))
 
 
 def test_format_pytest_result_failed_leads_with_did_not_run_line(
@@ -455,7 +441,8 @@ def test_format_pytest_result_failed_leads_with_did_not_run_line(
         test_results, show_details=True
     )
     assert result.startswith(
-        "1 failed, 1 passed\n2 of 4 selected tests did not run\n\n"
+        "Collected 4 tests in 1.00 seconds | ✅ Passed: 1 | ❌ Failed: 1\n"
+        "2 of 4 selected tests did not run\n\n"
         "Pytest found issues that need attention:"
     )
 
@@ -471,47 +458,21 @@ def test_format_pytest_result_failed_all_ran_has_no_did_not_run_line(
     assert "did not run" not in result
 
 
-def test_format_pytest_result_failed_without_report(
-    checker_tools: CheckerTools,
-) -> None:
-    """Without a report, FAILED gives the short failure line."""
-    test_results = make_pytest_results(
-        RunStatus.FAILED,
-        summary={"passed": 1, "failed": 1, "collected": 2},
-        test_results=None,
-        summary_text="1 failed, 1 passed",
-    )
-    result = checker_tools._format_pytest_result_with_details(
-        test_results, show_details=True
-    )
-    assert result == "Pytest found failures. 1 failed, 1 passed"
-    assert "completed" not in result
-
-
 def test_format_pytest_result_failed_show_details_false(
     checker_tools: CheckerTools,
 ) -> None:
-    """show_details=False gives the same short line as a missing report."""
-    test_results = make_pytest_results(
-        RunStatus.FAILED,
-        summary={"passed": 1, "failed": 1, "collected": 2},
-        test_results=_failed_report(),
-        summary_text="1 failed, 1 passed",
-    )
+    """show_details=False gives the short failure line."""
+    test_results = make_pytest_results(RunStatus.FAILED, report=_failed_report())
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=False
     )
-    assert result == "Pytest found failures. 1 failed, 1 passed"
+    assert result == f"Pytest found failures. {_FAILED_SUMMARY}"
+    assert "completed" not in result
 
 
 def test_format_pytest_result_suspicious(checker_tools: CheckerTools) -> None:
     """SUSPICIOUS is reported as not verified, never completed."""
-    test_results = make_pytest_results(
-        RunStatus.SUSPICIOUS,
-        summary={"collected": 5},
-        test_results=None,
-        summary_text="Collected 5 tests",
-    )
+    test_results = make_pytest_results(RunStatus.SUSPICIOUS, summary={"collected": 5})
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=True
     )
@@ -540,11 +501,7 @@ def test_format_pytest_result_suspicious_collect_only(
             )
         ],
     )
-    test_results = make_pytest_results(
-        RunStatus.SUSPICIOUS,
-        summary={"collected": 4, "deselected": 3},
-        test_results=report,
-    )
+    test_results = make_pytest_results(RunStatus.SUSPICIOUS, report=report)
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=True, collect_only=True
     )
@@ -558,9 +515,7 @@ def test_format_pytest_result_suspicious_subtracts_deselected(
 ) -> None:
     """Without collect_only, SUSPICIOUS counts only the selected tests."""
     test_results = make_pytest_results(
-        RunStatus.SUSPICIOUS,
-        summary={"collected": 4, "deselected": 3},
-        test_results=None,
+        RunStatus.SUSPICIOUS, summary={"collected": 4, "deselected": 3}
     )
     result = checker_tools._format_pytest_result_with_details(
         test_results, show_details=True
@@ -569,7 +524,7 @@ def test_format_pytest_result_suspicious_subtracts_deselected(
     assert "Not verified" in result
 
 
-def _error_results() -> dict[str, Any]:
+def _error_results() -> PytestRun:
     report = PytestReport(
         created=0.0,
         duration=1.0,
@@ -579,20 +534,14 @@ def _error_results() -> dict[str, Any]:
         summary=Summary(collected=5, total=5, passed=5),
     )
     return make_pytest_results(
-        summary={"passed": 5, "collected": 5},
-        test_results=report,
+        report=report,
         verdict=RunVerdict(RunStatus.ERROR, ["something broke"], 1),
     )
 
 
-def _failed_results() -> dict[str, Any]:
+def _failed_results() -> PytestRun:
     report = _failed_report()
-    return make_pytest_results(
-        summary={"passed": 1, "failed": 1, "collected": 2},
-        test_results=report,
-        verdict=classify_run(report),
-        summary_text="1 failed, 1 passed",
-    )
+    return make_pytest_results(report=report, verdict=classify_run(report))
 
 
 @pytest.mark.parametrize("build", [_failed_results, _error_results])
@@ -620,8 +569,7 @@ def test_format_pytest_result_error_with_report(checker_tools: CheckerTools) -> 
         summary=Summary(collected=5, total=5, passed=5),
     )
     test_results = make_pytest_results(
-        summary={"passed": 5, "collected": 5},
-        test_results=report,
+        report=report,
         verdict=RunVerdict(RunStatus.ERROR, ["something broke"], 1),
     )
     result = checker_tools._format_pytest_result_with_details(
@@ -639,7 +587,6 @@ def test_format_pytest_result_unknown_status_fails_closed(
     """An unrecognised status renders the error text, never completed."""
     test_results = make_pytest_results(
         summary={"passed": 3, "collected": 3},
-        test_results=None,
         verdict=MagicMock(status="bogus", problems=["x"], exit_code=1),
     )
     result = checker_tools._format_pytest_result_with_details(
@@ -663,11 +610,11 @@ def test_format_pytest_result_passed_appends_warnings_count(
 ) -> None:
     """PASSED appends the warnings count to the summary line."""
     results = _passing_results()
-    _with_warnings(results["test_results"])
+    _with_warnings(_report_of(results))
     result = checker_tools._format_pytest_result_with_details(
         results, show_details=True
     )
-    assert result == f"Pytest check completed. 1 passed in 0.10s{_WARNINGS}"
+    assert result == f"Pytest check completed. {_PASSING_SUMMARY}{_WARNINGS}"
 
 
 @pytest.mark.parametrize("show_details", [True, False])
@@ -676,11 +623,11 @@ def test_format_pytest_result_failed_appends_warnings_count(
 ) -> None:
     """FAILED appends the warnings count to the summary text, with or without details."""
     results = _failed_results()
-    _with_warnings(results["test_results"])
+    _with_warnings(_report_of(results))
     result = checker_tools._format_pytest_result_with_details(
         results, show_details=show_details
     )
-    assert result.splitlines()[0].endswith(f"1 failed, 1 passed{_WARNINGS}")
+    assert result.splitlines()[0].endswith(f"{_FAILED_SUMMARY}{_WARNINGS}")
 
 
 def test_format_pytest_result_error_appends_warnings_count(
@@ -688,7 +635,7 @@ def test_format_pytest_result_error_appends_warnings_count(
 ) -> None:
     """ERROR with a report shows the count on its summary line."""
     results = _error_results()
-    _with_warnings(results["test_results"])
+    _with_warnings(_report_of(results))
     result = checker_tools._format_pytest_result_with_details(
         results, show_details=True
     )
@@ -709,9 +656,7 @@ def test_format_pytest_result_suspicious_has_no_warnings_count(
             summary=Summary(collected=5, total=0),
         )
     )
-    results = make_pytest_results(
-        RunStatus.SUSPICIOUS, summary={"collected": 5}, test_results=report
-    )
+    results = make_pytest_results(RunStatus.SUSPICIOUS, report=report)
     result = checker_tools._format_pytest_result_with_details(
         results, show_details=True
     )

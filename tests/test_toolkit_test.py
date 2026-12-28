@@ -15,7 +15,14 @@ from mcp_tools_py.code_checker_pytest.models import (
     Test,
 )
 from mcp_tools_py.code_checker_pytest.reporting import group_failed_collectors
-from mcp_tools_py.code_checker_pytest.verdict import XDIST_HINT, RunStatus, RunVerdict
+from mcp_tools_py.code_checker_pytest.verdict import (
+    XDIST_HINT,
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+    RunVerdict,
+)
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS, PythonToolkit
 from mcp_tools_py.utils.environment_info import EnvironmentInfo
 from tests._pytest_results import make_pytest_results
@@ -186,7 +193,7 @@ def _report(
     )
 
 
-def _run_with(tmp_path: Path, results: dict[str, Any]) -> ActionResult:
+def _run_with(tmp_path: Path, results: PytestRun) -> ActionResult:
     request = ActionRequest(
         action="test", depth="standard", project_dir=tmp_path, params={}
     )
@@ -200,11 +207,7 @@ class TestRunTestUnattended:
     def test_unattended_passes_markers_and_strict_markers_off(
         self, tmp_path: Path
     ) -> None:
-        results = make_pytest_results(
-            RunStatus.PASSED,
-            test_results=_report(1, passed=1),
-            summary_text="Collected 1 tests in 0.0 seconds",
-        )
+        results = make_pytest_results(RunStatus.PASSED, report=_report(1, passed=1))
         request = ActionRequest(
             action="test", depth="unattended", project_dir=tmp_path, params={}
         )
@@ -241,12 +244,8 @@ class TestRunTestUnattended:
         assert result.status == "ok"
 
 
-def _passed_results() -> dict[str, Any]:
-    return make_pytest_results(
-        RunStatus.PASSED,
-        test_results=_report(1, passed=1),
-        summary_text="Collected 1 tests in 0.0 seconds",
-    )
+def _passed_results(**fields: Any) -> PytestRun:
+    return make_pytest_results(RunStatus.PASSED, report=_report(1, passed=1), **fields)
 
 
 class TestRunTestPreflight:
@@ -319,8 +318,7 @@ class TestRunTestVerdictMapping:
         results = make_pytest_results(
             RunStatus.ERROR,
             ["worker crashed"],
-            test_results=_report(3, passed=3),
-            summary_text="Collected 3 tests in 0.0 seconds",
+            report=_report(3, passed=3),
         )
 
         result = _run_with(tmp_path, results)
@@ -332,7 +330,11 @@ class TestRunTestVerdictMapping:
 
     def test_error_no_tests_found_is_skipped(self, tmp_path: Path) -> None:
         problem = "No Tests Found: pytest did not collect any tests"
-        results = make_pytest_results(RunStatus.ERROR, [problem])
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [problem],
+            failure=RunFailure(FailureKind.NO_TESTS, problem),
+        )
 
         result = _run_with(tmp_path, results)
 
@@ -342,11 +344,7 @@ class TestRunTestVerdictMapping:
         assert "reported an error" not in result.summary
 
     def test_suspicious_is_ok_not_verified(self, tmp_path: Path) -> None:
-        results = make_pytest_results(
-            RunStatus.SUSPICIOUS,
-            test_results=_report(5),
-            summary_text="Collected 5 tests in 0.0 seconds",
-        )
+        results = make_pytest_results(RunStatus.SUSPICIOUS, report=_report(5))
 
         result = _run_with(tmp_path, results)
 
@@ -356,11 +354,7 @@ class TestRunTestVerdictMapping:
     def test_suspicious_counts_selected_tests(self, tmp_path: Path) -> None:
         report = _report(4)
         report.summary.deselected = 3
-        results = make_pytest_results(
-            RunStatus.SUSPICIOUS,
-            test_results=report,
-            summary_text="",
-        )
+        results = make_pytest_results(RunStatus.SUSPICIOUS, report=report)
 
         result = _run_with(tmp_path, results)
 
@@ -373,16 +367,14 @@ class TestRunTestVerdictMapping:
             nodeid="tests/test_a.py::test_x", lineno=1, keywords=[], outcome="failed"
         )
         results = make_pytest_results(
-            RunStatus.FAILED,
-            test_results=_report(1, failed=1, tests=[failing]),
-            summary_text="Collected 1 tests in 0.0 seconds",
+            RunStatus.FAILED, report=_report(1, failed=1, tests=[failing])
         )
 
         result = _run_with(tmp_path, results)
 
         assert result.status == "findings"
         assert [f.key for f in result.findings] == ["tests/test_a.py::test_x"]
-        assert result.summary == "Collected 1 tests in 0.0 seconds"
+        assert result.summary == "Collected 1 tests in 0.00 seconds | ❌ Failed: 1"
 
     def test_failed_with_failing_test_and_collectors_shows_both(
         self, tmp_path: Path
@@ -401,13 +393,8 @@ class TestRunTestVerdictMapping:
             ],
         )
         grouped = group_failed_collectors(report)
-        summary_text = "Collected 2 tests in 0.0 seconds"
-        results = make_pytest_results(
-            RunStatus.FAILED,
-            grouped,
-            test_results=report,
-            summary_text=summary_text,
-        )
+        summary_text = "Collected 2 tests in 0.00 seconds | ❌ Failed: 1"
+        results = make_pytest_results(RunStatus.FAILED, grouped, report=report)
 
         result = _run_with(tmp_path, results)
 
@@ -429,12 +416,11 @@ class TestRunTestVerdictMapping:
             result=[],
             longrepr="ImportError: no module named 'missing'",
         )
-        summary_text = "Collected 0 tests in 0.0 seconds"
+        summary_text = "Collected 0 tests in 0.00 seconds"
         results = make_pytest_results(
             RunStatus.FAILED,
             ["ImportError: no module named 'missing'"],
-            test_results=_report(0, collectors=[collector]),
-            summary_text=summary_text,
+            report=_report(0, collectors=[collector]),
         )
 
         result = _run_with(tmp_path, results)
@@ -457,8 +443,7 @@ class TestRunTestVerdictMapping:
         results = make_pytest_results(
             RunStatus.FAILED,
             [problem],
-            test_results=_report(0, collectors=[collector]),
-            summary_text="Collected 0 tests in 0.0 seconds",
+            report=_report(0, collectors=[collector]),
         )
 
         result = _run_with(tmp_path, results)
@@ -471,24 +456,19 @@ class TestRunTestVerdictMapping:
         results = make_pytest_results(
             RunStatus.FAILED,
             ["some problem"],
-            test_results=_report(0),
-            summary_text="Collected 0 tests in 0.0 seconds",
+            report=_report(0),
         )
 
         result = _run_with(tmp_path, results)
 
         assert result.status == "error"
         assert result.summary == (
-            "pytest: Collected 0 tests in 0.0 seconds - some problem"
+            "pytest: Collected 0 tests in 0.00 seconds - some problem"
         )
-        assert result.raw == "Collected 0 tests in 0.0 seconds\n\nsome problem"
+        assert result.raw == "Collected 0 tests in 0.00 seconds\n\nsome problem"
 
     def test_passed_is_ok(self, tmp_path: Path) -> None:
-        results = make_pytest_results(
-            RunStatus.PASSED,
-            test_results=_report(2, passed=2),
-            summary_text="Collected 2 tests in 0.0 seconds",
-        )
+        results = make_pytest_results(RunStatus.PASSED, report=_report(2, passed=2))
 
         result = _run_with(tmp_path, results)
 
@@ -500,11 +480,13 @@ class TestRunTestPathsNote:
     """The test_paths_note of the result leads the summary of every return."""
 
     def test_skipped(self, tmp_path: Path) -> None:
-        results = {
-            **_error_results(5, "", []),
-            "verdict": RunVerdict(RunStatus.ERROR, ["No Tests Found: none"], 5),
-            "test_paths_note": "NOTE",
-        }
+        problem = "No Tests Found: none"
+        results = make_pytest_results(
+            RunStatus.ERROR,
+            [problem],
+            failure=RunFailure(FailureKind.NO_TESTS, problem),
+            test_paths_note="NOTE",
+        )
 
         result = _run_with(tmp_path, results)
 
@@ -512,10 +494,7 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_error(self, tmp_path: Path) -> None:
-        results = {
-            **_error_results(3, "INTERNALERROR> boom", []),
-            "test_paths_note": "NOTE",
-        }
+        results = _error_results(3, "INTERNALERROR> boom", [], test_paths_note="NOTE")
 
         result = _run_with(tmp_path, results)
 
@@ -523,10 +502,9 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_failed_without_findings(self, tmp_path: Path) -> None:
-        results = {
-            **_failed_results([_collector("tests/test_x.py", outcome="passed")]),
-            "test_paths_note": "NOTE",
-        }
+        results = _failed_results(
+            [_collector("tests/test_x.py", outcome="passed")], test_paths_note="NOTE"
+        )
 
         result = _run_with(tmp_path, results)
 
@@ -534,7 +512,7 @@ class TestRunTestPathsNote:
         assert result.summary.endswith("; NOTE")
 
     def test_passed(self, tmp_path: Path) -> None:
-        results = {**_passed_results(), "test_paths_note": "NOTE"}
+        results = _passed_results(test_paths_note="NOTE")
 
         result = _run_with(tmp_path, results)
 
@@ -549,8 +527,12 @@ def _collector(
 
 
 def _error_results(
-    exit_code: int, output: str, collectors: list[Collector]
-) -> dict[str, Any]:
+    exit_code: int,
+    output: str,
+    collectors: list[Collector],
+    problem: str = "problem",
+    **fields: Any,
+) -> PytestRun:
     report = _report(0, collectors=collectors)
     report.error_context = ErrorContext(
         exit_code=exit_code,
@@ -558,19 +540,21 @@ def _error_results(
         error_message=output,
         suggestion="",
     )
-    return {
-        "verdict": RunVerdict(RunStatus.ERROR, ["problem"], exit_code),
-        "summary_text": "Collected 0 tests in 0.0 seconds",
-        "test_results": report,
-    }
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [problem],
+        verdict=RunVerdict(RunStatus.ERROR, [problem], exit_code),
+        report=report,
+        **fields,
+    )
 
 
-def _failed_results(collectors: list[Collector]) -> dict[str, Any]:
+def _failed_results(collectors: list[Collector], **fields: Any) -> PytestRun:
     return make_pytest_results(
         RunStatus.FAILED,
         ["problem"],
-        test_results=_report(0, collectors=collectors),
-        summary_text="Collected 0 tests in 0.0 seconds",
+        report=_report(0, collectors=collectors),
+        **fields,
     )
 
 

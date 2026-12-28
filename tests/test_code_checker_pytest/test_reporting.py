@@ -78,8 +78,7 @@ class TestReporting:
         # Create test results dict that server expects
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         # Run with show_details=True
@@ -144,8 +143,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -198,8 +196,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         # Test with show_details=True (which would add -s automatically)
@@ -252,8 +249,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         # Both verbosity and show_details should work together
@@ -285,8 +281,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -294,7 +289,7 @@ class TestReporting:
         )
 
         # Should handle empty results gracefully
-        assert "All 0 tests passed successfully" in result
+        assert result == "Pytest check completed. Collected 0 tests in 0.00 seconds"
 
     def test_all_tests_pass_with_show_details(self, temp_project_dir: Path) -> None:
         """Test edge case: all tests pass with show_details=True."""
@@ -318,8 +313,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -327,7 +321,9 @@ class TestReporting:
         )
 
         # Should show success message
-        assert "All 3 tests passed successfully" in result
+        assert result == (
+            "Pytest check completed. Collected 3 tests in 0.05 seconds | ✅ Passed: 3"
+        )
 
     def test_collection_errors_with_show_details(self, temp_project_dir: Path) -> None:
         """Test collection errors with show_details=True."""
@@ -369,8 +365,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -422,8 +417,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         result = CheckerTools(server.context)._format_pytest_result_with_details(
@@ -477,8 +471,7 @@ class TestReporting:
 
         test_results = make_pytest_results(
             classify_run(pytest_report).status,
-            summary=json_report["summary"],
-            test_results=pytest_report,
+            report=pytest_report,
         )
 
         # Run several formatting operations

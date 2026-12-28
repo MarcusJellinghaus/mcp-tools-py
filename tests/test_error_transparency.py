@@ -10,6 +10,7 @@ import pytest
 from mcp_tools_py.code_checker_mypy.runners import run_mypy_check
 from mcp_tools_py.code_checker_pylint.runners import get_pylint_results
 from mcp_tools_py.code_checker_pytest.runners import run_tests
+from mcp_tools_py.code_checker_pytest.verdict import FailureKind
 from mcp_tools_py.utils.subprocess_runner import (
     MAX_STDERR_IN_ERROR,
     check_tool_missing_error,
@@ -78,10 +79,13 @@ class TestPytestNoModuleDetection:
             return_code=1,
             stderr="No module named pytest",
         )
-        with pytest.raises(RuntimeError, match="pytest is not installed"):
-            run_tests(
-                project_dir=".", test_folder="tests", python_executable=sys.executable
-            )
+        run = run_tests(
+            project_dir=".", test_folder="tests", python_executable=sys.executable
+        )
+
+        assert run.failure is not None
+        assert run.failure.kind is FailureKind.ERROR
+        assert "pytest is not installed" in run.failure.message
 
     @patch("mcp_tools_py.code_checker_pytest.runners.execute_command")
     def test_stderr_surfaced_on_generic_failure(self, mock_exec: Any) -> None:
@@ -89,10 +93,13 @@ class TestPytestNoModuleDetection:
             return_code=1,
             stderr="some unexpected error from subprocess",
         )
-        with pytest.raises(RuntimeError, match="some unexpected error"):
-            run_tests(
-                project_dir=".", test_folder="tests", python_executable=sys.executable
-            )
+        run = run_tests(
+            project_dir=".", test_folder="tests", python_executable=sys.executable
+        )
+
+        assert run.failure is not None
+        assert run.failure.kind is FailureKind.ERROR
+        assert "some unexpected error" in run.verdict.problems[0]
 
 
 # ---------------------------------------------------------------------------

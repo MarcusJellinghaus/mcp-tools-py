@@ -5,15 +5,18 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from mcp_tools_py.code_checker_pytest import (
     PytestReport,
     check_code_with_pytest,
     run_tests,
 )
 from mcp_tools_py.code_checker_pytest.models import Summary
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunStatus,
+    classify_run,
+)
 
 
 def _write_testpaths(project: Path, testpaths: str) -> None:
@@ -40,9 +43,9 @@ def _command_of(mock_execute: MagicMock) -> list[str]:
     return command
 
 
-def _passed_report() -> PytestReport:
-    """A report of one passed test."""
-    return PytestReport(
+def _passed_run() -> PytestRun:
+    """The run_tests result of one passed test."""
+    report = PytestReport(
         created=0.0,
         duration=0.1,
         exitcode=0,
@@ -50,6 +53,7 @@ def _passed_report() -> PytestReport:
         environment={},
         summary=Summary(collected=1, total=1, passed=1),
     )
+    return PytestRun(classify_run(report), 0, report=report)
 
 
 class TestRunTestsNone:
@@ -65,9 +69,10 @@ class TestRunTestsNone:
         (tmp_path / "integration").mkdir()
         mock_execute.return_value = _no_tests_result()
 
-        with pytest.raises(ValueError, match="No Tests Found"):
-            run_tests(str(tmp_path), None, python_executable=sys.executable)
+        run = run_tests(str(tmp_path), None, python_executable=sys.executable)
 
+        assert run.failure is not None
+        assert run.failure.kind is FailureKind.NO_TESTS
         command = _command_of(mock_execute)
         assert os.path.join(str(tmp_path), "tests") in command
         assert os.path.join(str(tmp_path), "integration") in command
@@ -82,14 +87,15 @@ class TestRunTestsNone:
         (tmp_path / "integration").mkdir()
         mock_execute.return_value = _no_tests_result()
 
-        with pytest.raises(ValueError, match="No Tests Found"):
-            run_tests(
-                str(tmp_path),
-                None,
-                python_executable=sys.executable,
-                skip_default_test_folder=True,
-            )
+        run = run_tests(
+            str(tmp_path),
+            None,
+            python_executable=sys.executable,
+            skip_default_test_folder=True,
+        )
 
+        assert run.failure is not None
+        assert run.failure.kind is FailureKind.NO_TESTS
         command = _command_of(mock_execute)
         assert os.path.join(str(tmp_path), "tests") not in command
         assert os.path.join(str(tmp_path), "integration") not in command
@@ -104,14 +110,15 @@ class TestCheckCodeWithPytestNote:
     ) -> None:
         """A missing testpaths entry is named in the note of a passing run."""
         _write_testpaths(tmp_path, '["nope"]')
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, test_folder=None
         )
 
-        assert result["verdict"].status is RunStatus.PASSED
-        assert "nope" in result["test_paths_note"]
+        assert result.verdict.status is RunStatus.PASSED
+        assert result.test_paths_note is not None
+        assert "nope" in result.test_paths_note
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_note_survives_an_error(
@@ -125,8 +132,9 @@ class TestCheckCodeWithPytestNote:
             str(tmp_path), python_executable=sys.executable, test_folder=None
         )
 
-        assert result["verdict"].status is RunStatus.ERROR
-        assert "nope" in result["test_paths_note"]
+        assert result.verdict.status is RunStatus.ERROR
+        assert result.test_paths_note is not None
+        assert "nope" in result.test_paths_note
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_skip_default_test_folder_has_no_note(
@@ -134,7 +142,7 @@ class TestCheckCodeWithPytestNote:
     ) -> None:
         """Paths from the caller mean testpaths isn't read, so no note."""
         _write_testpaths(tmp_path, '["nope"]')
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path),
@@ -143,7 +151,7 @@ class TestCheckCodeWithPytestNote:
             skip_default_test_folder=True,
         )
 
-        assert result["test_paths_note"] is None
+        assert result.test_paths_note is None
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_note_names_pytest_ini(
@@ -152,13 +160,14 @@ class TestCheckCodeWithPytestNote:
         """A pytest.ini that pytest reads is named in the note."""
         (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
         (tmp_path / "tests").mkdir()
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, test_folder=None
         )
 
-        assert "pytest.ini" in result["test_paths_note"]
+        assert result.test_paths_note is not None
+        assert "pytest.ini" in result.test_paths_note
 
     def test_invalid_pyproject_is_an_error(self, tmp_path: Path) -> None:
         """Invalid TOML gives an ERROR verdict naming it."""
@@ -168,8 +177,8 @@ class TestCheckCodeWithPytestNote:
             str(tmp_path), python_executable=sys.executable, test_folder=None
         )
 
-        assert result["verdict"].status is RunStatus.ERROR
-        assert any("Invalid pyproject.toml" in p for p in result["verdict"].problems)
+        assert result.verdict.status is RunStatus.ERROR
+        assert any("Invalid pyproject.toml" in p for p in result.verdict.problems)
 
 
 class TestExplicitPathConfigNote:
@@ -187,14 +196,15 @@ class TestExplicitPathConfigNote:
     ) -> None:
         """test_folder skips the fallback but still names pytest.ini."""
         self._ini_project(tmp_path)
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, test_folder="tests"
         )
 
-        assert "pytest.ini" in result["test_paths_note"]
-        assert "Running 'tests'" not in result["test_paths_note"]
+        assert result.test_paths_note is not None
+        assert "pytest.ini" in result.test_paths_note
+        assert "Running 'tests'" not in result.test_paths_note
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_extra_args_paths_name_pytest_ini(
@@ -202,7 +212,7 @@ class TestExplicitPathConfigNote:
     ) -> None:
         """Test paths in extra_args still name pytest.ini."""
         self._ini_project(tmp_path)
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path),
@@ -212,8 +222,9 @@ class TestExplicitPathConfigNote:
             skip_default_test_folder=True,
         )
 
-        assert "pytest.ini" in result["test_paths_note"]
-        assert "Running 'tests'" not in result["test_paths_note"]
+        assert result.test_paths_note is not None
+        assert "pytest.ini" in result.test_paths_note
+        assert "Running 'tests'" not in result.test_paths_note
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_pyproject_only_has_no_note(
@@ -222,13 +233,13 @@ class TestExplicitPathConfigNote:
         """A config pytest and mcp-tools-py both read gives no note."""
         _write_testpaths(tmp_path, '["tests"]')
         (tmp_path / "tests").mkdir()
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, test_folder="tests"
         )
 
-        assert result["test_paths_note"] is None
+        assert result.test_paths_note is None
 
     @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
     def test_invalid_pyproject_is_not_an_error(
@@ -237,11 +248,11 @@ class TestExplicitPathConfigNote:
         """An unreadable config doesn't turn an explicit-path run into an error."""
         (tmp_path / "pyproject.toml").write_text("invalid {{{{", encoding="utf-8")
         (tmp_path / "tests").mkdir()
-        mock_run_tests.return_value = _passed_report()
+        mock_run_tests.return_value = _passed_run()
 
         result = check_code_with_pytest(
             str(tmp_path), python_executable=sys.executable, test_folder="tests"
         )
 
-        assert result["test_paths_note"] is None
-        assert result["verdict"].status is RunStatus.PASSED
+        assert result.test_paths_note is None
+        assert result.verdict.status is RunStatus.PASSED

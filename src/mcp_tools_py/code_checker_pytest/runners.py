@@ -4,7 +4,7 @@ import logging
 import os
 import shutil
 import tempfile
-from typing import Any
+from dataclasses import replace
 
 from mcp_tools_py.code_checker_pytest.models import PytestReport
 from mcp_tools_py.code_checker_pytest.parsers import parse_pytest_report
@@ -12,9 +12,11 @@ from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     effective_config,
 )
-from mcp_tools_py.code_checker_pytest.reporting import get_test_summary
 from mcp_tools_py.code_checker_pytest.utils import create_error_context, read_file
 from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
     RunStatus,
     RunVerdict,
     classify_run,
@@ -25,6 +27,7 @@ from mcp_tools_py.utils.project_config import (
     resolve_test_paths,
 )
 from mcp_tools_py.utils.subprocess_runner import (
+    CommandResult,
     check_tool_missing_error,
     execute_command,
     truncate_stderr,
@@ -54,17 +57,6 @@ def _build_error_detail(output: str, error_output: str) -> str:
 
 
 logger = logging.getLogger(__name__)
-
-# Attributes run_tests sets on an exception it re-raises: the command, for the
-# error reply; pytest's exit code; pytest's ERROR: line for a -m problem; the
-# parsed report of an exit-5 run, for its skip block; the " stderr: … stdout: …"
-# detail appended to the message, so callers can strip it; the full stderr.
-_COMMAND_ATTR = "pytest_command"
-_EXIT_CODE_ATTR = "pytest_exit_code"
-_MARKER_ERROR_ATTR = "pytest_marker_error"
-_SKIP_REPORT_ATTR = "pytest_skip_report"
-_DETAIL_ATTR = "pytest_detail"
-_STDERR_ATTR = "pytest_stderr"
 
 # pytest's usage-error messages for a bad -m expression
 MARKER_ERRORS = (
@@ -107,36 +99,311 @@ def _read_report(path: str) -> PytestReport | None:
         return None
 
 
-class ProcessResult:
-    """Adapter class that mimics subprocess.CompletedProcess interface.
+def _build_command(
+    project_dir: str,
+    test_folder: str | None,
+    python_executable: str,
+    markers: list[str] | None,
+    verbosity: int,
+    extra_args: list[str] | None,
+    report_file_arg: str,
+    skip_default_test_folder: bool,
+) -> list[str]:
+    """Build the pytest command line.
 
-    This class serves as a bridge between our custom CommandResult from
-    subprocess_runner and the standard subprocess.CompletedProcess interface
-    that the rest of the pytest runner code expects.
+    Args:
+        project_dir: The project directory, passed as `--rootdir`.
+        test_folder: The test folder relative to `project_dir`, or None to
+            resolve it from the pytest config.
+        python_executable: The interpreter that runs pytest.
+        markers: Marker expressions, joined with " and ".
+        verbosity: The pytest verbosity level (0-3).
+        extra_args: Arguments appended last.
+        report_file_arg: The `--json-report-file=...` argument.
+        skip_default_test_folder: When True, add no test paths (the caller
+            passes them in `extra_args`).
 
-    Why this is needed:
-    - The subprocess_runner module returns CommandResult objects with enhanced
-      functionality (timeout handling, STDIO isolation for Python commands, etc.)
-    - The pytest parsing and reporting code expects objects with the
-      subprocess.CompletedProcess interface (returncode, stdout, stderr attributes)
-    - This adapter allows us to use the enhanced subprocess_runner while maintaining
-      compatibility with existing code that expects the standard interface
-
-    Attributes:
-        returncode: The exit code of the process (0 indicates success)
-        stdout: The captured standard output as a string
-        stderr: The captured standard error as a string
-
-    Note:
-        This class is internal to the pytest runner module and should not be
-        used elsewhere. If other modules need similar functionality, consider
-        creating a shared adapter in the utils package.
+    Returns:
+        The command as a list of arguments.
     """
+    command = [
+        python_executable,
+        "-m",
+        "pytest",
+    ]
 
-    def __init__(self, returncode: int, stdout: str, stderr: str) -> None:
-        self.returncode = returncode
-        self.stdout = stdout
-        self.stderr = stderr
+    # Add verbosity flags based on level
+    if verbosity > 0:
+        verbosity_flag = "-" + "v" * min(verbosity, 3)  # -v, -vv, or -vvv
+        command.append(verbosity_flag)
+
+    # Add markers if provided
+    if markers and len(markers) > 0:
+        if len(markers) == 1:
+            command.extend(["-m", markers[0]])
+        else:
+            # Combine multiple markers with "and"
+            command.extend(["-m", " and ".join(markers)])
+
+    # Add rootdir and json-report options
+    command.extend(
+        [
+            "--rootdir",
+            project_dir,
+            "--json-report",
+            report_file_arg,
+        ]
+    )
+
+    # Add the test folder path (unless caller provides explicit paths)
+    # before extra_args, so a trailing option can't take it as a value
+    if not skip_default_test_folder:
+        paths, _ = resolve_test_paths(project_dir, test_folder)
+        command.extend(os.path.join(project_dir, path) for path in paths)
+
+    # Add any extra arguments
+    if extra_args:
+        command.extend(extra_args)
+
+    return command
+
+
+def _build_env(env_vars: dict[str, str] | None, venv_bin: str | None) -> dict[str, str]:
+    """Build the additive environment of the pytest subprocess.
+
+    prepare_env() in subprocess_runner handles the base environment
+    (os.environ copy + Python isolation).
+
+    Args:
+        env_vars: Variables set for the subprocess.
+        venv_bin: The bin/Scripts directory prepended to PATH, or None.
+
+    Returns:
+        `env_vars` plus `PYTEST_SUBPROCESS_DEPTH` and, with `venv_bin`, `PATH`.
+    """
+    env: dict[str, str] = {}
+    if env_vars:
+        env.update(env_vars)
+
+    # Add subprocess depth tracking to prevent infinite recursion
+    current_depth = int(os.environ.get("PYTEST_SUBPROCESS_DEPTH", "0"))
+    env["PYTEST_SUBPROCESS_DEPTH"] = str(current_depth + 1)
+
+    # Prepend the interpreter's bin/Scripts directory so tests find its
+    # console scripts
+    if venv_bin:
+        env["PATH"] = f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    return env
+
+
+def _failed(
+    kind: FailureKind,
+    message: str,
+    detail: str,
+    *,
+    command: list[str],
+    shown_command: str,
+    project_dir: str,
+    exit_code: int | None = None,
+    stderr: str | None = None,
+    marker_error: str | None = None,
+    skip_report: PytestReport | None = None,
+) -> PytestRun:
+    """Build the result of a run that produced no usable report.
+
+    Logs the error and the warning record, except for a run without tests
+    (exit 5), which is not an error: callers report it.
+
+    Args:
+        kind: The failure kind.
+        message: The failure message, without `detail`.
+        detail: The " stderr: … stdout: …" snippet appended to the problem.
+        command: The full command, logged.
+        shown_command: The command as shown in the reply.
+        project_dir: The project directory, logged.
+        exit_code: pytest's exit code, None without one.
+        stderr: pytest's full stderr.
+        marker_error: pytest's ERROR: line for a bad -m expression.
+        skip_report: The parsed report of an exit-5 run.
+
+    Returns:
+        A PytestRun with an ERROR verdict and `failure` set.
+    """
+    if kind is not FailureKind.NO_TESTS:
+        command_line = " ".join(command)
+        logger.error(
+            "Pytest execution failed",
+            extra={
+                "error": message + detail,
+                "error_type": kind.value,
+                "project_dir": project_dir,
+                "command": command_line,
+            },
+        )
+        logger.warning(
+            "Error during pytest execution: folder=%s command=%s",
+            project_dir,
+            command_line,
+        )
+    verdict = RunVerdict(
+        RunStatus.ERROR, [message + detail, f"Command: {shown_command}"], 0
+    )
+    failure = RunFailure(kind, message, stderr or None, marker_error, skip_report)
+    return PytestRun(verdict, exit_code, failure=failure)
+
+
+def _interpret(
+    result: CommandResult,
+    command: list[str],
+    shown_command: str,
+    report_file: str,
+    project_dir: str,
+    python_executable: str,
+    timeout_seconds: int,
+) -> PytestRun:
+    """Turn the finished pytest subprocess into a PytestRun.
+
+    Args:
+        result: The subprocess result.
+        command: The full command that ran.
+        shown_command: The command as shown in the reply.
+        report_file: The pytest-json-report file.
+        project_dir: The project directory.
+        python_executable: The interpreter that ran pytest.
+        timeout_seconds: The timeout the run had.
+
+    Returns:
+        The run with its report, or with the failure that prevented one.
+    """
+    logger.debug("Command completed with return code: %s", result.return_code)
+    detail = _build_error_detail(result.stdout, result.stderr)
+    stderr = result.stderr or ""
+    code = result.return_code
+
+    def failed(
+        kind: FailureKind,
+        message: str,
+        detail: str,
+        exit_code: int | None = code,
+        marker_error: str | None = None,
+        skip_report: PytestReport | None = None,
+    ) -> PytestRun:
+        return _failed(
+            kind,
+            message,
+            detail,
+            command=command,
+            shown_command=shown_command,
+            project_dir=project_dir,
+            exit_code=exit_code,
+            stderr=stderr,
+            marker_error=marker_error,
+            skip_report=skip_report,
+        )
+
+    # A timeout also sets execution_error, so it must be checked first.
+    if result.timed_out:
+        logger.warning(
+            "Command timed out after %s seconds: %s",
+            timeout_seconds,
+            " ".join(command),
+        )
+        return failed(
+            FailureKind.TIMEOUT,
+            f"Subprocess timed out after {timeout_seconds} seconds.",
+            detail,
+            exit_code=None,
+        )
+    if result.execution_error:
+        return failed(FailureKind.ERROR, result.execution_error, detail, None)
+
+    output = result.stdout
+    combined_output = f"{output}\n{stderr}"
+    logger.debug(output)
+
+    if code == 5:
+        # Read now: run_tests deletes the temporary directory afterwards.
+        return failed(
+            FailureKind.NO_TESTS,
+            "No Tests Found: Pytest did not find any tests to run.",
+            detail,
+            skip_report=_read_report(report_file),
+        )
+
+    error_context = create_error_context(code, combined_output) if code else None
+    report_exists = os.path.isfile(report_file)
+    if code in (1, 2) and not report_exists:
+        error_details = (
+            error_context.error_message if error_context else combined_output
+        )
+        logger.warning(
+            "Test collection error occurred (code %s), but continuing execution: %s",
+            code,
+            error_details,
+        )
+    elif code == 3:
+        # error_context is guaranteed non-None here: code != 0.
+        assert error_context is not None  # noqa: S101
+        logger.warning("Pytest internal error (exit 3): %s", combined_output)
+        internal_lines = "\n".join(
+            line
+            for line in combined_output.splitlines()
+            if line.startswith("INTERNALERROR>")
+        )
+        prefix = f"{internal_lines}\n" if internal_lines else ""
+        return failed(
+            FailureKind.ERROR,
+            f"{prefix}Internal Error: {error_context.exit_code_meaning}.",
+            detail,
+        )
+    elif code == 4:
+        assert error_context is not None  # noqa: S101
+        logger.warning("Pytest usage error (exit 4): %s", combined_output)
+        return failed(
+            FailureKind.ERROR,
+            f"Usage Error: {error_context.exit_code_meaning}.",
+            detail,
+            marker_error=marker_error_line(stderr),
+        )
+    elif code > 5:
+        assert error_context is not None  # noqa: S101
+        logger.warning("Pytest plugin error (exit %s): %s", code, combined_output)
+        return failed(
+            FailureKind.ERROR,
+            f"Plugin Error: {error_context.exit_code_meaning}.",
+            detail,
+        )
+
+    if not report_exists:
+        logger.warning("Pytest produced no report file: %s", combined_output)
+        tool_error = check_tool_missing_error(stderr, "pytest", python_executable)
+        if tool_error:
+            return failed(FailureKind.ERROR, tool_error, "")
+        return failed(
+            FailureKind.ERROR,
+            "Test execution completed but no report file was generated. "
+            "Check for configuration errors in pytest.ini or pytest plugins.",
+            detail,
+        )
+
+    try:
+        report = parse_pytest_report(read_file(report_file))
+    except Exception as e:  # unreadable or malformed report
+        return failed(FailureKind.ERROR, str(e), "")
+    report.error_context = error_context
+
+    logger.debug(
+        "Pytest execution completed successfully",
+        extra={
+            "passed": report.summary.passed,
+            "failed": report.summary.failed,
+            "errors": report.summary.error,
+            "skipped": report.summary.skipped,
+            "duration": report.duration,
+        },
+    )
+    return PytestRun(classify_run(report), code, report=report)
 
 
 def run_tests(
@@ -151,8 +418,13 @@ def run_tests(
     keep_temp_files: bool = False,
     timeout_seconds: int = 300,
     skip_default_test_folder: bool = False,
-) -> PytestReport:
+) -> PytestRun:
     """Run pytest tests in the specified project directory and test folder and returns the results.
+
+    A `ValueError` from resolving the pytest config's `testpaths` propagates;
+    the temporary folder is removed either way. Any exception raised while
+    running pytest or reading its report becomes an ERROR failure that keeps
+    the command.
 
     Args:
         project_dir: The path to the project directory
@@ -168,15 +440,8 @@ def run_tests(
         skip_default_test_folder: When True, do not add `test_folder` to the pytest command (caller already passed test paths via `extra_args`)
 
     Returns:
-        PytestReport: An object containing the results of the test session with the following attributes:
-        - summary: Summary statistics of the test run (passed, failed, skipped counts)
-        - test_results: List of individual test results with detailed information
-        - error_context: Information about any errors that occurred during execution
-
-    Raises:
-        RuntimeError: For pytest internal errors, plugin errors, or missing pytest.
-        TimeoutError: If pytest execution exceeds `timeout_seconds`.
-        ValueError: For pytest usage errors or when no tests are collected.
+        PytestRun: The report and its verdict, or the failure (timeout, no
+        tests, error) that prevented a usable report; the notes are empty.
     """
     # Create a temporary directory for output files
     temp_dir = tempfile.mkdtemp(prefix="pytest_runner_")
@@ -203,247 +468,52 @@ def run_tests(
             },
         )
         # Log warning but continue - this might be intentional in some test scenarios
-        # If you want to prevent it entirely, raise an exception here:
-        # raise RuntimeError("Recursive pytest execution detected! This usually indicates a test configuration problem.")
 
     try:
-        # Construct the pytest command
-        command = [
-            python_executable,
-            "-m",
-            "pytest",
-        ]
-
-        # Add verbosity flags based on level
-        if verbosity > 0:
-            verbosity_flag = "-" + "v" * min(verbosity, 3)  # -v, -vv, or -vvv
-            command.append(verbosity_flag)
-
-        # Add markers if provided
-        if markers and len(markers) > 0:
-            if len(markers) == 1:
-                command.extend(["-m", markers[0]])
-            else:
-                # Combine multiple markers with "and"
-                command.extend(["-m", " and ".join(markers)])
-
-        # Add rootdir and json-report options
         report_file_arg = f"--json-report-file={temp_report_file}"
-        command.extend(
-            [
-                "--rootdir",
-                project_dir,
-                "--json-report",
-                report_file_arg,
-            ]
+        command = _build_command(
+            project_dir,
+            test_folder,
+            python_executable,
+            markers,
+            verbosity,
+            extra_args,
+            report_file_arg,
+            skip_default_test_folder,
         )
-
-        # Add the test folder path (unless caller provides explicit paths)
-        # before extra_args, so a trailing option can't take it as a value
-        if not skip_default_test_folder:
-            paths, _ = resolve_test_paths(project_dir, test_folder)
-            command.extend(os.path.join(project_dir, path) for path in paths)
-
-        # Add any extra arguments
-        if extra_args:
-            command.extend(extra_args)
 
         # The command as shown in error replies: without the temporary report file
         shown_command = " ".join(arg for arg in command if arg != report_file_arg)
 
         logger.debug("Running command: %s", " ".join(command))
 
-        # Build additive env vars — prepare_env() in subprocess_runner
-        # handles the base environment (os.environ copy + Python isolation).
-        env: dict[str, str] = {}
-        if env_vars:
-            env.update(env_vars)
+        env = _build_env(env_vars, venv_bin)
 
-        # Add subprocess depth tracking to prevent infinite recursion
-        current_depth = int(os.environ.get("PYTEST_SUBPROCESS_DEPTH", "0"))
-        env["PYTEST_SUBPROCESS_DEPTH"] = str(current_depth + 1)
-
-        # Prepend the interpreter's bin/Scripts directory so tests find its
-        # console scripts
-        if venv_bin:
-            env["PATH"] = f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"
-
-        exit_code: int | None = None
-        marker_error: str | None = None
-        detail = stderr_text = ""
         try:
-            # Execute the subprocess using subprocess_runner
             subprocess_result = execute_command(
                 command=command,
                 cwd=project_dir,
-                timeout_seconds=timeout_seconds,  # Use configurable timeout
+                timeout_seconds=timeout_seconds,
                 env=env,
             )
-
-            logger.debug(
-                "Command completed with return code: %s",
-                subprocess_result.return_code,
+        except Exception as e:  # the reply and the records keep the command
+            return _failed(
+                FailureKind.ERROR,
+                str(e),
+                "",
+                command=command,
+                shown_command=shown_command,
+                project_dir=project_dir,
             )
-            detail = _build_error_detail(
-                subprocess_result.stdout, subprocess_result.stderr
-            )
-            stderr_text = subprocess_result.stderr or ""
-
-            # Handle subprocess execution errors — a timeout also sets
-            # execution_error, so it must be checked first.
-            if subprocess_result.timed_out:
-                logger.warning(
-                    "Command timed out after %s seconds: %s",
-                    timeout_seconds,
-                    " ".join(command),
-                )
-                raise TimeoutError(
-                    f"Subprocess timed out after {timeout_seconds} seconds.{detail}"
-                )
-
-            if subprocess_result.execution_error:
-                raise RuntimeError(f"{subprocess_result.execution_error}{detail}")
-
-            process = ProcessResult(
-                subprocess_result.return_code,
-                subprocess_result.stdout,
-                subprocess_result.stderr,
-            )
-            exit_code = process.returncode
-
-            output = process.stdout
-            error_output = process.stderr
-            if process.returncode == 4:
-                marker_error = marker_error_line(error_output or "")
-            combined_output = f"{output}\n{error_output}"
-            logger.debug(output)
-
-            # Check specifically for 'no tests found' case
-            if process.returncode == 5:
-                error = ValueError(
-                    f"No Tests Found: Pytest did not find any tests to run.{detail}"
-                )
-                # Read now: the finally below deletes the temporary directory.
-                setattr(error, _SKIP_REPORT_ATTR, _read_report(temp_report_file))
-                raise error
-
-            # Create error context if needed
-            error_context = None
-            if process.returncode != 0:
-                error_context = create_error_context(
-                    process.returncode, combined_output
-                )
-
-            # Always continue on collection errors but log warnings
-            report_exists = os.path.isfile(temp_report_file)
-            if (process.returncode in [1, 2, 5]) and not report_exists:
-                error_details = (
-                    error_context.error_message if error_context else combined_output
-                )
-                # Log warning but continue execution
-                logger.warning(
-                    "Test collection error occurred (code %s), but continuing execution: %s",
-                    process.returncode,
-                    error_details,
-                )
-
-            # Handle other error cases
-            elif process.returncode == 3:
-                # error_context is guaranteed non-None here: returncode != 0 above.
-                assert error_context is not None  # noqa: S101
-                logger.warning("Pytest internal error (exit 3): %s", combined_output)
-                internal_lines = "\n".join(
-                    line
-                    for line in combined_output.splitlines()
-                    if line.startswith("INTERNALERROR>")
-                )
-                prefix = f"{internal_lines}\n" if internal_lines else ""
-                raise RuntimeError(
-                    f"{prefix}Internal Error: {error_context.exit_code_meaning}."
-                    f"{detail}"
-                )
-            elif process.returncode == 4:
-                assert error_context is not None  # noqa: S101
-                logger.warning("Pytest usage error (exit 4): %s", combined_output)
-                raise ValueError(
-                    f"Usage Error: {error_context.exit_code_meaning}.{detail}"
-                )
-            elif process.returncode > 5:
-                # Handle plugin-specific exit codes
-                assert error_context is not None  # noqa: S101
-                logger.warning(
-                    "Pytest plugin error (exit %s): %s",
-                    process.returncode,
-                    combined_output,
-                )
-                raise RuntimeError(
-                    f"Plugin Error: {error_context.exit_code_meaning}.{detail}"
-                )
-
-            # Final check to ensure we have a report file
-            if not report_exists:
-                logger.warning("Pytest produced no report file: %s", combined_output)
-                # Check for missing pytest module
-                stderr = error_output or ""
-                tool_error = check_tool_missing_error(
-                    stderr, "pytest", python_executable
-                )
-                if tool_error:
-                    raise RuntimeError(tool_error)
-
-                base_msg = (
-                    "Test execution completed but no report file was generated. "
-                    "Check for configuration errors in pytest.ini or pytest plugins."
-                )
-                base_msg += detail
-                raise RuntimeError(base_msg)
-
-            file_contents = read_file(temp_report_file)
-            parsed_results = parse_pytest_report(file_contents)
-
-            # Add error context to the results
-            parsed_results.error_context = error_context
-
-            logger.debug(
-                "Pytest execution completed successfully",
-                extra={
-                    "passed": parsed_results.summary.passed,
-                    "failed": parsed_results.summary.failed,
-                    "errors": parsed_results.summary.error,
-                    "skipped": parsed_results.summary.skipped,
-                    "duration": parsed_results.duration,
-                },
-            )
-
-            return parsed_results
-
-        except Exception as e:
-            # Exit 5 (no tests selected) is not an error; callers report it.
-            if exit_code != 5:
-                command_line = " ".join(command)
-                logger.error(
-                    "Pytest execution failed",
-                    extra={
-                        "error": str(e),
-                        "error_type": type(e).__name__,
-                        "project_dir": project_dir,
-                        "command": command_line,
-                    },
-                )
-                logger.warning(
-                    "Error during pytest execution: folder=%s command=%s",
-                    project_dir,
-                    command_line,
-                )
-            setattr(e, _COMMAND_ATTR, shown_command)
-            setattr(e, _EXIT_CODE_ATTR, exit_code)
-            setattr(e, _MARKER_ERROR_ATTR, marker_error)
-            setattr(e, _DETAIL_ATTR, detail)
-            setattr(e, _STDERR_ATTR, stderr_text)
-            raise e
-
-    except Exception as e:
-        raise e
+        return _interpret(
+            subprocess_result,
+            command,
+            shown_command,
+            temp_report_file,
+            project_dir,
+            python_executable,
+            timeout_seconds,
+        )
     finally:
         # Clean up temporary files unless keep_temp_files is True
         if not keep_temp_files and os.path.exists(temp_dir):
@@ -468,7 +538,7 @@ def check_code_with_pytest(
     timeout_seconds: int = 300,
     skip_default_test_folder: bool = False,
     effective: EffectiveConfig | None = None,
-) -> dict[str, Any]:
+) -> PytestRun:
     """Run pytest on the specified project and return results.
 
     Args:
@@ -486,19 +556,11 @@ def check_code_with_pytest(
         effective: The effective config of the call, when the caller already computed it; computed from `markers`, `extra_args` and `env_vars` when None
 
     Returns:
-        Dictionary with test results containing the following keys:
-        - verdict: RunVerdict (status, problems, exit_code); ERROR on any exception, with the message in problems
-        - summary: Summary of test results as a formatted string
-        - test_results: Complete PytestReport object with detailed test information
-        - test_paths_note: Note when `testpaths` is set but no entry exists, or when the pytest config is not read (set on every run, explicit test paths included), else None; present on every return
-        - exit_code: pytest's exit code, or None when pytest gave none (timeout, execution error); present on every return
-        - marker_error: pytest's ERROR: line for a bad -m expression on exit 4, else None; present on every return
-        - skip_report: The parsed PytestReport of an exit-5 run (no tests collected), when its report file was readable, else None; present on every return
-        - workers_note: The `workers: ...` line for -n auto sizing, or None; present on every return
-        - workers_serial: True when the resolved or pre-set -n auto worker count is 0; present on every return
-        - timed_out: True when pytest hit timeout_seconds, else False; present on every return
-        - error_message: The exception text without the appended stderr/stdout snippets, or None on success; present on every return
-        - stderr: pytest's full stderr on an exception, or None (success, no stderr, or failure before pytest ran); present on every return
+        The PytestRun of `run_tests`, with `test_paths_note` (`testpaths` set
+        but no entry exists, or the pytest config is not read), `workers_note`
+        and `workers_serial` filled in, on success and on failure. An
+        unforeseen exception becomes an ERROR failure whose problems hold
+        only its text.
     """
     logger.debug(
         "Starting pytest code check",
@@ -510,7 +572,7 @@ def check_code_with_pytest(
         },
     )
 
-    # Neither raises; the plan is needed by both returns below.
+    # Neither raises; the plan is needed on success and on failure.
     if effective is None:
         effective = effective_config(project_dir, markers, extra_args or [], env_vars)
     plan = resolve_workers(effective, env_vars)
@@ -521,7 +583,7 @@ def check_code_with_pytest(
             note = pytest_config_problem(project_dir)
         else:
             _, note = resolve_test_paths(project_dir, test_folder)
-        test_results = run_tests(
+        run = run_tests(
             project_dir,
             test_folder,
             python_executable,
@@ -534,78 +596,37 @@ def check_code_with_pytest(
             timeout_seconds,
             skip_default_test_folder=skip_default_test_folder,
         )
+    except Exception as e:  # unforeseen only; expected failures are values
+        run = PytestRun(
+            RunVerdict(RunStatus.ERROR, [str(e)], 0),
+            None,
+            failure=RunFailure(FailureKind.ERROR, str(e)),
+        )
 
-        # Get formatted summary text for display
-        summary_text = get_test_summary(test_results)
-
-        # Also create a summary dict for compatibility with server.py
-        summary_dict = {
-            "passed": test_results.summary.passed,
-            "failed": test_results.summary.failed,
-            "error": test_results.summary.error,
-            "skipped": test_results.summary.skipped,
-            "collected": test_results.summary.collected,
-            "deselected": test_results.summary.deselected,
-            "duration": test_results.duration,
-        }
-
+    if run.failure is not None and run.failure.kind is not FailureKind.NO_TESTS:
+        logger.error(
+            "Pytest code check failed",
+            extra={
+                "error": run.verdict.problems[0],
+                "error_type": run.failure.kind.value,
+                "project_dir": project_dir,
+                "test_folder": test_folder,
+            },
+        )
+    elif run.report is not None:
+        summary = run.report.summary
         logger.debug(
             "Pytest code check completed",
             extra={
-                "passed": test_results.summary.passed,
-                "failed": test_results.summary.failed,
-                "errors": test_results.summary.error,
-                "skipped": test_results.summary.skipped,
+                "passed": summary.passed,
+                "failed": summary.failed,
+                "errors": summary.error,
+                "skipped": summary.skipped,
             },
         )
-
-        # Return both summary dict and formatted text
-        verdict = classify_run(test_results)
-        return {
-            "verdict": verdict,
-            "summary": summary_dict,  # Dictionary for server.py compatibility
-            "summary_text": summary_text,  # Formatted string for display
-            "test_results": test_results,
-            "test_paths_note": note,
-            "exit_code": verdict.exit_code,
-            "marker_error": None,
-            "skip_report": None,
-            "workers_note": plan.note,
-            "workers_serial": plan.serial,
-            "timed_out": False,
-            "error_message": None,
-            "stderr": None,
-        }
-
-    except Exception as e:
-        # Exit 5 (no tests selected) is not an error; callers report it.
-        if getattr(e, _EXIT_CODE_ATTR, None) != 5:
-            logger.error(
-                "Pytest code check failed",
-                extra={
-                    "error": str(e),
-                    "error_type": type(e).__name__,
-                    "project_dir": project_dir,
-                    "test_folder": test_folder,
-                },
-            )
-        message = str(e)
-        problems = [message]
-        command = getattr(e, _COMMAND_ATTR, None)
-        if command:
-            problems.append(f"Command: {command}")
-        # Exceptions raised before pytest ran carry neither attribute.
-        detail = getattr(e, _DETAIL_ATTR, "")
-        error_message = message.removesuffix(detail) if detail else message
-        return {
-            "verdict": RunVerdict(RunStatus.ERROR, problems, 0),
-            "test_paths_note": note,
-            "exit_code": getattr(e, _EXIT_CODE_ATTR, None),
-            "marker_error": getattr(e, _MARKER_ERROR_ATTR, None),
-            "skip_report": getattr(e, _SKIP_REPORT_ATTR, None),
-            "workers_note": plan.note,
-            "workers_serial": plan.serial,
-            "timed_out": isinstance(e, TimeoutError),
-            "error_message": error_message,
-            "stderr": getattr(e, _STDERR_ATTR, "") or None,
-        }
+    return replace(
+        run,
+        test_paths_note=note,
+        workers_note=plan.note,
+        workers_serial=plan.serial,
+    )

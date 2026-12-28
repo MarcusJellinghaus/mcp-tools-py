@@ -2,13 +2,12 @@
 
 import os
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 from mcp_coder_utils.toolkit import ActionRequest, ActionResult
 
 from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 from mcp_tools_py.toolkit import PythonToolkit
 from mcp_tools_py.toolkit_pytest import collect_marks, diagnose_group
 from mcp_tools_py.utils.python_environment import PythonEnvironment
@@ -38,12 +37,8 @@ def _report() -> PytestReport:
     )
 
 
-def _passed_results() -> dict[str, Any]:
-    return make_pytest_results(
-        RunStatus.PASSED,
-        test_results=_report(),
-        summary_text="Collected 1 tests in 0.0 seconds",
-    )
+def _passed_results() -> PytestRun:
+    return make_pytest_results(RunStatus.PASSED, report=_report())
 
 
 def _run_quick(

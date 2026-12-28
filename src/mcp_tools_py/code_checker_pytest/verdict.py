@@ -47,6 +47,84 @@ class RunVerdict:
     exit_code: int
 
 
+class FailureKind(StrEnum):
+    """Why a pytest run gave no usable report."""
+
+    TIMEOUT = "timeout"
+    NO_TESTS = "no_tests"
+    ERROR = "error"
+
+
+@dataclass(frozen=True)
+class RunFailure:
+    """Why a pytest run produced no usable report.
+
+    Attributes:
+        kind: The failure kind
+        message: The failure message, without the stderr/stdout detail
+        stderr: pytest's full stderr, None before pytest ran
+        marker_error: pytest's ERROR: line for a bad -m (exit 4)
+        skip_report: The parsed report of an exit-5 run (no tests)
+    """
+
+    kind: FailureKind
+    message: str
+    stderr: str | None = None
+    marker_error: str | None = None
+    skip_report: PytestReport | None = None
+
+
+@dataclass(frozen=True)
+class PytestRun:
+    """The outcome of one pytest run.
+
+    Exactly one of ``report`` and ``failure`` is set. On a failure,
+    ``verdict.exit_code`` is 0, so the error text prints no extra exit-code
+    line; ``exit_code`` holds pytest's real code.
+
+    Attributes:
+        verdict: The verdict of the run
+        exit_code: pytest's real exit code, None without one
+        report: The parsed pytest report of a run that produced one
+        failure: Why the run produced no usable report
+        test_paths_note: Note on the test paths the run used
+        workers_note: Note on the xdist worker count
+        workers_serial: Whether the run was made serial
+    """
+
+    verdict: RunVerdict
+    exit_code: int | None
+    report: PytestReport | None = None
+    failure: RunFailure | None = None
+    test_paths_note: str | None = None
+    workers_note: str | None = None
+    workers_serial: bool = False
+
+
+# pytest: "Interrupted: N error(s) during collection"
+_COLLECTION_INTERRUPTED = "during collection"
+
+
+def is_collection_error(report: PytestReport, verdict: RunVerdict) -> bool:
+    """True when an ERROR verdict was caused by collection errors.
+
+    Exit code 1 (tests failed) without any failed/errored test means only
+    collectors failed. Exit code 2 is also pytest's KeyboardInterrupt code,
+    so it additionally needs pytest's "during collection" line. It is true
+    for every ERROR verdict with exit code 1, so a caller asking whether
+    only collectors failed must also check that a collector failed.
+
+    Returns:
+        Whether `verdict` is an ERROR that collection errors explain.
+    """
+    if verdict.status is not RunStatus.ERROR:
+        return False
+    if verdict.exit_code == 1:
+        return True
+    output = report.error_context.error_message if report.error_context else ""
+    return verdict.exit_code == 2 and _COLLECTION_INTERRUPTED in output
+
+
 def classify_run(report: PytestReport) -> RunVerdict:
     """Decide the status of a pytest run; the first matching rule wins.
 

@@ -18,10 +18,29 @@ from mcp_tools_py.code_checker_pytest import (
     check_code_with_pytest,
     run_tests,
 )
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus, RunVerdict
+from mcp_tools_py.code_checker_pytest.reporting import get_test_summary
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+    RunVerdict,
+    classify_run,
+)
 from tests.conftest import make_command_result
 
 from .test_code_checker_pytest_common import _cleanup_test_project, _create_test_project
+
+
+def _failure(run: PytestRun) -> RunFailure:
+    """The failure of `run`, which must have one."""
+    assert run.failure is not None
+    return run.failure
+
+
+def _passed_run(report: PytestReport) -> PytestRun:
+    """The run_tests result of a run that produced `report`."""
+    return PytestRun(classify_run(report), 0, report=report)
 
 
 def test_run_tests() -> None:
@@ -32,7 +51,9 @@ def test_run_tests() -> None:
 
         try:
             # Run the tests and parse the report
-            result = run_tests(str(test_dir), "tests", python_executable=sys.executable)
+            run = run_tests(str(test_dir), "tests", python_executable=sys.executable)
+            assert run.failure is None
+            result = run.report
             assert isinstance(result, PytestReport)
 
             # Check the summary
@@ -87,7 +108,7 @@ def test_slow():
 
         try:
             # Run tests with markers filter
-            result = run_tests(
+            run = run_tests(
                 str(test_dir),
                 "tests",
                 python_executable=sys.executable,
@@ -96,6 +117,8 @@ def test_slow():
                 keep_temp_files=True,
             )
 
+            assert run.failure is None
+            result = run.report
             assert isinstance(result, PytestReport)
 
             # Only the marked test should be run
@@ -121,10 +144,12 @@ def test_run_tests_no_tests_found() -> None:
             f.write("")
 
         try:
-            with pytest.raises(
-                Exception, match="No Tests Found: Pytest did not find any tests to run."
-            ):
-                run_tests(str(test_dir), "tests", python_executable=sys.executable)
+            run = run_tests(str(test_dir), "tests", python_executable=sys.executable)
+            failure = _failure(run)
+            assert failure.kind is FailureKind.NO_TESTS
+            assert failure.message == (
+                "No Tests Found: Pytest did not find any tests to run."
+            )
         finally:
             _cleanup_test_project(test_dir)
 
@@ -136,14 +161,14 @@ def test_run_tests_prepends_venv_bin_verbatim(mock_execute: MagicMock) -> None:
         return_code=1, execution_error="stopped before parsing"
     )
 
-    with pytest.raises(RuntimeError):
-        run_tests(
-            "/test/project",
-            "tests",
-            python_executable=sys.executable,
-            venv_bin="/some/bin",
-        )
+    run = run_tests(
+        "/test/project",
+        "tests",
+        python_executable=sys.executable,
+        venv_bin="/some/bin",
+    )
 
+    assert _failure(run).kind is FailureKind.ERROR
     env = mock_execute.call_args.kwargs["env"]
     assert env["PATH"] == f"/some/bin{os.pathsep}{os.environ.get('PATH', '')}"
 
@@ -172,24 +197,18 @@ def test_check_code_with_pytest(mock_run_tests: MagicMock) -> None:
         environment={"Python": "3.9.0"},
         summary=mock_summary,
     )
-    mock_run_tests.return_value = mock_report
+    mock_run_tests.return_value = _passed_run(mock_report)
 
     # Call the function
     result = check_code_with_pytest("/test/project", python_executable=sys.executable)
 
     # Verify the results
-    assert result["verdict"].status is RunStatus.PASSED
-    assert "success" not in result
-    assert "summary" in result
-    assert isinstance(result["summary"], dict)
-    assert result["summary"]["collected"] == 2
-    assert result["summary"]["passed"] == 2
-    assert result["summary"]["failed"] == 0
-    # Check for summary_text if it exists
-    if "summary_text" in result:
-        assert "✅ Passed: 2" in result["summary_text"]
-    assert "failed_tests_prompt" not in result
-    assert result["test_results"] == mock_report
+    assert result.verdict.status is RunStatus.PASSED
+    assert result.failure is None
+    assert result.report is mock_report
+    assert result.report.summary.collected == 2
+    assert result.report.summary.passed == 2
+    assert result.report.summary.failed == 0
 
 
 @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
@@ -223,7 +242,7 @@ def test_check_code_with_pytest_with_custom_parameters(
     # Set up mock report properties for a success result
     mock_report.error_context = None
     mock_report.tests = []
-    mock_run_tests.return_value = mock_report
+    mock_run_tests.return_value = _passed_run(mock_report)
 
     # Custom parameters to test
     custom_env = {"PYTHONPATH": "/custom/path"}
@@ -257,7 +276,7 @@ def test_check_code_with_pytest_with_custom_parameters(
     )
 
     # Verify result is correct
-    assert result["verdict"].status is RunStatus.PASSED
+    assert result.verdict.status is RunStatus.PASSED
 
 
 @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
@@ -301,25 +320,23 @@ def test_check_code_with_pytest_with_failed_tests(mock_run_tests: MagicMock) -> 
         summary=mock_summary,
         tests=[mock_test],
     )
-    mock_run_tests.return_value = mock_report
+    mock_run_tests.return_value = PytestRun(
+        classify_run(mock_report), 1, report=mock_report
+    )
 
     # Call the function
     result = check_code_with_pytest("/test/project", python_executable=sys.executable)
 
     # Verify the results
-    assert result["verdict"].status is RunStatus.FAILED
-    assert "summary" in result
-    assert isinstance(result["summary"], dict)
-    assert result["summary"]["collected"] == 4
-    assert result["summary"]["passed"] == 2
-    assert result["summary"]["failed"] == 2
-    # Check for summary_text if it exists
-    if "summary_text" in result:
-        assert "Collected 4 tests" in result["summary_text"]
-        assert "✅ Passed: 2" in result["summary_text"]
-        assert "❌ Failed: 2" in result["summary_text"]
-    assert "failed_tests_prompt" not in result
-    assert result["test_results"] == mock_report
+    assert result.verdict.status is RunStatus.FAILED
+    assert result.failure is None
+    assert result.report is mock_report
+    assert result.report.summary.collected == 4
+    assert result.report.summary.passed == 2
+    assert result.report.summary.failed == 2
+    assert get_test_summary(result.report) == (
+        "Collected 4 tests in 0.50 seconds | ✅ Passed: 2 | ❌ Failed: 2"
+    )
 
 
 @patch("mcp_tools_py.code_checker_pytest.runners.run_tests")
@@ -332,18 +349,11 @@ def test_check_code_with_pytest_with_error(mock_run_tests: MagicMock) -> None:
     result = check_code_with_pytest("/test/project", python_executable=sys.executable)
 
     # Verify the results
-    assert result == {
-        "verdict": RunVerdict(RunStatus.ERROR, ["Test execution error"], 0),
-        "test_paths_note": None,
-        "exit_code": None,
-        "marker_error": None,
-        "skip_report": None,
-        "workers_note": None,
-        "workers_serial": False,
-        "timed_out": False,
-        "error_message": "Test execution error",
-        "stderr": None,
-    }
+    assert result == PytestRun(
+        RunVerdict(RunStatus.ERROR, ["Test execution error"], 0),
+        None,
+        failure=RunFailure(FailureKind.ERROR, "Test execution error"),
+    )
 
 
 @patch("mcp_tools_py.code_checker_pytest.runners.execute_command")
@@ -357,14 +367,14 @@ def test_run_tests_skip_default_test_folder(mock_execute: MagicMock) -> None:
     mock_result.timed_out = False
     mock_execute.return_value = mock_result
 
-    with pytest.raises(ValueError, match="No Tests Found"):
-        run_tests(
-            "/test/project",
-            "tests",
-            python_executable=sys.executable,
-            skip_default_test_folder=True,
-        )
+    run = run_tests(
+        "/test/project",
+        "tests",
+        python_executable=sys.executable,
+        skip_default_test_folder=True,
+    )
 
+    assert _failure(run).kind is FailureKind.NO_TESTS
     # Verify the command does NOT contain the default test folder path
     called_command = mock_execute.call_args[1].get(
         "command", mock_execute.call_args[0][0] if mock_execute.call_args[0] else []
@@ -384,13 +394,13 @@ def test_run_tests_default_test_folder_appended(mock_execute: MagicMock) -> None
     mock_result.timed_out = False
     mock_execute.return_value = mock_result
 
-    with pytest.raises(ValueError, match="No Tests Found"):
-        run_tests(
-            "/test/project",
-            "tests",
-            python_executable=sys.executable,
-        )
+    run = run_tests(
+        "/test/project",
+        "tests",
+        python_executable=sys.executable,
+    )
 
+    assert _failure(run).kind is FailureKind.NO_TESTS
     # Verify the command DOES contain the default test folder path
     called_command = mock_execute.call_args[1].get(
         "command", mock_execute.call_args[0][0] if mock_execute.call_args[0] else []
@@ -412,14 +422,14 @@ def test_run_tests_default_test_folder_before_extra_args(
     mock_result.timed_out = False
     mock_execute.return_value = mock_result
 
-    with pytest.raises(ValueError, match="No Tests Found"):
-        run_tests(
-            "/test/project",
-            "tests",
-            python_executable=sys.executable,
-            extra_args=["--cov"],
-        )
+    run = run_tests(
+        "/test/project",
+        "tests",
+        python_executable=sys.executable,
+        extra_args=["--cov"],
+    )
 
+    assert _failure(run).kind is FailureKind.NO_TESTS
     called_command = mock_execute.call_args[1].get(
         "command", mock_execute.call_args[0][0] if mock_execute.call_args[0] else []
     )
@@ -429,7 +439,7 @@ def test_run_tests_default_test_folder_before_extra_args(
 
 @pytest.mark.parametrize(
     "case_id, returncode, execution_error, timed_out, report_exists, "
-    "label, exc_cls, log_substring",
+    "label, kind, log_substring",
     [
         (
             "execution_error",
@@ -438,7 +448,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             False,
             True,
             "subprocess crashed",
-            RuntimeError,
+            FailureKind.ERROR,
             None,
         ),
         (
@@ -448,7 +458,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             True,
             True,
             "Subprocess timed out after 300 seconds",
-            TimeoutError,
+            FailureKind.TIMEOUT,
             "command timed out after",
         ),
         (
@@ -458,7 +468,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             False,
             True,
             "Internal Error",
-            RuntimeError,
+            FailureKind.ERROR,
             "internal error (exit 3)",
         ),
         (
@@ -468,7 +478,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             False,
             True,
             "Usage Error",
-            ValueError,
+            FailureKind.ERROR,
             "usage error (exit 4)",
         ),
         (
@@ -478,7 +488,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             False,
             True,
             "Plugin Error",
-            RuntimeError,
+            FailureKind.ERROR,
             "plugin error (exit 6)",
         ),
         (
@@ -488,7 +498,7 @@ def test_run_tests_default_test_folder_before_extra_args(
             False,
             False,
             "no report file was generated",
-            RuntimeError,
+            FailureKind.ERROR,
             "produced no report file",
         ),
     ],
@@ -503,11 +513,11 @@ def test_run_tests_surfaces_pytest_output_on_error_exit_codes(
     timed_out: bool,
     report_exists: bool,
     label: str,
-    exc_cls: type[Exception],
+    kind: FailureKind,
     log_substring: str | None,
 ) -> None:
-    """All early-raise / exit-code / no-report-file paths must include pytest
-    stdout/stderr in the raised exception AND emit a matching WARNING log
+    """All early / exit-code / no-report-file failures must include pytest
+    stdout/stderr in the first problem AND emit a matching WARNING log
     record where applicable (no print to stdout)."""
     mock_result = MagicMock(
         return_code=returncode,
@@ -527,10 +537,12 @@ def test_run_tests_surfaces_pytest_output_on_error_exit_codes(
             return_value=report_exists,
         ),
     ):
-        with pytest.raises(exc_cls) as excinfo:
-            run_tests("/test/project", "tests", python_executable=sys.executable)
+        run = run_tests("/test/project", "tests", python_executable=sys.executable)
 
-    msg = str(excinfo.value)
+    failure = _failure(run)
+    assert failure.kind is kind, case_id
+    assert label in failure.message, case_id
+    msg = run.verdict.problems[0]
     assert label in msg, f"case {case_id}: expected label {label!r} in {msg!r}"
     assert "STDERR_MARKER_abc" in msg, (
         f"case {case_id}: expected STDERR marker in {msg!r}"
@@ -576,10 +588,9 @@ def test_internal_error_3_preserves_internalerror_block_untruncated(
         "mcp_tools_py.code_checker_pytest.runners.os.path.isfile",
         return_value=True,
     ):
-        with pytest.raises(RuntimeError) as excinfo:
-            run_tests("/test/project", "tests", python_executable=sys.executable)
+        run = run_tests("/test/project", "tests", python_executable=sys.executable)
 
-    msg = str(excinfo.value)
+    msg = _failure(run).message
     for line in internalerror_block.splitlines():
         assert line in msg, f"missing INTERNALERROR line: {line!r}"
     assert "Internal Error" in msg
@@ -587,7 +598,7 @@ def test_internal_error_3_preserves_internalerror_block_untruncated(
 
 @patch("mcp_tools_py.code_checker_pytest.runners.execute_command")
 def test_run_tests_never_installs_packages(mock_execute: MagicMock) -> None:
-    """A missing pytest-json-report raises; run_tests never runs pip."""
+    """A missing pytest-json-report is an error; run_tests never runs pip."""
     mock_execute.return_value = MagicMock(
         return_code=1,
         stdout="",
@@ -600,9 +611,9 @@ def test_run_tests_never_installs_packages(mock_execute: MagicMock) -> None:
         "mcp_tools_py.code_checker_pytest.runners.os.path.isfile",
         return_value=False,
     ):
-        with pytest.raises(RuntimeError):
-            run_tests("/test/project", "tests", python_executable=sys.executable)
+        run = run_tests("/test/project", "tests", python_executable=sys.executable)
 
+    assert _failure(run).kind is FailureKind.ERROR
     assert mock_execute.call_count == 1
     for call in mock_execute.call_args_list:
         assert "pip" not in call.kwargs["command"]
@@ -628,8 +639,7 @@ def test_path_args_skip_default_folder_integration(mock_execute: MagicMock) -> N
         skip_default_test_folder=True,
     )
 
-    # check_code_with_pytest catches exceptions and returns an error dict
-    verdict = result["verdict"]
+    verdict = result.verdict
     assert verdict.status is RunStatus.ERROR
     assert "No Tests Found" in verdict.problems[0]
 
@@ -675,7 +685,7 @@ def test_check_code_with_pytest_error_reply_names_command(
     unparsable_report: bool,
     expected: str,
 ) -> None:
-    """An exception from run_tests' handler adds one Command: line to the reply."""
+    """A failure after the command is built adds one Command: line to the reply."""
     result_kwargs: dict[str, object] = {
         "return_code": 0,
         "stdout": "",
@@ -703,7 +713,7 @@ def test_check_code_with_pytest_error_reply_names_command(
             skip_default_test_folder=True,
         )
 
-    verdict = result["verdict"]
+    verdict = result.verdict
     assert verdict.status is RunStatus.ERROR
     assert expected in verdict.problems[0], case_id
     command_lines = [

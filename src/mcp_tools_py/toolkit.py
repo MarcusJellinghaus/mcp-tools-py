@@ -37,13 +37,11 @@ from mcp_tools_py.code_checker_pytest.coverage_store import (
     finish_coverage_run,
     start_coverage_run,
 )
-from mcp_tools_py.code_checker_pytest.models import PytestReport
 from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     effective_config,
 )
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
-from mcp_tools_py.code_checker_pytest.verdict import RunVerdict
 from mcp_tools_py.formatter.runner import (
     resolve_steps,
     run_format_code,
@@ -389,7 +387,7 @@ def _run_test(
                 context.resolve_timeout("pytest"),
             )
 
-        result = check_code_with_pytest(
+        run = check_code_with_pytest(
             project_dir,
             python_executable=interpreter,
             test_folder=context.test_folder,
@@ -403,10 +401,10 @@ def _run_test(
         )
 
         # The workers note first, then the test paths note.
-        notes = [result.get("workers_note"), result.get("test_paths_note")]
+        notes = [run.workers_note, run.test_paths_note]
         note = "\n".join(filter(None, notes)) or None
-        verdict: RunVerdict = result["verdict"]
-        report: PytestReport | None = result.get("test_results")
+        verdict = run.verdict
+        report = run.report
         finished: FinishedRun | None = None
         if coverage_run is not None:
             # Without a parsed report, JSON from import-time lines proves nothing.
@@ -417,7 +415,7 @@ def _run_test(
             )
             finished = finish_coverage_run(coverage_run, data, report, verdict)
 
-        action_result = pytest_action_result(result, context)
+        action_result = pytest_action_result(run, context)
         # Only "ok"/"findings" carry the digest; skipped/error never did.
         if (
             finished is not None

@@ -53,7 +53,7 @@ class TestPytestRunnerEnvIntegration:
 
     def test_custom_env_vars_visible_in_subprocess(self, temp_project: Path) -> None:
         """Custom env_vars passed to run_tests must be visible inside tests."""
-        report = run_tests(
+        run = run_tests(
             project_dir=str(temp_project),
             test_folder="tests",
             python_executable=sys.executable,
@@ -61,6 +61,9 @@ class TestPytestRunnerEnvIntegration:
             env_vars={"MY_CUSTOM_VAR": "hello_from_runner"},
             timeout_seconds=30,
         )
+        assert run.failure is None
+        assert run.report is not None
+        report = run.report
         assert not report.summary.failed, (
             f"test_custom_env_var failed — env var not received. "
             f"passed={report.summary.passed}, failed={report.summary.failed}"
@@ -69,13 +72,16 @@ class TestPytestRunnerEnvIntegration:
 
     def test_python_isolation_applied(self, temp_project: Path) -> None:
         """Python isolation env vars from prepare_env must be set."""
-        report = run_tests(
+        run = run_tests(
             project_dir=str(temp_project),
             test_folder="tests",
             python_executable=sys.executable,
             extra_args=["-k", "test_python_isolation_env"],
             timeout_seconds=30,
         )
+        assert run.failure is None
+        assert run.report is not None
+        report = run.report
         assert not report.summary.failed, (
             f"Python isolation vars missing. "
             f"passed={report.summary.passed}, failed={report.summary.failed}"
@@ -91,13 +97,16 @@ class TestPytestRunnerEnvIntegration:
             os.environ["MCP_STDIO_TRANSPORT"] = "should_be_removed"
             os.environ["MCP_SERVER_NAME"] = "should_be_removed"
 
-            report = run_tests(
+            run = run_tests(
                 project_dir=str(temp_project),
                 test_folder="tests",
                 python_executable=sys.executable,
                 extra_args=["-k", "test_mcp_vars_removed"],
                 timeout_seconds=30,
             )
+            assert run.failure is None
+            assert run.report is not None
+            report = run.report
             assert not report.summary.failed, (
                 f"MCP vars leaked into subprocess. "
                 f"passed={report.summary.passed}, failed={report.summary.failed}"
@@ -109,13 +118,16 @@ class TestPytestRunnerEnvIntegration:
 
     def test_path_preserved(self, temp_project: Path) -> None:
         """PATH env var must be present in subprocess."""
-        report = run_tests(
+        run = run_tests(
             project_dir=str(temp_project),
             test_folder="tests",
             python_executable=sys.executable,
             extra_args=["-k", "test_path_preserved"],
             timeout_seconds=30,
         )
+        assert run.failure is None
+        assert run.report is not None
+        report = run.report
         assert not report.summary.failed, (
             f"PATH not preserved in subprocess. "
             f"passed={report.summary.passed}, failed={report.summary.failed}"
@@ -130,13 +142,16 @@ class TestPytestRunnerEnvIntegration:
         try:
             os.environ["MCP_STDIO_TRANSPORT"] = "should_be_removed"
 
-            report = run_tests(
+            run = run_tests(
                 project_dir=str(temp_project),
                 test_folder="tests",
                 python_executable=sys.executable,
                 env_vars={"MY_CUSTOM_VAR": "hello_from_runner"},
                 timeout_seconds=30,
             )
+            assert run.failure is None
+            assert run.report is not None
+            report = run.report
             assert not report.summary.failed, (
                 f"Some env checks failed. "
                 f"passed={report.summary.passed}, failed={report.summary.failed}"

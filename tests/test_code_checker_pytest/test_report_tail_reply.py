@@ -18,7 +18,7 @@ from mcp_tools_py.code_checker_pytest.report_extras import (
     report_tail,
 )
 from mcp_tools_py.code_checker_pytest.reporting import DROPPED_NOTICE
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 from tests._pytest_results import make_pytest_results
 from tests._tool_capture import tools_from_mock
 from tests.conftest import make_environment_info
@@ -118,36 +118,40 @@ def _report(
     warnings: list[ReportWarning] | None = None,
 ) -> PytestReport:
     tests = tests if tests is not None else [_passed_test()]
+    outcomes = [test.outcome for test in tests]
     return PytestReport(
         created=0.0,
         duration=0.5,
         exitcode=0,
         root=str(root),
         environment={},
-        summary=Summary(collected=len(tests), total=len(tests)),
+        summary=Summary(
+            collected=len(tests),
+            total=len(tests),
+            passed=outcomes.count("passed") or None,
+            failed=outcomes.count("failed") or None,
+            skipped=outcomes.count("skipped") or None,
+        ),
         tests=tests,
         warnings=warnings,
     )
 
 
+_PASSED_LINE = (
+    "Pytest check completed. Collected 1 tests in 0.50 seconds | ✅ Passed: 1"
+)
+
+
 def _results(
     report: PytestReport | None,
     status: RunStatus = RunStatus.PASSED,
-    summary_text: str = "✅ Passed: 1",
-    **fields: Any,
-) -> dict[str, Any]:
-    return make_pytest_results(
-        status,
-        fields.pop("problems", None),
-        test_results=report,
-        summary_text=summary_text,
-        summary={"passed": 1, "collected": 1},
-        exit_code=fields.pop("exit_code", 0),
-        **fields,
-    )
+    problems: list[str] | None = None,
+    exit_code: int | None = 0,
+) -> PytestRun:
+    return make_pytest_results(status, problems, report=report, exit_code=exit_code)
 
 
-def _call(run_pytest_check: Any, results: dict[str, Any], **kwargs: Any) -> str:
+def _call(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
     with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
         reply: str = run_pytest_check(**kwargs)
     return reply
@@ -260,7 +264,7 @@ def test_clean_run_is_one_line(run_pytest_check: Any, tmp_path: Path) -> None:
 
     reply = _call(run_pytest_check, _results(_report(tmp_path)))
 
-    assert reply == "Pytest check completed. ✅ Passed: 1"
+    assert reply == _PASSED_LINE
 
 
 def test_clean_run_with_addopts_ra_is_one_line(
@@ -270,7 +274,7 @@ def test_clean_run_with_addopts_ra_is_one_line(
 
     reply = _call(run_pytest_check, _results(_report(tmp_path)))
 
-    assert reply == "Pytest check completed. ✅ Passed: 1"
+    assert reply == _PASSED_LINE
 
 
 def test_skips_and_warnings_get_summary_blank_line_hint(
@@ -283,12 +287,11 @@ def test_skips_and_warnings_get_summary_blank_line_hint(
         warnings=[_warning(tmp_path)],
     )
 
-    reply = _call(
-        run_pytest_check, _results(report, summary_text="✅ Passed: 1 | ⏭️ Skipped: 1")
-    )
+    reply = _call(run_pytest_check, _results(report))
 
     assert reply.splitlines() == [
-        "Pytest check completed. ✅ Passed: 1 | ⏭️ Skipped: 1 | ⚠️ Warnings: 1",
+        "Pytest check completed. Collected 2 tests in 0.50 seconds"
+        " | ✅ Passed: 1 | ⏭️ Skipped: 1 | ⚠️ Warnings: 1",
         "",
         _HINT_SW,
     ]
@@ -303,7 +306,7 @@ def test_addopts_durations_shows_section_on_clean_run(
     reply = _call(run_pytest_check, _results(report))
 
     assert reply.splitlines() == [
-        "Pytest check completed. ✅ Passed: 1",
+        _PASSED_LINE,
         "",
         "Slowest 10 durations:",
         "0.50s call tests/test_a.py::test_ok",
@@ -324,9 +327,7 @@ def test_snapshot_update_note_on_report_with_tests(
 
     lines = reply.splitlines()
     assert lines[0] == SNAPSHOT_NOTE
-    assert lines.index(SNAPSHOT_NOTE) < lines.index(
-        "Pytest check completed. ✅ Passed: 1"
-    )
+    assert lines.index(SNAPSHOT_NOTE) < lines.index(_PASSED_LINE)
 
 
 def test_snapshot_update_from_addopts_note(
@@ -346,7 +347,6 @@ def test_snapshot_update_on_error_without_tests_gets_no_note(
     results = _results(
         None,
         RunStatus.ERROR,
-        summary_text="",
         problems=["Usage Error: unrecognized arguments: --snapshot-update"],
         exit_code=4,
     )
@@ -365,7 +365,7 @@ def test_failed_run_keeps_failures_before_the_tail(
         tests=[_failed_test(), _skipped_test(tmp_path)],
         warnings=[_warning(tmp_path)],
     )
-    results = _results(report, RunStatus.FAILED, summary_text="❌ Failed: 1")
+    results = _results(report, RunStatus.FAILED)
 
     reply = _call(run_pytest_check, results)
 
@@ -394,7 +394,7 @@ def test_failures_using_up_lines_still_name_requested_sections(
         tests=[_huge_failure(), noisy, _skipped_test(tmp_path)],
         warnings=[_warning(tmp_path)],
     )
-    results = _results(report, RunStatus.FAILED, summary_text="❌ Failed: 1")
+    results = _results(report, RunStatus.FAILED)
 
     with patch(f"{_PYTEST_TOOL}.report_tail", wraps=report_tail) as tail:
         reply = _call(
@@ -435,7 +435,7 @@ def test_collect_only_gets_no_tail(run_pytest_check: Any, tmp_path: Path) -> Non
     report = _report(
         tmp_path, tests=[_skipped_test(tmp_path)], warnings=[_warning(tmp_path)]
     )
-    results = _results(report, RunStatus.SUSPICIOUS, summary_text="")
+    results = _results(report, RunStatus.SUSPICIOUS)
 
     reply = _call(run_pytest_check, results, extra_args=["--collect-only", "-rsx"])
 
@@ -457,7 +457,7 @@ def test_rx_from_addopts_gets_no_note(run_pytest_check: Any, tmp_path: Path) -> 
 
     reply = _call(run_pytest_check, _results(_report(tmp_path)))
 
-    assert reply == "Pytest check completed. ✅ Passed: 1"
+    assert reply == _PASSED_LINE
 
 
 def test_call_rs_on_clean_run_prints_empty_line(
@@ -468,7 +468,7 @@ def test_call_rs_on_clean_run_prints_empty_line(
     reply = _call(run_pytest_check, _results(_report(tmp_path)), extra_args=["-ra"])
 
     assert reply.splitlines() == [
-        "Pytest check completed. ✅ Passed: 1",
+        _PASSED_LINE,
         "",
         "-ra: no skipped tests, no warnings.",
     ]
@@ -482,7 +482,7 @@ def test_show_capture_reaches_failure_blocks(
     assert failed.call is not None
     failed.call.stdout = "printed text"
     report = _report(tmp_path, tests=[failed])
-    results = _results(report, RunStatus.FAILED, summary_text="❌ Failed: 1")
+    results = _results(report, RunStatus.FAILED)
 
     shown = _call(run_pytest_check, results)
     hidden = _call(run_pytest_check, results, extra_args=["--show-capture=no"])

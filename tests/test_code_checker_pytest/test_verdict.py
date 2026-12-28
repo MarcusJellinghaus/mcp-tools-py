@@ -15,6 +15,9 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     COLLECT_HINT,
     PROBLEMS_HINT,
     XDIST_HINT,
+    FailureKind,
+    PytestRun,
+    RunFailure,
     RunStatus,
     RunVerdict,
     classify_run,
@@ -22,6 +25,7 @@ from mcp_tools_py.code_checker_pytest.verdict import (
     format_collection_problems,
     format_error_text,
     format_suspicious_text,
+    is_collection_error,
 )
 from mcp_tools_py.utils.report_budget import TOOL_LINES
 
@@ -325,3 +329,42 @@ def test_format_collect_only_text_without_collectors() -> None:
     assert format_collect_only_text(report) == (
         "Collected 2 tests in 1.00 seconds. No tests were run.\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("status", "exit_code", "output", "expected"),
+    [
+        (RunStatus.ERROR, 1, "", True),
+        (RunStatus.ERROR, 2, "Interrupted: 1 error during collection", True),
+        (RunStatus.ERROR, 2, "KeyboardInterrupt", False),
+        (RunStatus.ERROR, 3, "", False),
+        (RunStatus.FAILED, 1, "", False),
+    ],
+)
+def test_is_collection_error(
+    status: RunStatus, exit_code: int, output: str, expected: bool
+) -> None:
+    report = _report(error_context=_ctx(exit_code, output))
+    verdict = RunVerdict(status, [], exit_code)
+    assert is_collection_error(report, verdict) is expected
+
+
+def test_pytest_run_defaults() -> None:
+    run = PytestRun(RunVerdict(RunStatus.ERROR, [], 0), None)
+    assert run.report is None
+    assert run.failure is None
+    assert run.test_paths_note is None
+    assert run.workers_note is None
+    assert run.workers_serial is False
+
+
+def test_failure_kind_values() -> None:
+    assert [kind.value for kind in FailureKind] == ["timeout", "no_tests", "error"]
+    assert FailureKind("no_tests") is FailureKind.NO_TESTS
+
+
+def test_run_failure_defaults() -> None:
+    failure = RunFailure(FailureKind.TIMEOUT, "m")
+    assert failure.stderr is None
+    assert failure.marker_error is None
+    assert failure.skip_report is None

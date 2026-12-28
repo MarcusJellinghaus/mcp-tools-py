@@ -5,7 +5,12 @@ import pytest
 from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.code_checker_pytest.models import Collector, PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.reporting import DROPPED_NOTICE
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+)
 from mcp_tools_py.utils.tool_context import ToolContext
 from tests._pytest_results import make_pytest_results
 
@@ -46,15 +51,23 @@ def _skip_report(count: int, distinct: bool = False) -> PytestReport:
     )
 
 
+def _no_tests(skip_report: PytestReport | None) -> PytestRun:
+    """The result of an exit-5 run carrying `skip_report`."""
+    return make_pytest_results(
+        RunStatus.ERROR,
+        [_NO_TESTS],
+        failure=RunFailure(FailureKind.NO_TESTS, _NO_TESTS, skip_report=skip_report),
+        exit_code=5,
+    )
+
+
 def test_format_pytest_result_exit5_skip_block(checker_tools: CheckerTools) -> None:
     """Exit 5 with a skip_report appends the skip block after the error text."""
     without = checker_tools._format_pytest_result_with_details(
-        make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=None),
-        show_details=True,
+        _no_tests(None), show_details=True
     )
     result = checker_tools._format_pytest_result_with_details(
-        make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=_skip_report(2)),
-        show_details=True,
+        _no_tests(_skip_report(2)), show_details=True
     )
     assert result == (
         f"{without}\n⏭️ Skipped: 2\n"
@@ -73,8 +86,7 @@ def test_format_pytest_result_error_without_skip_report(
         make_pytest_results(RunStatus.ERROR, [_NO_TESTS]), show_details=True
     )
     empty = checker_tools._format_pytest_result_with_details(
-        make_pytest_results(RunStatus.ERROR, [_NO_TESTS], skip_report=_skip_report(0)),
-        show_details=True,
+        _no_tests(_skip_report(0)), show_details=True
     )
     assert "Skipped" not in plain
     assert empty == plain
@@ -86,9 +98,7 @@ def test_format_pytest_result_exit5_skip_block_budget(
     """Skip reasons past the budget are named in the notice; the reply stays within it."""
     max_lines, max_chars = 15, 1500
     result = checker_tools._format_pytest_result_with_details(
-        make_pytest_results(
-            RunStatus.ERROR, [_NO_TESTS], skip_report=_skip_report(60, distinct=True)
-        ),
+        _no_tests(_skip_report(60, distinct=True)),
         show_details=True,
         max_lines=max_lines,
         max_chars=max_chars,

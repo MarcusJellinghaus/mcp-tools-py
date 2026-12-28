@@ -4,7 +4,7 @@ import logging
 import shutil
 import tempfile
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from mcp_tools_py.code_checker_pytest.coverage import (
     coverage_args,
@@ -37,7 +37,7 @@ from mcp_tools_py.code_checker_pytest.report_extras import (
 from mcp_tools_py.code_checker_pytest.reporting import capture_kinds
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_coverage_source
 from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
@@ -76,12 +76,12 @@ def _defaults_select(effective: EffectiveConfig) -> bool:
 
 
 def _defaults_may_explain(
-    test_results: dict[str, Any], collect_only: bool, effective: EffectiveConfig
+    run: PytestRun, collect_only: bool, effective: EffectiveConfig
 ) -> bool:
     """Return whether the defaults could explain the result.
 
     Args:
-        test_results: The result of check_code_with_pytest.
+        run: The result of check_code_with_pytest.
         collect_only: The call has ``--collect-only``.
         effective: The effective config of the call.
 
@@ -90,12 +90,13 @@ def _defaults_may_explain(
         suspicious (not under ``--collect-only``), may have deselected tests
         under pytest-xdist, or the call's ``-m`` replaced a default ``-m``.
     """
-    status = test_results["verdict"].status
+    status = run.verdict.status
     if status in (RunStatus.FAILED, RunStatus.ERROR):
         return True
-    summary = test_results.get("summary") or {}
-    deselected = summary.get("deselected") or 0
-    if deselected or (summary.get("collected") or 0) - deselected == 0:
+    summary = run.report.summary if run.report is not None else None
+    deselected = (summary.deselected if summary else 0) or 0
+    collected = summary.collected if summary else 0
+    if deselected or collected - deselected == 0:
         return True
     if status is RunStatus.SUSPICIOUS and not collect_only:
         return True
@@ -380,7 +381,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 )
 
             # Run pytest
-            test_results = check_code_with_pytest(
+            run = check_code_with_pytest(
                 project_dir=project_dir,
                 test_folder=context.test_folder,
                 python_executable=interpreter,
@@ -394,17 +395,16 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 timeout_seconds=run_timeout,
                 effective=effective,
             )
-            workers_note = test_results.get("workers_note")
-            if test_results.get("workers_serial"):
+            workers_note = run.workers_note
+            if run.workers_serial:
                 # A run sized to serial reports like one without -n.
                 effective = replace(effective, numprocesses=False)
 
-            summary = test_results.get("summary", {})
-            verdict = test_results["verdict"]
+            verdict = run.verdict
+            report = run.report
             # The digest is built first so the failure section gets what is left
             digest: str | None = None
             if coverage_run is not None:
-                report = test_results.get("test_results")
                 # Without a parsed report, JSON from import-time lines proves nothing.
                 data = (
                     read_coverage_report(coverage_run.temp_dir)
@@ -436,7 +436,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             # Always show detailed failure output
             flags = report_flags(effective)
             result = checker_tools._format_pytest_result_with_details(
-                test_results,
+                run,
                 show_details=True,
                 show_output=sanitized.show_output,
                 collect_only=sanitized.collect_only,
@@ -446,7 +446,6 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
 
             # The report sections and the hint get what the main reply left
-            report = test_results.get("test_results")
             with_tests = has_tests(report, sanitized.collect_only)
             if with_tests and report is not None:
                 tail = report_tail(
@@ -460,19 +459,17 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             # Prepend the workers, defaults, marker, test-paths and deduplication notes
             # so LLM can self-correct
-            test_paths_note = test_results.get("test_paths_note")
+            test_paths_note = run.test_paths_note
             top = (
                 addopts_notes(effective)
-                if _defaults_may_explain(
-                    test_results, sanitized.collect_only, effective
-                )
+                if _defaults_may_explain(run, sanitized.collect_only, effective)
                 and not _config_problem_in_paths_note(effective, test_paths_note)
                 else []
             )
             top += marker_notes(
                 effective,
-                test_results.get("exit_code"),
-                test_results.get("marker_error"),
+                run.exit_code,
+                run.failure.marker_error if run.failure else None,
             )
             if with_tests:
                 top += flag_notes(flags)
@@ -488,21 +485,24 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             if digest is not None:
                 result = f"{result}\n\n{digest}"
 
-            if verdict.status in (RunStatus.PASSED, RunStatus.FAILED):
+            if report is not None and verdict.status in (
+                RunStatus.PASSED,
+                RunStatus.FAILED,
+            ):
                 logger.info(
                     "Pytest execution completed",
                     extra={
-                        "passed": summary.get("passed", 0) or 0,
-                        "failed": summary.get("failed", 0) or 0,
-                        "errors": summary.get("error", 0) or 0,
-                        "duration": summary.get("duration", 0) or 0,
+                        "passed": report.summary.passed or 0,
+                        "failed": report.summary.failed or 0,
+                        "errors": report.summary.error or 0,
+                        "duration": report.duration or 0,
                         "status": verdict.status.value,
                     },
                 )
-            elif verdict.status is RunStatus.SUSPICIOUS:
+            elif report is not None and verdict.status is RunStatus.SUSPICIOUS:
                 logger.warning(
                     "Pytest run reported no outcomes",
-                    extra={"collected": summary.get("collected", 0) or 0},
+                    extra={"collected": report.summary.collected or 0},
                 )
             else:
                 logger.error(

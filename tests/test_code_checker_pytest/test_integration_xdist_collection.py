@@ -33,7 +33,5 @@ def test_xdist_collection_mismatch_is_error(tmp_path: Path) -> None:
         timeout_seconds=120,
     )
 
-    assert result["verdict"].status is RunStatus.ERROR
-    assert any(
-        "Different tests were collected" in p for p in result["verdict"].problems
-    )
+    assert result.verdict.status is RunStatus.ERROR
+    assert any("Different tests were collected" in p for p in result.verdict.problems)

@@ -100,12 +100,12 @@ class TestToolHandlerShortCircuit:
         with patch(_PYTEST_RUNNER) as mock_check:
             mock_check.return_value = make_pytest_results(
                 summary={"passed": 5, "failed": 0, "error": 0, "collected": 5},
-                test_results=None,
             )
             result = tools["run_pytest_check"]()
 
         assert "not available" not in result
-        assert "All 5 tests passed" in result
+        assert "Pytest check completed" in result
+        assert "Passed: 5" in result
 
     def test_resolved_interpreter_passed_to_pytest_runner(
         self, all_modules_importable: Any
@@ -122,7 +122,6 @@ class TestToolHandlerShortCircuit:
             registered_tools = capture_tools(mock_fastmcp.return_value)
             mock_check.return_value = make_pytest_results(
                 summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
-                test_results=None,
             )
 
             server = _create_server(
@@ -156,7 +155,6 @@ class TestToolHandlerShortCircuit:
             registered_tools = capture_tools(mock_fastmcp.return_value)
             mock_check.return_value = make_pytest_results(
                 summary={"passed": 1, "failed": 0, "error": 0, "collected": 1},
-                test_results=None,
             )
 
             server = _create_server(

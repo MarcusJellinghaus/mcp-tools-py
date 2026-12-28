@@ -4,6 +4,20 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## pytest: a failed run is no longer reported as "no tests" (#374)
+
+- `PythonToolkit` `test` reports `skipped` only when pytest found no tests
+  (exit 5). A failed run whose output, `pytest.exit` message or project path
+  contains "No Tests Found" is now `error`. In `test@unattended`, such a group
+  stops the later groups, as every `error` does.
+- The error log records "Pytest execution failed" and "Pytest code check
+  failed" carry the failure kind in `error_type` (`timeout` or `error`)
+  instead of an exception class name. Messages, levels and order are
+  unchanged.
+- `run_pytest_check` replies are unchanged.
+
+---
+
 ## pylint: "could not run" is an error, not "no issues" (#365)
 
 - When pylint could not run — empty stdout (any exit code) or exit-code bit

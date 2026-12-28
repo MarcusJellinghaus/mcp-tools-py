@@ -8,7 +8,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from mcp_tools_py.code_checker_pytest.marker_hint import STRICT_SUGGESTION
-from mcp_tools_py.code_checker_pytest.verdict import RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    FailureKind,
+    PytestRun,
+    RunFailure,
+    RunStatus,
+)
 from mcp_tools_py.toolkit import UNATTENDED_EXCLUDED_MARKERS
 from mcp_tools_py.utils.project_config import resolve_test_paths
 from tests._pytest_results import make_pytest_results
@@ -62,25 +67,34 @@ def _results(
     exit_code: int | None = 0,
     marker_error: str | None = None,
     **fields: Any,
-) -> dict[str, Any]:
-    return make_pytest_results(
-        status, problems, exit_code=exit_code, marker_error=marker_error, **fields
-    )
+) -> PytestRun:
+    if marker_error is not None:
+        message = problems[0] if problems else ""
+        fields["failure"] = RunFailure(
+            FailureKind.ERROR, message, marker_error=marker_error
+        )
+        exit_code = 4
+    return make_pytest_results(status, problems, exit_code=exit_code, **fields)
 
 
-def _passed(**summary: Any) -> dict[str, Any]:
+def _passed(**summary: Any) -> PytestRun:
     return _results(summary={"passed": 2, "collected": 2, **summary})
 
 
-def _failed() -> dict[str, Any]:
+def _failed() -> PytestRun:
     return _results(RunStatus.FAILED, summary={"failed": 1, "collected": 1})
 
 
-def _no_tests() -> dict[str, Any]:
-    return _results(RunStatus.ERROR, [_NO_TESTS], exit_code=5)
+def _no_tests() -> PytestRun:
+    return _results(
+        RunStatus.ERROR,
+        [_NO_TESTS],
+        exit_code=5,
+        failure=RunFailure(FailureKind.NO_TESTS, _NO_TESTS),
+    )
 
 
-def _call(run_pytest_check: Any, results: dict[str, Any], **kwargs: Any) -> str:
+def _call(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
     with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
         reply: str = run_pytest_check(**kwargs)
     return reply
@@ -143,7 +157,7 @@ def test_deselected_tests_show_the_line(run_pytest_check: Any, tmp_path: Path) -
     ids=["failed", "error", "suspicious"],
 )
 def test_unclean_runs_show_the_line(
-    run_pytest_check: Any, tmp_path: Path, results: dict[str, Any]
+    run_pytest_check: Any, tmp_path: Path, results: PytestRun
 ) -> None:
     _pyproject(tmp_path, 'addopts = "-n auto"')
 
@@ -230,7 +244,7 @@ def test_pytest_ini_on_a_failure_shows_the_not_read_note(
     assert _addopts_lines(reply) == []
 
 
-def _ini_failure(project_dir: Path) -> dict[str, Any]:
+def _ini_failure(project_dir: Path) -> PytestRun:
     """A failed run of a pytest.ini project, with its real test-paths note."""
     (project_dir / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     _, note = resolve_test_paths(str(project_dir), None)
