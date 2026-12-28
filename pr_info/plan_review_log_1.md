@@ -1,0 +1,36 @@
+# review-plan review log 1
+
+## Round 1 — 2026-12-28
+
+**Findings**:
+
+`pr_info/steps/step_3.md:195` — high — The TESTS item converts only `TestRunTestPathsNote.test_skipped` to a NO_TESTS failure. Other toolkit tests also expect `skipped` from "No Tests Found" text in an ERROR verdict: `test_toolkit_test.py::test_error_no_tests_found_is_skipped`, `test_toolkit_test_errors.py::test_skipped_is_one_line_with_details_in_raw`, `_skipped()` in `test_toolkit_unattended.py`, and `test_toolkit_workers.py::test_skipped_carries_workers_note` (the last one has a report and exit 5). With the new helper default (ERROR → `FailureKind.ERROR`) all of them turn into `error`. List each one as `failure=RunFailure(FailureKind.NO_TESTS, …)` with no report. Otherwise the implementer may change the assertions to `error`, and the tests for `skipped` are lost.
+`pr_info/steps/step_3.md:164` — high — The helper passes `**notes: Any` on to `PytestRun`. Existing callers pass `timed_out=True`, `error_message=` and `stderr=` (`test_toolkit_unattended.py` `_timed_out` and line 197; the dicts in `test_toolkit_test_errors.py` once step 1 converts them). `PytestRun` has no such fields, so these calls raise `TypeError`. The TESTS item doesn't say how to map them to `failure=RunFailure(FailureKind.TIMEOUT/ERROR, message, stderr=…)`. Replace `**notes` with explicit keyword arguments: `test_paths_note`, `workers_note`, `workers_serial`.
+`pr_info/steps/step_3.md:101` — medium — HOW calls `mkdtemp` → `_build_command` before the `try`/`finally`. `_build_command` calls `resolve_test_paths`, which raises `ValueError` on a bad `testpaths`. When `run_tests` is called directly, the temp folder then leaks. Today the outer `try` covers command building. The `finally` must also cover `_build_command` and `_build_env`.
+`pr_info/steps/step_3.md:1` — medium — Step 3 changes 5 source files and about 35 test files in one commit, too much for one LLM context. The issue requires only the return type, its callers and the helper to change together. Extracting `_build_command` and `_build_env` from `run_tests` doesn't change behaviour and is covered by the existing tests. Move that extraction into its own step before step 3.
+`pr_info/steps/step_3.md:117` — low — `pytest_config_problem(...) or resolve_test_paths(...)[1]` is not today's if/else. With explicit test paths and no config problem, it would call `resolve_test_paths`, which can raise on a bad `testpaths`. Write it as the if/else from today's code.
+`pr_info/steps/step_4.md:38` — low — The upgrade note (and `summary.md:20`) lists `no_tests` as an `error_type` value. NO_TESTS writes no error record, so only `timeout` and `error` can appear.
+`pr_info/steps/summary.md:166` — low — The new `tests/test_code_checker_pytest/test_runner_failures.py` is created unconditionally, so the tests for `runners.py` end up in a third file. Step 3's precondition only allows that when `test_runners.py` would exceed 750 lines. Make the new file conditional on that limit, as the precondition says.
+
+**Decisions**:
+
+tasks
+
+- In pr_info/steps/step_3.md (TESTS item near line 195), list every test that today expects `skipped` from "No Tests Found" text in an ERROR verdict and say each must be built with `failure=RunFailure(FailureKind.NO_TESTS, ...)` and no report, so it still asserts `skipped`: `TestRunTestPathsNote.test_skipped`, `test_toolkit_test.py::test_error_no_tests_found_is_skipped`, `test_toolkit_test_errors.py::test_skipped_is_one_line_with_details_in_raw`, the `_skipped()` helper in `test_toolkit_unattended.py`, and `test_toolkit_workers.py::test_skipped_carries_workers_note` (drop its report and exit 5). Also state that their assertions must not change to `error`.
+- In pr_info/steps/step_3.md (helper near line 164), replace `**notes: Any` with explicit keyword arguments `test_paths_note`, `workers_note` and `workers_serial`. Add mapping instructions for current callers: `timed_out=True` becomes `failure=RunFailure(FailureKind.TIMEOUT, message)`, and `error_message=`/`stderr=` become `failure=RunFailure(FailureKind.ERROR, message, stderr=...)`. Cover the `_timed_out` helper and line 197 in `test_toolkit_unattended.py` and the converted dicts in `test_toolkit_test_errors.py`.
+- In pr_info/steps/step_3.md (HOW near line 101), move the `_build_command` and `_build_env` calls inside the `try`/`finally` that removes the `mkdtemp` folder, so a `ValueError` from `resolve_test_paths` cannot leak the temp folder. Add a test for this case: a bad `testpaths` with `run_tests` called directly removes the temp folder.
+- Split the plan: add a new step before the current step 3 that only extracts `_build_command` and `_build_env` from `run_tests`, with no behaviour change and the existing tests as coverage. Remove that extraction from step 3 and renumber the later steps and summary.md to match.
+- In pr_info/steps/step_3.md (near line 117), replace `pytest_config_problem(...) or resolve_test_paths(...)[1]` with the if/else structure of today's code, so `resolve_test_paths` is not called when explicit test paths are given.
+- In pr_info/steps/step_4.md (line 38) and pr_info/steps/summary.md (line 20), remove `no_tests` from the listed `error_type` values. Only `timeout` and `error` can appear, because NO_TESTS writes no error record.
+- In pr_info/steps/summary.md (line 166) and step 3, create `tests/test_code_checker_pytest/test_runner_failures.py` only if adding the new tests to `test_runners.py` would take it past 750 lines, as step 3's precondition says. Otherwise add the tests to `test_runners.py`.
+
+**Changes**:
+
+applied
+applied
+applied
+applied
+applied
+applied
+applied
+applied
