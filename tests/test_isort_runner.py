@@ -311,3 +311,55 @@ def test_run_isort_failure_paths_have_no_banner(
 
     _fixed_version_line.assert_not_called()
     assert "isort 0.0.0" not in result.output
+
+
+@pytest.mark.parametrize(
+    "command_result",
+    [
+        make_command_result(timed_out=True, execution_error="timed out"),
+        make_command_result(execution_error="FileNotFoundError: isort"),
+    ],
+    ids=["timed_out", "execution_error"],
+)
+@patch("mcp_tools_py.formatter.isort_runner.execute_command")
+def test_run_isort_could_not_run_sets_failure(
+    mock_exec: MagicMock, command_result: CommandResult
+) -> None:
+    mock_exec.return_value = command_result
+
+    result = run_isort("/usr/bin/python", ["src"], "/project")
+
+    assert result.failure
+
+
+def test_run_isort_missing_binary_sets_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(isort_runner, "formatter_binary", MagicMock(return_value=None))
+
+    result = run_isort("/usr/bin/python", ["src"], "/project")
+
+    assert result.failure
+
+
+@pytest.mark.parametrize(
+    "command_result",
+    [
+        make_command_result(stdout="Fixing src/foo.py"),
+        make_command_result(
+            return_code=1,
+            stderr="ERROR: src/foo.py Imports are incorrectly sorted and/or formatted.",
+        ),
+        make_command_result(stderr=_UNPARSABLE_OUTPUT),
+    ],
+    ids=["fixed", "would_sort", "unparsable"],
+)
+@patch("mcp_tools_py.formatter.isort_runner.execute_command")
+def test_run_isort_ran_has_no_failure(
+    mock_exec: MagicMock, command_result: CommandResult
+) -> None:
+    mock_exec.return_value = command_result
+
+    result = run_isort("/usr/bin/python", ["src"], "/project")
+
+    assert result.failure is None

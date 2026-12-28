@@ -281,3 +281,80 @@ def test_real_ruff_formats_other_files(
     assert ugly.read_text(encoding="utf-8") == "x = 1\n"
     assert result.unparsable_files == ["src/bad.py"]
     assert result.success is False
+
+
+@pytest.mark.parametrize(
+    ("command_result", "check_only"),
+    [
+        (make_command_result(timed_out=True, execution_error="timed out"), False),
+        (make_command_result(execution_error="FileNotFoundError: ruff"), False),
+        (
+            make_command_result(
+                return_code=2, stderr="ruff failed\n  Cause: bad pyproject.toml\n"
+            ),
+            False,
+        ),
+        (make_command_result(return_code=1, stdout="[not json"), True),
+    ],
+    ids=["timed_out", "execution_error", "exit_2_no_parse_line", "malformed_json"],
+)
+@patch(_EXECUTE)
+def test_could_not_run_sets_failure(
+    mock_exec: MagicMock,
+    command_result: CommandResult,
+    check_only: bool,
+    tmp_path: Path,
+) -> None:
+    mock_exec.return_value = command_result
+
+    result = run_ruff_format(
+        "/usr/bin/python", ["src"], str(tmp_path), check_only=check_only
+    )
+
+    assert result.failure
+
+
+def test_missing_binary_sets_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ruff_runner, "formatter_binary", MagicMock(return_value=None))
+
+    result = run_ruff_format("/usr/bin/python", ["src"], str(tmp_path))
+
+    assert result.failure
+
+
+@patch(_EXECUTE)
+def test_ran_has_no_failure(mock_exec: MagicMock, tmp_path: Path) -> None:
+    unformatted = json.dumps([_unformatted(tmp_path, "src", "ugly.py")])
+    mock_exec.return_value = make_command_result(return_code=1, stdout=unformatted)
+    would_reformat = run_ruff_format(
+        "/usr/bin/python", ["src"], str(tmp_path), check_only=True
+    )
+    mock_exec.return_value = make_command_result(
+        return_code=2,
+        stderr="error: Failed to parse src/bad.py:1:7: Expected ')', found ':'\n",
+    )
+    unparsable = run_ruff_format("/usr/bin/python", ["src"], str(tmp_path))
+
+    assert would_reformat.failure is None
+    assert unparsable.failure is None
+    assert unparsable.unparsable_files == ["src/bad.py"]
+
+
+def test_real_ruff_unparsable_file_has_no_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ruff_runner, "formatter_binary", common.formatter_binary)
+    monkeypatch.setattr(ruff_runner, "version_line", common.version_line)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "good.py").write_text("x = 1\n", encoding="utf-8")
+    (src / "bad.py").write_text("def f(:\n", encoding="utf-8")
+
+    for check_only in (False, True):
+        result = run_ruff_format(
+            "/nonexistent/python", ["src"], str(tmp_path), check_only=check_only
+        )
+        assert result.failure is None
+        assert result.unparsable_files == ["src/bad.py"]

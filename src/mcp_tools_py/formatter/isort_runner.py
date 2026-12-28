@@ -76,6 +76,7 @@ def run_isort(
     Returns:
         FormatterResult with output, changed files, and any files isort could
         not read. success is True only when isort exited 0 and read every file.
+        failure is set when isort is missing, timed out or failed to start.
     """
     env = environment or PythonEnvironment.resolve()
     binary = formatter_binary("isort", env)
@@ -84,6 +85,7 @@ def run_isort(
             output=f"isort is not available: no console script found in {env.bin_dir}",
             success=False,
             files_changed=[],
+            failure="isort is not available",
         )
 
     command = [binary]
@@ -99,6 +101,7 @@ def run_isort(
             output=f"isort timed out after {timeout_seconds} seconds.",
             success=False,
             files_changed=[],
+            failure=f"timed out after {timeout_seconds} seconds",
         )
 
     if result.execution_error:
@@ -106,6 +109,7 @@ def run_isort(
             output=f"isort failed to run: {result.execution_error}",
             success=False,
             files_changed=[],
+            failure=f"failed to run: {result.execution_error}",
         )
 
     output = combine_output(result)

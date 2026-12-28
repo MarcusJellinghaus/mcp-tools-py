@@ -11,14 +11,29 @@ from mcp_tools_py.formatter.models import FormatterResult
 from mcp_tools_py.utils.mcp_protocols import GuardedMCP
 from mcp_tools_py.utils.report_budget import GUARD_HINT, GUARD_LINES
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests._tool_capture import capture_tools
 
 
 @pytest.fixture(autouse=True)
 def _declare_formatter(tool_context: ToolContext) -> None:
-    """Declare black, so calls without `steps` resolve instead of erroring."""
+    """Declare black, so calls without `steps` resolve instead of erroring.
+
+    Also creates the folders the tests name as `target_directories`.
+    """
     (tool_context.project_dir / "pyproject.toml").write_text(
         '[tool.mcp-tools-py]\nformatter = "black"\n'
+    )
+    (tool_context.project_dir / "src").mkdir()
+    (tool_context.project_dir / "tests").mkdir()
+
+
+def _all_steps_ok_runner() -> MagicMock:
+    """A runner mock that reports every requested step as clean."""
+    return MagicMock(
+        side_effect=lambda *args, **kwargs: {
+            step: _make_formatter_result() for step in args[3]
+        }
     )
 
 
@@ -107,17 +122,17 @@ class TestStepOrdering:
 class TestValidation:
     """Tests for input validation."""
 
-    def test_runner_value_error_returns_error(self, tool_context: ToolContext) -> None:
-        """Runner raises ValueError, wrapper returns error string."""
+    def test_runner_value_error_raises(self, tool_context: ToolContext) -> None:
+        """Runner raises ValueError, the tool raises ToolFailure with its text."""
         run_format = _capture_run_format_code(tool_context)
 
         mock_runner = MagicMock(side_effect=ValueError("bad timeout"))
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(steps=["black"], target_directories=["src"])
-
-        assert "Error" in result
-        assert "bad timeout" in result
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure, match="Error: bad timeout"),
+        ):
+            run_format(steps=["black"], target_directories=["src"])
 
     def test_unknown_step_reported_as_invalid_not_missing(
         self, tool_context: ToolContext
@@ -127,24 +142,84 @@ class TestValidation:
 
         mock_runner = MagicMock()
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(steps=["foo"], target_directories=["src"])
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure) as excinfo,
+        ):
+            run_format(steps=["foo"], target_directories=["src"])
 
         mock_runner.assert_not_called()
-        assert "Invalid formatter steps: ['foo']" in result
-        assert "not available" not in result
+        assert "Invalid formatter steps: ['foo']" in str(excinfo.value)
+        assert "not available" not in str(excinfo.value)
 
-    def test_empty_steps_returns_error(self, tool_context: ToolContext) -> None:
+    def test_empty_steps_raises(self, tool_context: ToolContext) -> None:
         """steps=[] is a caller error, not a request for the defaults."""
         run_format = _capture_run_format_code(tool_context)
 
         mock_runner = MagicMock()
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(steps=[], target_directories=["src"])
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure, match="^Error:"),
+        ):
+            run_format(steps=[], target_directories=["src"])
 
         mock_runner.assert_not_called()
-        assert result.startswith("Error:")
+
+    def test_missing_target_directory_raises(self, tool_context: ToolContext) -> None:
+        """A named folder that does not exist is refused before any step runs."""
+        run_format = _capture_run_format_code(tool_context)
+
+        mock_runner = MagicMock()
+
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure, match="target_directories not found: missing"),
+        ):
+            run_format(target_directories=["missing"])
+
+        mock_runner.assert_not_called()
+
+    def test_resolve_error_raises(self, tool_context: ToolContext) -> None:
+        """A resolve error string from resolve_target_directories is raised."""
+        run_format = _capture_run_format_code(tool_context)
+
+        with (
+            patch(
+                "mcp_tools_py.formatter.formatter_tools.resolve_target_directories",
+                return_value="Error: no folders",
+            ),
+            pytest.raises(ToolFailure, match="Error: no folders"),
+        ):
+            run_format()
+
+    def test_failed_step_raises_with_progress_line(
+        self, tool_context: ToolContext
+    ) -> None:
+        """A step that could not run raises with the report and progress line."""
+        run_format = _capture_run_format_code(tool_context)
+        timed_out = FormatterResult(
+            output="black timed out after 5 seconds.",
+            success=False,
+            files_changed=[],
+            failure="timed out after 5 seconds",
+        )
+
+        mock_runner = MagicMock(
+            return_value={"isort": _make_formatter_result(), "black": timed_out}
+        )
+
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure) as excinfo,
+        ):
+            run_format(target_directories=["src"], check_only=True)
+
+        message = str(excinfo.value)
+        assert "## black\nblack timed out after 5 seconds." in message
+        assert message.endswith(
+            "Completed steps: isort. Failed: black. Not run: (none)."
+        )
 
 
 class TestTargetDirectories:
@@ -238,12 +313,19 @@ class TestCheckOnlyMode:
             }
         )
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(target_directories=["src"])
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure) as excinfo,
+        ):
+            run_format(target_directories=["src"])
 
-        assert "## isort" in result
-        assert "Formatting stopped" in result
-        assert "## black" not in result
+        message = str(excinfo.value)
+        assert "## isort" in message
+        assert "Formatting stopped" in message
+        assert "## black" not in message
+        assert message.endswith(
+            "Completed steps: isort. Failed: (none). Not run: black."
+        )
 
 
 class TestOutput:
@@ -365,7 +447,7 @@ class TestTimeouts:
         )
         run_format = _capture_run_format_code(tool_context)
 
-        mock_runner = MagicMock(return_value={})
+        mock_runner = _all_steps_ok_runner()
 
         with patch(_RUNNER_PATCH, mock_runner):
             run_format(target_directories=["src"])
@@ -379,7 +461,7 @@ class TestTimeouts:
         """Explicit ruff steps get the default `ruff` budget."""
         run_format = _capture_run_format_code(tool_context)
 
-        mock_runner = MagicMock(return_value={})
+        mock_runner = _all_steps_ok_runner()
 
         with patch(_RUNNER_PATCH, mock_runner):
             run_format(
@@ -395,7 +477,7 @@ class TestTimeouts:
 class TestToolAvailability:
     """Tests for tool availability checking."""
 
-    def test_tool_unavailable_returns_error(self, tool_context: ToolContext) -> None:
+    def test_tool_unavailable_raises(self, tool_context: ToolContext) -> None:
         """black not available, verify error before runner is called."""
         run_format = _capture_run_format_code(tool_context)
 
@@ -405,12 +487,27 @@ class TestToolAvailability:
 
         mock_runner = MagicMock()
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(target_directories=["src"])
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure, match="black is not available"),
+        ):
+            run_format(target_directories=["src"])
 
         # Runner should NOT have been called
         mock_runner.assert_not_called()
-        assert "black is not available" in result
+
+    def test_tool_unavailable_checked_before_paths(
+        self, tool_context: ToolContext
+    ) -> None:
+        """A missing formatter is reported before a missing folder."""
+        run_format = _capture_run_format_code(tool_context)
+
+        binary = tool_context.tool_environment.binary("black")
+        assert binary is not None
+        binary.unlink()
+
+        with pytest.raises(ToolFailure, match="black is not available"):
+            run_format(target_directories=["missing"])
 
     def test_ruff_step_availability_checked_against_ruff(
         self, tool_context: ToolContext
@@ -424,18 +521,19 @@ class TestToolAvailability:
 
         mock_runner = MagicMock()
 
-        with patch(_RUNNER_PATCH, mock_runner):
-            result = run_format(steps=["ruff_format"], target_directories=["src"])
+        with (
+            patch(_RUNNER_PATCH, mock_runner),
+            pytest.raises(ToolFailure, match="^Error: .*ruff is not available"),
+        ):
+            run_format(steps=["ruff_format"], target_directories=["src"])
 
         mock_runner.assert_not_called()
-        assert result.startswith("Error:")
-        assert "ruff is not available" in result
 
     def test_runner_gets_tool_environment(self, tool_context: ToolContext) -> None:
         """The runners invoke the environment availability was checked against."""
         run_format = _capture_run_format_code(tool_context)
 
-        mock_runner = MagicMock(return_value={})
+        mock_runner = _all_steps_ok_runner()
 
         with patch(_RUNNER_PATCH, mock_runner):
             run_format(target_directories=["src"])

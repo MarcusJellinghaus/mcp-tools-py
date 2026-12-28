@@ -280,3 +280,74 @@ def test_run_black_failure_paths_have_no_banner(
 
     _fixed_version_line.assert_not_called()
     assert "black 0.0.0" not in result.output
+
+
+_CANNOT_PARSE = (
+    "error: cannot format src/bad.py: Cannot parse for target version "
+    "Python 3.12: 1:6: def f(:\nOh no! 1 file failed to reformat."
+)
+
+
+@pytest.mark.parametrize(
+    "command_result",
+    [
+        make_command_result(timed_out=True, execution_error="timed out"),
+        make_command_result(execution_error="FileNotFoundError: black"),
+        make_command_result(return_code=123, stderr="error: cannot format x.py: boom"),
+        make_command_result(
+            return_code=123, stderr=f"{_CANNOT_PARSE}\nerror: cannot format y.py: boom"
+        ),
+        make_command_result(return_code=123, stderr="Oh no! internal error"),
+        make_command_result(return_code=2, stderr="Error: No such option: --nope"),
+    ],
+    ids=[
+        "timed_out",
+        "execution_error",
+        "exit_123_other_error",
+        "exit_123_mixed_errors",
+        "exit_123_no_error_line",
+        "exit_2_usage",
+    ],
+)
+@patch("mcp_tools_py.formatter.black_runner.execute_command")
+def test_run_black_could_not_run_sets_failure(
+    mock_exec: MagicMock, command_result: CommandResult
+) -> None:
+    mock_exec.return_value = command_result
+
+    result = run_black("/usr/bin/python", ["src"], "/project")
+
+    assert result.failure
+
+
+def test_run_black_missing_binary_sets_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(black_runner, "formatter_binary", MagicMock(return_value=None))
+
+    result = run_black("/usr/bin/python", ["src"], "/project")
+
+    assert result.failure
+
+
+@pytest.mark.parametrize(
+    "command_result",
+    [
+        make_command_result(stderr="All done!"),
+        make_command_result(
+            return_code=1, stderr="would reformat src/foo.py\nOh no! 1 file would be"
+        ),
+        make_command_result(return_code=123, stderr=_CANNOT_PARSE),
+    ],
+    ids=["clean", "would_reformat", "exit_123_cannot_parse_only"],
+)
+@patch("mcp_tools_py.formatter.black_runner.execute_command")
+def test_run_black_ran_has_no_failure(
+    mock_exec: MagicMock, command_result: CommandResult
+) -> None:
+    mock_exec.return_value = command_result
+
+    result = run_black("/usr/bin/python", ["src"], "/project", check_only=True)
+
+    assert result.failure is None
+    assert result.unparsable_files == []

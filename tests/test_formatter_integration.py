@@ -12,6 +12,7 @@ from mcp_tools_py.formatter.formatter_tools import FormatterTools
 from mcp_tools_py.formatter.runner import run_format_code
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _RUFF_PYPROJECT = '[tool.ruff.format]\nquote-style = "double"\n'
 _BLACK_PYPROJECT = "[tool.black]\nline-length = 88\n"
@@ -166,14 +167,12 @@ class TestResolutionErrors:
             run_format_code(sys.executable, root, ["src"], steps=[])
 
     def test_empty_steps_rejected_by_mcp_tool(self, tmp_path: Path) -> None:
-        """Acceptance: steps=[] returns an error string at the MCP layer."""
+        """Acceptance: steps=[] raises ToolFailure at the MCP layer."""
         root = _project(tmp_path, _RUFF_PYPROJECT, {"src/mod.py": _FORMATTED})
         run_format = _capture_mcp_run_format_code(root)
 
-        result = run_format(steps=[], target_directories=["src"])
-
-        assert result.startswith("Error:")
-        assert "must not be empty" in result
+        with pytest.raises(ToolFailure, match="^Error: .*must not be empty"):
+            run_format(steps=[], target_directories=["src"])
 
     @pytest.mark.parametrize(
         "pyproject",

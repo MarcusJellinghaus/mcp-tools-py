@@ -9,6 +9,8 @@ from mcp_tools_py.formatter.runner import run_format_code as _run_format_code
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.line_length_config import check_line_length_conflicts
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.utils.mcp_protocols import FastMCPProtocol
@@ -53,6 +55,10 @@ class FormatterTools:
 
             Returns:
                 Formatted output with markdown headers per step.
+
+            Raises:
+                ToolFailure: a step could not run or was skipped; the message
+                    keeps the report and names the completed steps.
             """
             # Reject unknown steps before they reach the availability check,
             # which would otherwise report them as uninstalled tools.
@@ -62,21 +68,24 @@ class FormatterTools:
                 )
                 validate_steps(resolved_steps)
             except ValueError as exc:
-                return f"Error: {exc}"
-
-            # Resolve target directories
-            resolved = resolve_target_directories(
-                str(self.context.project_dir), target_directories, "formatter"
-            )
-            if isinstance(resolved, str):
-                return resolved
-            dirs = resolved
+                raise ToolFailure(f"Error: {exc}") from exc
 
             # Check tool availability upfront
             for step in resolved_steps:
                 tool = step_tool(step)
                 if not self.context.is_tool_available(tool):
-                    return f"Error: {self.context.unavailable_message(tool)}"
+                    raise ToolFailure(
+                        f"Error: {self.context.unavailable_message(tool)}"
+                    )
+
+            project_dir = str(self.context.project_dir)
+            check_named_paths(project_dir, target_directories, "target_directories")
+            resolved = resolve_target_directories(
+                project_dir, target_directories, "formatter"
+            )
+            if isinstance(resolved, str):
+                raise ToolFailure(resolved)
+            dirs = resolved
 
             # Check for line-length conflicts
             warnings = check_line_length_conflicts(
@@ -100,11 +109,24 @@ class FormatterTools:
                     environment=self.context.tool_environment,
                 )
             except ValueError as exc:
-                return f"Error: {exc}"
+                raise ToolFailure(f"Error: {exc}") from exc
 
             output = _format_results(results, resolved_steps, check_only)
             if warnings:
                 output = "\n".join(warnings) + "\n\n" + output
+
+            failed = [s for s in resolved_steps if s in results and results[s].failure]
+            skipped = [s for s in resolved_steps if s not in results]
+            if failed or skipped:
+                done = [
+                    s for s in resolved_steps if s in results and not results[s].failure
+                ]
+                line = (
+                    f"Completed steps: {', '.join(done) or '(none)'}. "
+                    f"Failed: {', '.join(failed) or '(none)'}. "
+                    f"Not run: {', '.join(skipped) or '(none)'}."
+                )
+                raise ToolFailure(f"{output}\n\n{line}")
             return output
 
 

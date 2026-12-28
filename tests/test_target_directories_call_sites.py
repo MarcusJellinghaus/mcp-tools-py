@@ -22,6 +22,7 @@ _SENTINEL = "Error resolving target directories: sentinel"
 _RUFF_FORMATTER = '[tool.mcp-tools-py]\nformatter = "ruff"\n'
 # MCP tools that report the resolver's error as ToolFailure instead of a reply
 _RAISING_TOOLS = {
+    "run_format_code",
     "run_pylint_check",
     "run_mypy_check",
     "run_ruff_check",
