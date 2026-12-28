@@ -1,6 +1,7 @@
 """Tests for code_checker_ruff.runners module."""
 
 import json
+import os
 from typing import Any
 from unittest.mock import patch
 
@@ -50,6 +51,8 @@ _FIXABLE_JSON = _make_ruff_json(
         },
     ]
 )
+# The relative path `parse_ruff_json_output` gives /project/src/a.py.
+_A_PY = os.path.join("src", "a.py")
 
 
 class TestBuildRuffCommand:
@@ -272,12 +275,13 @@ class TestRunRuffFixImpl:
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
     def test_statistics_rejected(self, mock_exec: Any, _mock_isdir: Any) -> None:
-        """--statistics returns an error without running ruff."""
-        result = run_ruff_fix_impl(
-            "/usr/bin/ruff", "/project", ["src"], extra_args=["--statistics"]
-        )
+        """--statistics raises without running ruff."""
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl(
+                "/usr/bin/ruff", "/project", ["src"], extra_args=["--statistics"]
+            )
 
-        assert result == _STATISTICS_ERROR
+        assert str(exc_info.value) == _STATISTICS_ERROR
         mock_exec.assert_not_called()
 
     @patch("os.path.isdir", return_value=True)
@@ -357,13 +361,13 @@ class TestRunRuffFixImpl:
             execution_error="FileNotFoundError: ruff not found",
         )
 
-        result = run_ruff_fix_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
 
-        assert "execution error" in result.lower()
+        assert str(exc_info.value) == (
+            "Ruff execution error: FileNotFoundError: ruff not found"
+        )
+        mock_exec.assert_called_once()
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -373,20 +377,16 @@ class TestRunRuffFixImpl:
             execution_error="Command timed out after 30 seconds",
         )
 
-        result = run_ruff_fix_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-            timeout_seconds=30,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"], timeout_seconds=30)
 
-        assert "timed out" in result.lower()
-        assert "30 seconds" in result
+        assert str(exc_info.value) == "Ruff timed out after 30 seconds."
+        mock_exec.assert_called_once()
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
     def test_fix_apply_timeout(self, mock_exec: Any, _mock_isdir: Any) -> None:
-        """A timeout while applying fixes is reported as a fix timeout."""
+        """A timeout while applying fixes raises and names the changed files."""
         mock_exec.side_effect = [
             make_command_result(return_code=1, stdout=_FIXABLE_JSON),
             make_command_result(
@@ -395,16 +395,30 @@ class TestRunRuffFixImpl:
             ),
         ]
 
-        result = run_ruff_fix_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-            timeout_seconds=30,
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"], timeout_seconds=30)
+
+        assert str(exc_info.value) == (
+            "Ruff fix timed out after 30 seconds.\n"
+            f"Fixes may have been applied to: {_A_PY}"
         )
 
-        assert "fix" in result.lower()
-        assert "timed out" in result.lower()
-        assert "30 seconds" in result
+    @patch("os.path.isdir", return_value=True)
+    @patch(f"{MODULE_PATH}.execute_command")
+    def test_fix_execution_error(self, mock_exec: Any, _mock_isdir: Any) -> None:
+        """An execution error while applying fixes names the changed files."""
+        mock_exec.side_effect = [
+            make_command_result(return_code=1, stdout=_FIXABLE_JSON),
+            make_command_result(execution_error="OSError: boom"),
+        ]
+
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
+
+        assert str(exc_info.value) == (
+            "Ruff fix execution error: OSError: boom\n"
+            f"Fixes may have been applied to: {_A_PY}"
+        )
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -436,28 +450,30 @@ class TestRunRuffFixImpl:
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
     def test_pre_check_exit_code_2(self, mock_exec: Any, _mock_isdir: Any) -> None:
-        """Return error when pre-check exits with code 2."""
+        """Raise when pre-check exits with code 2."""
         mock_exec.return_value = make_command_result(
             return_code=2, stderr="error: invalid config"
         )
 
-        result = run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
 
-        assert "Ruff error" in result
-        assert "invalid config" in result
+        assert str(exc_info.value) == "Ruff error: error: invalid config"
         mock_exec.assert_called_once()
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
     def test_pre_check_parse_error(self, mock_exec: Any, _mock_isdir: Any) -> None:
-        """Propagate parse error from pre-check output."""
+        """Raise the parse error of the pre-check output."""
         mock_exec.return_value = make_command_result(
             return_code=1, stdout="not valid json"
         )
 
-        result = run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
 
-        assert "parse" in result.lower() or "json" in result.lower()
+        assert "Failed to parse ruff JSON output" in str(exc_info.value)
+        assert "Fixes may have been applied" not in str(exc_info.value)
         mock_exec.assert_called_once()
 
     @patch("os.path.isdir", return_value=True)
@@ -479,10 +495,13 @@ class TestRunRuffFixImpl:
             make_command_result(return_code=2, stderr="error: fix failed"),
         ]
 
-        result = run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
 
-        assert "Ruff fix error" in result
-        assert "fix failed" in result
+        assert str(exc_info.value) == (
+            "Ruff fix error: error: fix failed\n"
+            f"Fixes may have been applied to: {_A_PY}"
+        )
         assert mock_exec.call_count == 2
 
     @patch("os.path.isdir", return_value=True)
@@ -504,7 +523,12 @@ class TestRunRuffFixImpl:
             make_command_result(return_code=1, stdout="not valid json"),
         ]
 
-        result = run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_fix_impl("/usr/bin/ruff", "/project", ["src"])
 
-        assert "applied fixes but could not parse" in result.lower()
+        message = str(exc_info.value)
+        assert message.startswith(
+            "Ruff applied fixes but could not parse remaining issues: "
+        )
+        assert message.endswith(f"\nFixes may have been applied to: {_A_PY}")
         assert mock_exec.call_count == 2

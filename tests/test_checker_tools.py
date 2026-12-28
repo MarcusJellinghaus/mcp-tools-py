@@ -656,11 +656,11 @@ def test_ruff_check_resolution_error_returns_message(tool_context: ToolContext) 
 
 
 def test_ruff_fix_unavailable_returns_error(tool_context: ToolContext) -> None:
-    """When ruff is not available, return an error message."""
+    """When ruff is not available, raise with the not-available message."""
     _remove_console_script(tool_context, "ruff")
     run_ruff_fix = _capture_tool(tool_context, "run_ruff_fix")
-    result = run_ruff_fix()
-    assert "ruff is not available" in result
+    with pytest.raises(ToolFailure, match="ruff is not available"):
+        run_ruff_fix()
 
 
 def test_ruff_fix_success_delegates_to_impl(tool_context: ToolContext) -> None:
@@ -684,16 +684,17 @@ def test_ruff_fix_success_delegates_to_impl(tool_context: ToolContext) -> None:
 
 
 def test_ruff_fix_resolution_error_returns_message(tool_context: ToolContext) -> None:
-    """Ruff fix returns error string when directory resolution fails."""
+    """Ruff fix raises the resolution error when directory resolution fails."""
     run_ruff_fix = _capture_tool(tool_context, "run_ruff_fix")
 
-    with patch(
-        "mcp_tools_py.checker_tools.ruff_fix_tool.resolve_target_directories",
-        return_value="Error resolving target directories: No target directories found",
+    with (
+        patch(
+            "mcp_tools_py.checker_tools.ruff_fix_tool.resolve_target_directories",
+            return_value="Error resolving target directories: No target directories found",
+        ),
+        pytest.raises(ToolFailure, match="Error resolving target directories"),
     ):
-        result = run_ruff_fix()
-
-    assert "Error resolving target directories" in result
+        run_ruff_fix()
 
 
 # --- Tach handler tests ---

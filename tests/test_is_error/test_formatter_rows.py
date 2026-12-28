@@ -1,11 +1,13 @@
-"""isError rows of run_format_code, through a real client session."""
+"""isError rows of run_format_code and run_ruff_fix, through a real client session."""
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from mcp_tools_py.formatter.models import FormatterResult
+from mcp_tools_py.utils.subprocess_runner import CommandResult, execute_command
 from tests.test_is_error._session import call_tool
 
 _RUFF_PYPROJECT = '[tool.ruff.format]\nquote-style = "double"\n'
@@ -114,3 +116,83 @@ async def test_failed_step_and_skipped_step_are_an_error(tmp_path: Path) -> None
     assert is_error
     assert "black failed to run: boom" in text
     assert "Completed steps: (none). Failed: black. Not run: isort." in text
+
+
+_FIXABLE = "import os\n"
+
+
+@pytest.mark.asyncio
+async def test_ruff_fix_on_fixable_file_is_not_an_error(tmp_path: Path) -> None:
+    """Fixes applied mean the tool worked."""
+    project = _project(tmp_path, {"src/mod.py": _FIXABLE})
+    is_error, text = await call_tool(
+        project, "run_ruff_fix", {"target_directories": ["src"]}
+    )
+    assert not is_error
+    assert "mod.py" in text
+    assert (project / "src" / "mod.py").read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.asyncio
+async def test_ruff_fix_beside_unparsable_file_is_not_an_error(
+    tmp_path: Path,
+) -> None:
+    """ruff fixes the parsable file and reports the other as a finding."""
+    project = _project(tmp_path, {"src/good.py": _FIXABLE, "src/bad.py": "def f(:\n"})
+    is_error, text = await call_tool(
+        project, "run_ruff_fix", {"target_directories": ["src"]}
+    )
+    assert not is_error
+    assert "invalid-syntax" in text
+    assert (project / "src" / "good.py").read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"extra_args": ["--statistics"]}, "--statistics"),
+        ({"target_directories": ["missing"]}, "target_directories not found: missing"),
+    ],
+    ids=["statistics", "missing-target"],
+)
+async def test_ruff_fix_refused_arguments_are_errors(
+    tmp_path: Path, args: dict[str, Any], expected: str
+) -> None:
+    """Arguments the tool refuses mean no fix ran."""
+    project = _project(tmp_path, {"src/mod.py": _FIXABLE})
+    is_error, text = await call_tool(
+        project, "run_ruff_fix", {"target_directories": ["src"], **args}
+    )
+    assert is_error
+    assert expected in text
+    assert (project / "src" / "mod.py").read_text(encoding="utf-8") == _FIXABLE
+
+
+@pytest.mark.asyncio
+async def test_ruff_fix_timeout_after_pre_check_is_an_error(tmp_path: Path) -> None:
+    """A fix run that times out may have changed files: they are named."""
+    project = _project(tmp_path, {"src/mod.py": _FIXABLE})
+
+    def pre_check_then_timeout(cmd: list[str], **kwargs: Any) -> CommandResult:
+        if "--fix" in cmd:
+            return CommandResult(
+                return_code=1,
+                stdout="",
+                stderr="",
+                timed_out=True,
+                execution_error="Command timed out",
+            )
+        return execute_command(cmd, **kwargs)
+
+    with patch(
+        "mcp_tools_py.code_checker_ruff.runners.execute_command",
+        pre_check_then_timeout,
+    ):
+        is_error, text = await call_tool(
+            project, "run_ruff_fix", {"target_directories": ["src"]}
+        )
+    assert is_error
+    assert "Ruff fix timed out after" in text
+    assert "Fixes may have been applied to: " in text
+    assert "mod.py" in text

@@ -151,17 +151,22 @@ def run_ruff_fix_impl(
         This modifies files in-place.
 
     Returns:
-        Report with changed file list + remaining unfixed errors.
+        Report with changed file list + remaining unfixed errors, or
+        "No fixable violations found" when nothing was fixable.
 
     Raises:
         FileNotFoundError: If `project_dir` does not exist.
+        ToolFailure: ruff could not run: a rejected flag, a timeout, an
+            execution error, exit code 2, or output that does not parse.
+            When this happens after `--fix` ran, the message names the files
+            fixes may have been applied to.
     """
     if not os.path.isdir(project_dir):
         raise FileNotFoundError(f"Project directory not found: {project_dir}")
 
     rejected = _rejected_flag(extra_args, ("--statistics",))
     if rejected:
-        return _rejection_message(rejected)
+        raise ToolFailure(_rejection_message(rejected))
 
     # Pre-check to identify fixable files
     check_cmd = build_ruff_command(
@@ -175,17 +180,17 @@ def run_ruff_fix_impl(
     )
 
     if check_result.timed_out:
-        return f"Ruff timed out after {timeout_seconds} seconds."
+        raise ToolFailure(f"Ruff timed out after {timeout_seconds} seconds.")
 
     if check_result.execution_error:
-        return f"Ruff execution error: {check_result.execution_error}"
+        raise ToolFailure(f"Ruff execution error: {check_result.execution_error}")
 
     if check_result.return_code == 2:
-        return f"Ruff error: {check_result.stderr}"
+        raise ToolFailure(f"Ruff error: {check_result.stderr}")
 
     pre_messages, parse_error = parse_ruff_json_output(check_result.stdout, project_dir)
     if parse_error:
-        return _with_hint(parse_error, extra_args)
+        raise ToolFailure(_with_hint(parse_error, extra_args))
 
     changed_files = sorted({m.filename for m in pre_messages if m.fixable})
 
@@ -204,20 +209,27 @@ def run_ruff_fix_impl(
         fix_cmd, cwd=project_dir, timeout_seconds=timeout_seconds
     )
 
+    # The fix run may have written files before it failed: name them.
+    applied = f"Fixes may have been applied to: {', '.join(changed_files)}"
+
     if fix_result.timed_out:
-        return f"Ruff fix timed out after {timeout_seconds} seconds."
+        raise ToolFailure(
+            f"Ruff fix timed out after {timeout_seconds} seconds.\n{applied}"
+        )
 
     if fix_result.execution_error:
-        return f"Ruff fix execution error: {fix_result.execution_error}"
+        raise ToolFailure(
+            f"Ruff fix execution error: {fix_result.execution_error}\n{applied}"
+        )
 
     if fix_result.return_code == 2:
-        return f"Ruff fix error: {fix_result.stderr}"
+        raise ToolFailure(f"Ruff fix error: {fix_result.stderr}\n{applied}")
 
     remaining, parse_error = parse_ruff_json_output(fix_result.stdout, project_dir)
     if parse_error:
-        return (
+        raise ToolFailure(
             "Ruff applied fixes but could not parse remaining issues: "
-            f"{_with_hint(parse_error, extra_args)}"
+            f"{_with_hint(parse_error, extra_args)}\n{applied}"
         )
 
     return format_ruff_fix_report(changed_files, remaining)

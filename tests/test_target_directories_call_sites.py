@@ -26,6 +26,7 @@ _RAISING_TOOLS = {
     "run_pylint_check",
     "run_mypy_check",
     "run_ruff_check",
+    "run_ruff_fix",
     "run_vulture_check",
     "run_bandit_check",
 }
