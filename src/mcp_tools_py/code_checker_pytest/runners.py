@@ -139,6 +139,104 @@ class ProcessResult:
         self.stderr = stderr
 
 
+def _build_command(
+    project_dir: str,
+    test_folder: str | None,
+    python_executable: str,
+    markers: list[str] | None,
+    verbosity: int,
+    extra_args: list[str] | None,
+    report_file_arg: str,
+    skip_default_test_folder: bool,
+) -> list[str]:
+    """Build the pytest command line.
+
+    Args:
+        project_dir: The project directory, passed as `--rootdir`.
+        test_folder: The test folder relative to `project_dir`, or None to
+            resolve it from the pytest config.
+        python_executable: The interpreter that runs pytest.
+        markers: Marker expressions, joined with " and ".
+        verbosity: The pytest verbosity level (0-3).
+        extra_args: Arguments appended last.
+        report_file_arg: The `--json-report-file=...` argument.
+        skip_default_test_folder: When True, add no test paths (the caller
+            passes them in `extra_args`).
+
+    Returns:
+        The command as a list of arguments.
+    """
+    command = [
+        python_executable,
+        "-m",
+        "pytest",
+    ]
+
+    # Add verbosity flags based on level
+    if verbosity > 0:
+        verbosity_flag = "-" + "v" * min(verbosity, 3)  # -v, -vv, or -vvv
+        command.append(verbosity_flag)
+
+    # Add markers if provided
+    if markers and len(markers) > 0:
+        if len(markers) == 1:
+            command.extend(["-m", markers[0]])
+        else:
+            # Combine multiple markers with "and"
+            command.extend(["-m", " and ".join(markers)])
+
+    # Add rootdir and json-report options
+    command.extend(
+        [
+            "--rootdir",
+            project_dir,
+            "--json-report",
+            report_file_arg,
+        ]
+    )
+
+    # Add the test folder path (unless caller provides explicit paths)
+    # before extra_args, so a trailing option can't take it as a value
+    if not skip_default_test_folder:
+        paths, _ = resolve_test_paths(project_dir, test_folder)
+        command.extend(os.path.join(project_dir, path) for path in paths)
+
+    # Add any extra arguments
+    if extra_args:
+        command.extend(extra_args)
+
+    return command
+
+
+def _build_env(env_vars: dict[str, str] | None, venv_bin: str | None) -> dict[str, str]:
+    """Build the additive environment of the pytest subprocess.
+
+    prepare_env() in subprocess_runner handles the base environment
+    (os.environ copy + Python isolation).
+
+    Args:
+        env_vars: Variables set for the subprocess.
+        venv_bin: The bin/Scripts directory prepended to PATH, or None.
+
+    Returns:
+        `env_vars` plus `PYTEST_SUBPROCESS_DEPTH` and, with `venv_bin`, `PATH`.
+    """
+    env: dict[str, str] = {}
+    if env_vars:
+        env.update(env_vars)
+
+    # Add subprocess depth tracking to prevent infinite recursion
+    current_depth = int(os.environ.get("PYTEST_SUBPROCESS_DEPTH", "0"))
+    env["PYTEST_SUBPROCESS_DEPTH"] = str(current_depth + 1)
+
+    # Prepend the interpreter's bin/Scripts directory so tests find its
+    # console scripts
+    if venv_bin:
+        env["PATH"] = f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    return env
+
+
 def run_tests(
     project_dir: str,
     test_folder: str | None,
@@ -207,66 +305,24 @@ def run_tests(
         # raise RuntimeError("Recursive pytest execution detected! This usually indicates a test configuration problem.")
 
     try:
-        # Construct the pytest command
-        command = [
-            python_executable,
-            "-m",
-            "pytest",
-        ]
-
-        # Add verbosity flags based on level
-        if verbosity > 0:
-            verbosity_flag = "-" + "v" * min(verbosity, 3)  # -v, -vv, or -vvv
-            command.append(verbosity_flag)
-
-        # Add markers if provided
-        if markers and len(markers) > 0:
-            if len(markers) == 1:
-                command.extend(["-m", markers[0]])
-            else:
-                # Combine multiple markers with "and"
-                command.extend(["-m", " and ".join(markers)])
-
-        # Add rootdir and json-report options
         report_file_arg = f"--json-report-file={temp_report_file}"
-        command.extend(
-            [
-                "--rootdir",
-                project_dir,
-                "--json-report",
-                report_file_arg,
-            ]
+        command = _build_command(
+            project_dir,
+            test_folder,
+            python_executable,
+            markers,
+            verbosity,
+            extra_args,
+            report_file_arg,
+            skip_default_test_folder,
         )
-
-        # Add the test folder path (unless caller provides explicit paths)
-        # before extra_args, so a trailing option can't take it as a value
-        if not skip_default_test_folder:
-            paths, _ = resolve_test_paths(project_dir, test_folder)
-            command.extend(os.path.join(project_dir, path) for path in paths)
-
-        # Add any extra arguments
-        if extra_args:
-            command.extend(extra_args)
 
         # The command as shown in error replies: without the temporary report file
         shown_command = " ".join(arg for arg in command if arg != report_file_arg)
 
         logger.debug("Running command: %s", " ".join(command))
 
-        # Build additive env vars — prepare_env() in subprocess_runner
-        # handles the base environment (os.environ copy + Python isolation).
-        env: dict[str, str] = {}
-        if env_vars:
-            env.update(env_vars)
-
-        # Add subprocess depth tracking to prevent infinite recursion
-        current_depth = int(os.environ.get("PYTEST_SUBPROCESS_DEPTH", "0"))
-        env["PYTEST_SUBPROCESS_DEPTH"] = str(current_depth + 1)
-
-        # Prepend the interpreter's bin/Scripts directory so tests find its
-        # console scripts
-        if venv_bin:
-            env["PATH"] = f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+        env = _build_env(env_vars, venv_bin)
 
         exit_code: int | None = None
         marker_error: str | None = None
