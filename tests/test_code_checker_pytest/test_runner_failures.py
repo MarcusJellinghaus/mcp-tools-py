@@ -166,6 +166,52 @@ def test_unreadable_report_is_error_with_command(tmp_path: Path) -> None:
     assert failure.stderr == _STDERR
 
 
+def test_malformed_report_is_error_with_command(tmp_path: Path) -> None:
+    result = make_command_result(return_code=0, stderr=_STDERR)
+
+    with (
+        patch(f"{_RUNNERS}.read_file", return_value="{}"),
+        patch(f"{_RUNNERS}.parse_pytest_report", side_effect=AttributeError("no get")),
+    ):
+        run = _run(tmp_path, result, report_exists=True)
+
+    failure = _failure(run)
+    assert failure.kind is FailureKind.ERROR
+    assert run.verdict.problems[0] == "no get"
+    assert run.verdict.problems[1].startswith("Command: ")
+    assert run.exit_code == 0
+    assert failure.stderr == _STDERR
+
+
+def test_execute_command_exception_keeps_command_and_records(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "tests").mkdir()
+    caplog.set_level(logging.DEBUG)
+
+    with patch(f"{_RUNNERS}.execute_command", side_effect=OSError("spawn failed")):
+        run = check_code_with_pytest(str(tmp_path), sys.executable)
+
+    failure = _failure(run)
+    assert failure.kind is FailureKind.ERROR
+    assert failure.message == "spawn failed"
+    assert failure.stderr is None
+    assert run.exit_code is None
+    problems = run.verdict.problems
+    assert problems[0] == "spawn failed"
+    assert problems[1].startswith("Command: ")
+    assert "-m pytest" in problems[1]
+    assert _REPORT_ARG not in problems[1]
+    assert len(problems) == 2
+    records = _records(caplog, logging.WARNING)
+    messages = [r.getMessage() for r in records]
+    assert messages[0] == "Pytest execution failed"
+    assert messages[1].startswith("Error during pytest execution")
+    assert messages[2] == "Pytest code check failed"
+    assert len(messages) == 3
+    assert records[0].__dict__["error_type"] == "error"
+
+
 def test_exit_5_is_no_tests_with_skip_report_and_no_records(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -389,7 +389,7 @@ def _interpret(
 
     try:
         report = parse_pytest_report(read_file(report_file))
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except Exception as e:  # unreadable or malformed report
         return failed(FailureKind.ERROR, str(e), "")
     report.error_context = error_context
 
@@ -422,7 +422,9 @@ def run_tests(
     """Run pytest tests in the specified project directory and test folder and returns the results.
 
     A `ValueError` from resolving the pytest config's `testpaths` propagates;
-    the temporary folder is removed either way.
+    the temporary folder is removed either way. Any exception raised while
+    running pytest or reading its report becomes an ERROR failure that keeps
+    the command.
 
     Args:
         project_dir: The path to the project directory
@@ -487,12 +489,22 @@ def run_tests(
 
         env = _build_env(env_vars, venv_bin)
 
-        subprocess_result = execute_command(
-            command=command,
-            cwd=project_dir,
-            timeout_seconds=timeout_seconds,
-            env=env,
-        )
+        try:
+            subprocess_result = execute_command(
+                command=command,
+                cwd=project_dir,
+                timeout_seconds=timeout_seconds,
+                env=env,
+            )
+        except Exception as e:  # the reply and the records keep the command
+            return _failed(
+                FailureKind.ERROR,
+                str(e),
+                "",
+                command=command,
+                shown_command=shown_command,
+                project_dir=project_dir,
+            )
         return _interpret(
             subprocess_result,
             command,
