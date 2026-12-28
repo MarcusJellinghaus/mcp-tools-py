@@ -210,6 +210,21 @@ change to `error`:
 
 Change:
 
+- The unit tests that patch `runners.run_tests` (17 mock sites in
+  `tests/test_code_checker/test_runners.py`,
+  `tests/test_code_checker_pytest/test_runners.py`,
+  `tests/test_code_checker_pytest/test_test_paths_runner.py`,
+  `tests/test_code_checker_pytest/test_workers_runner.py`): a mock that sets
+  `return_value = PytestReport(...)` (e.g. `test_code_checker_pytest/test_runners.py:218`,
+  `:279`) returns `PytestRun(classify_run(report), code, report=report)`
+  instead; a mock that raises an exception with attached attributes returns a
+  `PytestRun` carrying the matching `RunFailure`. A mock raising a plain
+  exception (the unforeseen path) stays as it is.
+  `test_skip_report_from_attribute` (`test_code_checker_pytest/test_runners.py:162-174`)
+  returns a `PytestRun` with
+  `failure=RunFailure(FailureKind.NO_TESTS, <message>, skip_report=report)` and
+  asserts `run.failure.skip_report is report`; remove the `_SKIP_REPORT_ATTR`
+  import (line 17).
 - `tests/test_code_checker/test_runners.py`,
   `tests/test_code_checker_pytest/test_runners.py`,
   `tests/test_code_checker_pytest/test_test_paths_runner.py`,
