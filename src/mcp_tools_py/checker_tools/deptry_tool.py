@@ -7,6 +7,8 @@ from mcp_tools_py.code_checker_deptry.reporting import format_deptry_report
 from mcp_tools_py.code_checker_deptry.runners import run_deptry_check_impl
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_source_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -46,21 +48,30 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 then 120.
 
         Returns:
-            Formatted deptry report, or an error message string.
+            Formatted deptry report.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         if not context.is_tool_available("deptry"):
-            return context.unavailable_message("deptry")
+            raise ToolFailure(context.unavailable_message("deptry"))
 
+        check_named_paths(
+            str(context.project_dir),
+            target_directories,
+            "target_directories",
+            folders_only=True,
+        )
         resolved = resolve_source_directories(
             str(context.project_dir), target_directories
         )
         if isinstance(resolved, str):
-            return resolved
+            raise ToolFailure(resolved)
 
         try:
             resolved_timeout = context.resolve_timeout("deptry", timeout_seconds)
         except ValueError as exc:
-            return f"Error: {exc}"
+            raise ToolFailure(f"Error: {exc}") from exc
 
         try:
             logger.info(
@@ -81,8 +92,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 timeout_seconds=resolved_timeout,
             )
 
-            if result.error:
-                return f"deptry error: {result.error}"
+            if result.error is not None:
+                raise ToolFailure(f"deptry error: {result.error}")
 
             report = format_deptry_report(result.messages, max_issues)
 
@@ -93,6 +104,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             return report or "No deptry dependency issues found."
 
+        except ToolFailure:
+            raise
         except Exception as e:
             error_msg = f"Unexpected error running deptry: {type(e).__name__}: {e}"
             logger.error(
@@ -103,4 +116,4 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     "project_dir": str(context.project_dir),
                 },
             )
-            return error_msg
+            raise ToolFailure(error_msg) from e

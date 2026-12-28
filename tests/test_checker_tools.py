@@ -49,11 +49,11 @@ def _capture_vulture(
 
 
 def test_vulture_unavailable_returns_error(tool_context: ToolContext) -> None:
-    """When vulture is not available, return an error message."""
+    """When vulture is not available, raise with the not-available message."""
     _remove_console_script(tool_context, "vulture")
     run_vulture = _capture_vulture(tool_context)
-    result = run_vulture()
-    assert "vulture is not available" in result
+    with pytest.raises(ToolFailure, match="vulture is not available"):
+        run_vulture()
 
 
 def test_vulture_success_reports_no_issues(tool_context: ToolContext) -> None:
@@ -244,6 +244,7 @@ def test_bandit_passes_resolved_timeout(tool_context: ToolContext) -> None:
 
 def test_deptry_passes_resolved_timeout(tool_context: ToolContext) -> None:
     """The resolved timeout is passed to run_deptry_check_impl."""
+    (tool_context.project_dir / "src").mkdir()
     run_deptry = _capture_tool(tool_context, "run_deptry_check")
 
     with patch(
@@ -593,27 +594,28 @@ def test_vulture_auto_detects_directories(tool_context: ToolContext) -> None:
 
 
 def test_vulture_resolution_error_returns_message(tool_context: ToolContext) -> None:
-    """Vulture returns error string when directory resolution fails."""
+    """Vulture raises the resolution error when directory resolution fails."""
     run_vulture_fn = _capture_vulture(tool_context)
 
-    with patch(
-        "mcp_tools_py.checker_tools.vulture_tool.resolve_target_directories",
-        return_value="Error resolving target directories: No target directories found",
+    with (
+        patch(
+            "mcp_tools_py.checker_tools.vulture_tool.resolve_target_directories",
+            return_value="Error resolving target directories: No target directories found",
+        ),
+        pytest.raises(ToolFailure, match="Error resolving target directories"),
     ):
-        result = run_vulture_fn()
-
-    assert "Error resolving target directories" in result
+        run_vulture_fn()
 
 
 # --- Ruff check handler tests ---
 
 
 def test_ruff_check_unavailable_returns_error(tool_context: ToolContext) -> None:
-    """When ruff is not available, return an error message."""
+    """When ruff is not available, raise with the not-available message."""
     _remove_console_script(tool_context, "ruff")
     run_ruff_check = _capture_tool(tool_context, "run_ruff_check")
-    result = run_ruff_check()
-    assert "ruff is not available" in result
+    with pytest.raises(ToolFailure, match="ruff is not available"):
+        run_ruff_check()
 
 
 def test_ruff_check_success_delegates_to_impl(tool_context: ToolContext) -> None:
@@ -637,16 +639,17 @@ def test_ruff_check_success_delegates_to_impl(tool_context: ToolContext) -> None
 
 
 def test_ruff_check_resolution_error_returns_message(tool_context: ToolContext) -> None:
-    """Ruff check returns error string when directory resolution fails."""
+    """Ruff check raises the resolution error when directory resolution fails."""
     run_ruff_check = _capture_tool(tool_context, "run_ruff_check")
 
-    with patch(
-        "mcp_tools_py.checker_tools.ruff_check_tool.resolve_target_directories",
-        return_value="Error resolving target directories: No target directories found",
+    with (
+        patch(
+            "mcp_tools_py.checker_tools.ruff_check_tool.resolve_target_directories",
+            return_value="Error resolving target directories: No target directories found",
+        ),
+        pytest.raises(ToolFailure, match="Error resolving target directories"),
     ):
-        result = run_ruff_check()
-
-    assert "Error resolving target directories" in result
+        run_ruff_check()
 
 
 # --- Ruff fix handler tests ---

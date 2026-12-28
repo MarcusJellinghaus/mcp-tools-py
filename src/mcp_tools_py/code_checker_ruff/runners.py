@@ -11,6 +11,7 @@ from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import DEFAULT_CHECK_TIMEOUT
 from mcp_tools_py.utils.ruff_parsing import parse_ruff_json_output
 from mcp_tools_py.utils.subprocess_runner import execute_command
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 logger = logging.getLogger(__name__)
 
@@ -100,13 +101,15 @@ def run_ruff_check_impl(
 
     Raises:
         FileNotFoundError: If `project_dir` does not exist.
+        ToolFailure: ruff could not run: a rejected flag, a timeout, an
+            execution error, exit code 2, or output that does not parse.
     """
     if not os.path.isdir(project_dir):
         raise FileNotFoundError(f"Project directory not found: {project_dir}")
 
     rejected = _rejected_flag(extra_args, ("--statistics", "--fix", "--fix-only"))
     if rejected:
-        return _rejection_message(rejected)
+        raise ToolFailure(_rejection_message(rejected))
 
     cmd = build_ruff_command(
         ruff_binary,
@@ -117,17 +120,17 @@ def run_ruff_check_impl(
     result = execute_command(cmd, cwd=project_dir, timeout_seconds=timeout_seconds)
 
     if result.timed_out:
-        return f"Ruff timed out after {timeout_seconds} seconds."
+        raise ToolFailure(f"Ruff timed out after {timeout_seconds} seconds.")
 
     if result.execution_error:
-        return f"Ruff execution error: {result.execution_error}"
+        raise ToolFailure(f"Ruff execution error: {result.execution_error}")
 
     if result.return_code == 2:
-        return f"Ruff error: {result.stderr}"
+        raise ToolFailure(f"Ruff error: {result.stderr}")
 
     messages, parse_error = parse_ruff_json_output(result.stdout, project_dir)
     if parse_error:
-        return _with_hint(parse_error, extra_args)
+        raise ToolFailure(_with_hint(parse_error, extra_args))
 
     report = format_ruff_check_report(messages, max_issues)
     return report or "No ruff issues found."

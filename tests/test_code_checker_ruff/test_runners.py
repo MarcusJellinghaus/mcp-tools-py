@@ -12,6 +12,7 @@ from mcp_tools_py.code_checker_ruff.runners import (
     run_ruff_check_impl,
     run_ruff_fix_impl,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.conftest import make_command_result
 
 MODULE_PATH = "mcp_tools_py.code_checker_ruff.runners"
@@ -146,14 +147,15 @@ class TestRunRuffCheckImpl:
             stderr="error: invalid config",
         )
 
-        result = run_ruff_check_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_check_impl(
+                "/usr/bin/ruff",
+                "/project",
+                ["src"],
+            )
 
-        assert "Ruff error" in result
-        assert "invalid config" in result
+        assert "Ruff error" in str(exc_info.value)
+        assert "invalid config" in str(exc_info.value)
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -162,13 +164,14 @@ class TestRunRuffCheckImpl:
             execution_error="FileNotFoundError: ruff not found",
         )
 
-        result = run_ruff_check_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_check_impl(
+                "/usr/bin/ruff",
+                "/project",
+                ["src"],
+            )
 
-        assert "execution error" in result.lower()
+        assert "execution error" in str(exc_info.value).lower()
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -178,15 +181,16 @@ class TestRunRuffCheckImpl:
             execution_error="Command timed out after 30 seconds",
         )
 
-        result = run_ruff_check_impl(
-            "/usr/bin/ruff",
-            "/project",
-            ["src"],
-            timeout_seconds=30,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_check_impl(
+                "/usr/bin/ruff",
+                "/project",
+                ["src"],
+                timeout_seconds=30,
+            )
 
-        assert "timed out" in result.lower()
-        assert "30 seconds" in result
+        assert "timed out" in str(exc_info.value).lower()
+        assert "30 seconds" in str(exc_info.value)
 
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
@@ -217,11 +221,13 @@ class TestRunRuffCheckImpl:
     @patch("os.path.isdir", return_value=True)
     @patch(f"{MODULE_PATH}.execute_command")
     def test_rejected_flags(self, mock_exec: Any, _mock_isdir: Any, flag: str) -> None:
-        """Rejected flags return an error without running ruff."""
-        result = run_ruff_check_impl(
-            "/usr/bin/ruff", "/project", ["src"], extra_args=["--preview", flag]
-        )
+        """Rejected flags raise without running ruff."""
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_check_impl(
+                "/usr/bin/ruff", "/project", ["src"], extra_args=["--preview", flag]
+            )
 
+        result = str(exc_info.value)
         if flag == "--statistics":
             assert result == _STATISTICS_ERROR
         else:
@@ -245,10 +251,12 @@ class TestRunRuffCheckImpl:
         output = json.dumps([{"code": "E501", "message": "x", "filename": "a.py"}])
         mock_exec.return_value = make_command_result(return_code=1, stdout=output)
 
-        result = run_ruff_check_impl(
-            "/usr/bin/ruff", "/project", ["src"], extra_args=extra_args
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_ruff_check_impl(
+                "/usr/bin/ruff", "/project", ["src"], extra_args=extra_args
+            )
 
+        result = str(exc_info.value)
         assert "location" in result
         assert ("extra_args" in result) is hinted
 

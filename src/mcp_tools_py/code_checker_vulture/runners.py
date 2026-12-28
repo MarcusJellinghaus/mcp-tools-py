@@ -16,13 +16,15 @@ class VultureResult(NamedTuple):
 
     `error` is set when vulture timed out or failed to run, and `timed_out`
     tells the two apart; `unparsed` holds output lines that are not findings
-    (stderr, --make-whitelist output).
+    (stderr, --make-whitelist output). `return_code` is vulture's exit code
+    (2 = invalid arguments).
     """
 
     error: str | None
     messages: list[VultureMessage]
     unparsed: list[str]
     timed_out: bool = False
+    return_code: int = 0
 
 
 def run_vulture_check(
@@ -72,4 +74,9 @@ def run_vulture_check(
         return VultureResult(f"vulture failed to run: {result.execution_error}", [], [])
 
     messages, unparsed = parse_vulture_output(f"{result.stdout}\n{result.stderr}")
-    return VultureResult(error=None, messages=messages, unparsed=unparsed)
+    return VultureResult(
+        error=None,
+        messages=messages,
+        unparsed=unparsed,
+        return_code=result.return_code,
+    )

@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from mcp_tools_py.code_checker_ruff.runners import run_ruff_check_impl
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -39,17 +41,23 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 with count and directory split, no file paths.
 
         Returns:
-            Formatted ruff report, or an error message string.
+            Formatted ruff report.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         ruff_binary = context.tool_environment.binary("ruff")
         if not context.is_tool_available("ruff") or ruff_binary is None:
-            return context.unavailable_message("ruff")
+            raise ToolFailure(context.unavailable_message("ruff"))
 
+        check_named_paths(
+            str(context.project_dir), target_directories, "target_directories"
+        )
         resolved = resolve_target_directories(
             str(context.project_dir), target_directories, "ruff"
         )
         if isinstance(resolved, str):
-            return resolved
+            raise ToolFailure(resolved)
 
         try:
             logger.info(
@@ -80,6 +88,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             return output
 
+        except ToolFailure:
+            raise
         except Exception as e:
             error_msg = f"Unexpected error running ruff check: {type(e).__name__}: {e}"
             logger.error(
@@ -90,4 +100,4 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     "project_dir": str(context.project_dir),
                 },
             )
-            return error_msg
+            raise ToolFailure(error_msg) from e
