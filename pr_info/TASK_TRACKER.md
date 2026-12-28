@@ -91,9 +91,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 ### Step 12: Documentation — [step_12.md](./steps/step_12.md)
 
-- [ ] Implementation (docs updates, leftover docstring check)
-- [ ] Quality checks — fix all issues
-- [ ] Commit message prepared
+- [x] Implementation (docs updates, leftover docstring check)
+- [x] Quality checks — fix all issues
+- [x] Commit message prepared
 
 ## Pull Request
 
