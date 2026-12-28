@@ -63,7 +63,9 @@ for "No saved coverage run…", "stale — rerun…" and the refusals of `narrow
   - After the reply text `result` is fully assembled (notes, digest):
     `if run_is_tool_error(run, collect_only=sanitized.collect_only,
     coverage_requested=coverage, has_coverage_data=has_data): raise ToolFailure(result)`,
-    where `has_data = finished is not None and finished.data is not None`.
+    where `has_data = finished is not None and finished.data is not None`. Set
+    `finished = None` before the `if coverage_run is not None:` block, so the check
+    also works when `coverage=False`.
   - Broad `except Exception`: add `except ToolFailure: raise` first; the broad branch
     raises `ToolFailure(f"{workers_note}\n\n{error_msg}" if workers_note else error_msg) from e`
     (workers note kept). The `finally` clean-up is unchanged.
@@ -103,6 +105,11 @@ run_is_tool_error(run, collect_only, coverage_requested, has_coverage_data):
     `extra_args=["missing_dir"]` → true; `--collect-only` → false;
   - `coverage=True` with a collection error, once with `extra_args=["-n", "0"]` and once
     with `["-n", "2"]` → false in both, text says no coverage report was produced;
+  - `coverage=True` without coverage data and tests passed (patch the coverage read,
+    `read_coverage_report` as looked up in `pytest_tool.py`, to return `None`), and
+    `coverage=True` with `extra_args=["--collect-only"]` and the same patch → true in
+    both; the text still holds the full test result (the passed counts, resp. the
+    collected test IDs) and says no coverage report was produced;
   - `coverage=True` passing → false; `coverage_source=["missing"]` → true;
     `coverage_source=["pkg"]` (package name, not a folder path) → true;
     `coverage_source=[]` → true;
@@ -113,6 +120,10 @@ run_is_tool_error(run, collect_only, coverage_requested, has_coverage_data):
   `tests/test_pytest_tool_workers.py`, `tests/test_checker_tools_exit5.py`,
   `tests/test_checker_tools.py` (pytest parts), `tests/test_code_checker_pytest/`
   tool-level tests → `pytest.raises(ToolFailure)` / `ToolError`, asserting the same text.
+- `tests/test_tool_availability/test_handler_short_circuit.py`:
+  `test_pytest_unavailable_returns_error` and
+  `test_pytest_json_report_missing_returns_error` → `pytest.raises(ToolFailure)` with
+  the same unavailable text instead of a returned string.
 - Toolkit tests (`tests/test_toolkit_test*.py`, `tests/test_toolkit_saved_coverage.py`)
   pass unchanged.
 - Slow or integration tests: none (real pytest runs here are unit-speed; no

@@ -82,4 +82,9 @@ No new types. `GUARD_LINE_CHARS: int` constant.
 - Toolkit tests whose `fix_text` changes only by the added hint
   (e.g. `tests/test_toolkit_fix_text_budget.py`): update the expected text; statuses
   must not change.
+- MCP tool tests whose expected reply has one shortened long line within budget
+  (replies built with `report_budget.bound_text` and a hint, e.g. `PROBLEMS_HINT` in
+  `tests/test_code_checker_pytest/`, `_CONTRACT_HINT` in
+  `tests/test_code_checker_lint_imports/test_output_budget.py`): update the expected
+  text to end with that hint; nothing else in the reply changes.
 - Slow or integration tests: none.

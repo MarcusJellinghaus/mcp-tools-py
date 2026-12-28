@@ -19,7 +19,8 @@ exception) reaches the client as `isError: true`; its message is bounded by
 - Modified: `src/mcp_tools_py/utils/mcp_protocols.py`, `src/mcp_tools_py/server.py`,
   `src/mcp_tools_py/utility_tools.py`, `.importlinter`, `.claude/CLAUDE.md`,
   `tests/test_shim_reexports.py`, `tests/test_tool_concurrency.py`,
-  `tests/test_output_guard.py`, `tests/test_utility_tools.py`
+  `tests/test_output_guard.py`, `tests/test_utility_tools.py`,
+  `tests/test_formatter_tools.py`
 
 ## WHAT
 
@@ -102,4 +103,6 @@ registered = wrap_tool(wrapper, error_class=..., expected=(Exception,), max_erro
 - `tests/test_output_guard.py`: construct `GuardedMCP(..., error_class=...)`; registered
   function is the wrapped one (attributes still set).
 - `tests/test_utility_tools.py`: range errors → `pytest.raises(ToolFailure)`.
+- `tests/test_formatter_tools.py`: the `GuardedMCP(mock_mcp)` construction (line 31)
+  passes the now-required `error_class=` keyword (e.g. `ToolError`).
 - Slow or integration tests: none.

@@ -88,5 +88,10 @@ lint_imports_report(...):
 - `tests/test_code_checker_lint_imports/`: `lint_imports_report` sets `failed` for
   each case above; `run_lint_imports_check_impl` raises `ToolFailure` when failed.
 - `tests/test_code_checker_tach/`: adjust tool tests that asserted returned error texts.
+- `tests/test_tool_availability/test_handler_short_circuit.py`: the lint-imports
+  "unavailable" text assertion and the `run_tach_check` call → expect
+  `pytest.raises(ToolFailure)` instead of a returned text where the tool now raises.
+- `tests/test_checker_tools.py` (lint-imports and tach tool tests): returned error
+  texts → `pytest.raises(ToolFailure)` with the same text.
 - `tests/test_toolkit_check_tach.py` and the lint-imports toolkit tests pass unchanged.
 - Slow or integration tests: none.

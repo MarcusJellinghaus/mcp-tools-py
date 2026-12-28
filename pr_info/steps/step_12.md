@@ -53,7 +53,10 @@ Tool docstrings were updated in their own steps; this step checks none was misse
     errors; failing runs without data are not;
   - `move_module` reports a file it did not move as an error;
   - `PythonToolkit` statuses are unchanged; some `fix_text` gains the "Output was cut"
-    hint when only a long line was shortened.
+    hint when only a long line was shortened;
+  - MCP tool replies within budget whose only cut is one shortened long line now also
+    end with their hint (e.g. `PROBLEMS_HINT`, lint-imports' `_CONTRACT_HINT`), not only
+    toolkit `fix_text`.
 - Search `src/` docstrings for "error message", "busy message" and `{"error"`; fix any
   left over.
 
