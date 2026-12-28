@@ -6,6 +6,8 @@ import site
 import sys
 from pathlib import Path
 
+import pytest
+
 from mcp_tools_py.utils.environment_info import probe_script_path
 from mcp_tools_py.utils.subprocess_runner import execute_command
 
@@ -174,6 +176,37 @@ class TestProbeScript:
 
         assert result.return_code != 0
         assert "nosuchmodule_xyz123" in result.stderr
+
+    def test_real_child_source_of_a_real_symbol_exits_zero(self) -> None:
+        """`source` of a pure-Python symbol writes its source and exits 0."""
+        result = execute_command(
+            [sys.executable, str(probe_script_path()), "source", "json.dumps", "200"],
+            timeout_seconds=60,
+        )
+
+        assert result.return_code == 0, result.stderr
+        assert "def dumps" in result.stdout
+
+    @pytest.mark.parametrize(
+        ("import_path", "expected"),
+        [
+            ("nosuchmodule_xyz123", "Module 'nosuchmodule_xyz123' not found"),
+            ("json.NoSuchThing", "'NoSuchThing' not found in module 'json'"),
+            ("builtins.dict", "Source not available for 'dict'"),
+        ],
+        ids=["missing-module", "missing-attribute", "built-in"],
+    )
+    def test_real_child_source_not_deliverable_exits_three(
+        self, import_path: str, expected: str
+    ) -> None:
+        """`source` that cannot deliver exits 3 with the message on stdout."""
+        result = execute_command(
+            [sys.executable, str(probe_script_path()), "source", import_path, "200"],
+            timeout_seconds=60,
+        )
+
+        assert result.return_code == 3, result.stderr
+        assert expected in result.stdout
 
     def test_real_child_resolves_a_non_ascii_scope_path(self, tmp_path: Path) -> None:
         """A resolved directory containing non-ASCII characters is not mangled.

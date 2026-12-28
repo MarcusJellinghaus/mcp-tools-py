@@ -8,6 +8,7 @@ import pytest
 
 from mcp_tools_py.inspect_library import SOURCE_TIMEOUT_SECONDS, _get_library_source
 from mcp_tools_py.utils.environment_info import probe_script_path
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.conftest import make_command_result
 
 
@@ -28,27 +29,30 @@ class TestArgumentHandling:
     """Tests for arguments the parent answers without a child process."""
 
     @pytest.mark.parametrize("bad_value", [0, -5, -1])
-    def test_max_lines_invalid_returns_error(self, bad_value: int) -> None:
+    def test_max_lines_invalid_raises(self, bad_value: int) -> None:
         """max_lines in [0, -5, -1] → validation error."""
-        result = _src("anything", max_lines=bad_value)
+        with pytest.raises(ToolFailure) as exc_info:
+            _src("anything", max_lines=bad_value)
 
         assert (
-            f"max_lines must be a positive integer (>= 1), got: {bad_value}" == result
+            str(exc_info.value)
+            == f"max_lines must be a positive integer (>= 1), got: {bad_value}"
         )
 
     @pytest.mark.parametrize("bad_path", ["", ".", ".."])
     def test_empty_or_malformed_import_path(self, bad_path: str) -> None:
-        """Empty or malformed import paths return error instead of raising."""
-        result = _src(bad_path)
+        """Empty or malformed import paths raise a 'not found' failure."""
+        with pytest.raises(ToolFailure) as exc_info:
+            _src(bad_path)
 
-        assert "not found" in result.lower()
+        assert "not found" in str(exc_info.value).lower()
 
 
 class TestChildProcess:
     """Tests for how the parent treats the child process it runs."""
 
     def test_timeout_names_the_import_path(self) -> None:
-        """A child that times out yields a message, not an exception."""
+        """A child that times out raises a failure naming the path."""
         with patch("mcp_tools_py.utils.environment_info.execute_command") as mock_exec:
             mock_exec.return_value = make_command_result(
                 return_code=-1,
@@ -56,36 +60,53 @@ class TestChildProcess:
                 execution_error="Process timed out",
             )
 
-            result = _get_library_source("json.encoder", 200, "/some/python")
+            with pytest.raises(ToolFailure) as exc_info:
+                _get_library_source("json.encoder", 200, "/some/python")
 
-            assert "json.encoder" in result
-            assert "timed out" in result
-            assert str(SOURCE_TIMEOUT_SECONDS) in result
+            message = str(exc_info.value)
+            assert "json.encoder" in message
+            assert "timed out" in message
+            assert str(SOURCE_TIMEOUT_SECONDS) in message
 
     def test_non_zero_exit_reports_code_and_stderr(self) -> None:
-        """A child that crashes yields its exit code and a stderr snippet."""
+        """A child that crashes raises with its exit code and a stderr snippet."""
         with patch("mcp_tools_py.utils.environment_info.execute_command") as mock_exec:
             mock_exec.return_value = make_command_result(
                 return_code=1, stderr="Traceback: boom"
             )
 
-            result = _get_library_source("json.encoder", 200, "/some/python")
+            with pytest.raises(ToolFailure) as exc_info:
+                _get_library_source("json.encoder", 200, "/some/python")
 
-            assert "json.encoder" in result
-            assert "1" in result
-            assert "Traceback: boom" in result
+            assert str(exc_info.value) == (
+                "Error resolving 'json.encoder' (exit 1): Traceback: boom"
+            )
+
+    def test_source_not_found_exit_raises_child_stdout(self) -> None:
+        """Exit 3 means no source can be delivered; the child's text is the message."""
+        with patch("mcp_tools_py.utils.environment_info.execute_command") as mock_exec:
+            mock_exec.return_value = make_command_result(
+                return_code=3, stdout="Module 'nope' not found"
+            )
+
+            with pytest.raises(ToolFailure) as exc_info:
+                _get_library_source("nope", 200, "/some/python")
+
+            assert str(exc_info.value) == "Module 'nope' not found"
 
     def test_missing_interpreter_names_the_interpreter(self) -> None:
-        """An interpreter that cannot be run is named in the message."""
+        """An interpreter that cannot be run is named in the failure."""
         with patch("mcp_tools_py.utils.environment_info.execute_command") as mock_exec:
             mock_exec.return_value = make_command_result(
                 return_code=-1, execution_error="No such file or directory"
             )
 
-            result = _get_library_source("json.encoder", 200, "/no/such/python")
+            with pytest.raises(ToolFailure) as exc_info:
+                _get_library_source("json.encoder", 200, "/no/such/python")
 
-            assert "/no/such/python" in result
-            assert "No such file or directory" in result
+            message = str(exc_info.value)
+            assert "/no/such/python" in message
+            assert "No such file or directory" in message
 
     def test_stdout_returned_verbatim(self) -> None:
         """The child's output is the tool's output, unchanged."""
@@ -101,7 +122,8 @@ class TestChildProcess:
     def test_invalid_max_lines_runs_no_child(self) -> None:
         """Argument validation needs no environment, so it costs no subprocess."""
         with patch("mcp_tools_py.utils.environment_info.execute_command") as mock_exec:
-            _get_library_source("json.encoder", 0, "/some/python")
+            with pytest.raises(ToolFailure):
+                _get_library_source("json.encoder", 0, "/some/python")
 
             mock_exec.assert_not_called()
 
@@ -178,24 +200,27 @@ class TestRealImports:
         assert len(method_source) < len(class_source)
 
     def test_custom_max_lines_truncation(self) -> None:
-        """JSONEncoder source is truncated when max_lines=50."""
+        """Source cut at max_lines is still delivered, with a truncation note."""
         result = _src("json.encoder.JSONEncoder", max_lines=50)
 
         assert "truncated" in result
         assert "showing 50 of" in result
 
     def test_bad_module(self) -> None:
-        """Completely unknown package returns 'not found'."""
-        result = _src("nonexistent_package.Foo")
+        """Completely unknown package raises 'not found'."""
+        with pytest.raises(ToolFailure) as exc_info:
+            _src("nonexistent_package.Foo")
 
-        assert "not found" in result
+        assert "not found" in str(exc_info.value)
 
     def test_bad_symbol_lists_available(self) -> None:
-        """Known module + bad symbol lists available symbols with types."""
-        result = _src("json.NoSuchThing")
+        """Known module + bad symbol raises, listing available symbols with types."""
+        with pytest.raises(ToolFailure) as exc_info:
+            _src("json.NoSuchThing")
 
-        assert "not found in module" in result
-        assert "Available symbols:" in result
+        message = str(exc_info.value)
+        assert "not found in module" in message
+        assert "Available symbols:" in message
 
     def test_third_party_dep(self) -> None:
         """structlog.get_logger resolves (installed through mcp-coder-utils)."""
@@ -205,7 +230,9 @@ class TestRealImports:
 
     def test_builtin_type(self) -> None:
         """builtins.dict is a C extension — no source available."""
-        result = _src("builtins.dict")
+        with pytest.raises(ToolFailure) as exc_info:
+            _src("builtins.dict")
 
-        assert "Source not available" in result
-        assert "built-in/C extension" in result
+        message = str(exc_info.value)
+        assert "Source not available" in message
+        assert "built-in/C extension" in message

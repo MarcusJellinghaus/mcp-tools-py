@@ -17,6 +17,7 @@ from mcp_tools_py.library_search import (
 )
 from mcp_tools_py.utils.environment_info import ScopeResolution
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
 def _make_tree(tmp_path: Path) -> Path:
@@ -216,13 +217,14 @@ class TestLibrarySearchTools:
             ),
             patch("mcp_tools_py.library_search.search_in_directory") as mock_search,
         ):
-            result = search_library_files("mypy")
+            with pytest.raises(ToolFailure) as exc_info:
+                search_library_files("mypy")
 
-            assert result == {"error": "boom"}
+            assert str(exc_info.value) == "boom"
             mock_search.assert_not_called()
 
     @pytest.mark.parametrize("directory", ["", "no_such_directory_xyz"])
-    def test_non_directory_scope_returns_error(
+    def test_non_directory_scope_raises(
         self, tool_context: ToolContext, directory: str
     ) -> None:
         mcp = MagicMock()
@@ -243,12 +245,12 @@ class TestLibrarySearchTools:
             ),
             patch("mcp_tools_py.library_search.search_in_directory") as mock_search,
         ):
-            result = search_library_files("mypy")
+            with pytest.raises(ToolFailure) as exc_info:
+                search_library_files("mypy")
 
-            assert result == {
-                "error": f"scope 'mypy' resolved to {directory!r}, "
-                "which is not a directory"
-            }
+            assert str(exc_info.value) == (
+                f"scope 'mypy' resolved to {directory!r}, which is not a directory"
+            )
             mock_search.assert_not_called()
 
     def test_wiring_matches_direct_call(
@@ -283,9 +285,35 @@ class TestLibrarySearchTools:
         )
         assert result == expected
 
-    def test_unparseable_glob_returns_error_dict(
+    def test_unparseable_glob_raises(
         self, tool_context: ToolContext, tmp_path: Path
     ) -> None:
+        mcp = MagicMock()
+        captured = {}
+
+        def _capture(fn: Callable[..., Any]) -> Callable[..., Any]:
+            captured["fn"] = fn
+            return fn
+
+        mcp.tool.return_value = _capture
+        LibrarySearchTools(tool_context).register(mcp)
+        search_library_files = captured["fn"]
+
+        with (
+            patch(
+                "mcp_tools_py.library_search.resolve_scope",
+                return_value=ScopeResolution(directory=str(tmp_path)),
+            ),
+            pytest.raises(ToolFailure) as exc_info,
+        ):
+            search_library_files("mypy", glob="!")
+
+        assert "'!'" in str(exc_info.value)
+
+    def test_no_matches_returns_result_dict(
+        self, tool_context: ToolContext, tmp_path: Path
+    ) -> None:
+        (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
         mcp = MagicMock()
         captured = {}
 
@@ -301,9 +329,11 @@ class TestLibrarySearchTools:
             "mcp_tools_py.library_search.resolve_scope",
             return_value=ScopeResolution(directory=str(tmp_path)),
         ):
-            result = search_library_files("mypy", glob="!")
+            result = search_library_files("mypy", pattern="no_such_text_xyz")
 
-        assert "error" in result
+        assert result["total_matches"] == 0
+        assert result["details"] == []
+        assert result["scope_root"] == str(tmp_path.resolve())
 
     def test_registers_exactly_one_tool_named_search_library_files(
         self, tool_context: ToolContext

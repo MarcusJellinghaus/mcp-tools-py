@@ -16,6 +16,7 @@ from pathspec import GitIgnoreSpec, RegexPattern
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.environment_info import resolve_scope
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.utils.mcp_protocols import FastMCPProtocol
@@ -267,18 +268,22 @@ class LibrarySearchTools:
                 max_result_lines: Maximum total lines in result output.
 
             Returns:
-                Either `{"error": <str>}`, or the full search_in_directory
-                result dict (always carrying `scope_root`).
+                The search_in_directory result dict (always carrying
+                `scope_root`).
+
+            Raises:
+                ToolFailure: the scope does not resolve to a directory, or the
+                    glob matches nothing by construction.
             """
             resolution = resolve_scope(interpreter, scope)
             if resolution.error is not None:
-                return {"error": resolution.error}
+                raise ToolFailure(resolution.error)
             assert resolution.directory is not None  # noqa: S101
             if not os.path.isdir(resolution.directory):
-                return {
-                    "error": f"scope '{scope}' resolved to "
+                raise ToolFailure(
+                    f"scope '{scope}' resolved to "
                     f"{resolution.directory!r}, which is not a directory"
-                }
+                )
             try:
                 return search_in_directory(
                     Path(resolution.directory),
@@ -289,4 +294,4 @@ class LibrarySearchTools:
                     max_result_lines,
                 )
             except ValueError as exc:
-                return {"error": str(exc)}
+                raise ToolFailure(str(exc)) from exc
