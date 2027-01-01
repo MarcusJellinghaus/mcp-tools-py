@@ -13,9 +13,9 @@ See [summary.md](./summary.md). `pyproject.toml` already requires
 ## Precondition
 
 `pyproject.toml` lists `import-linter>=2.18` in `dependencies`, and the
-lint-imports check does not report the contract `mcp_coder_utils_isolation` as
-broken after the rename. Otherwise write one line to `pr_info/.blocked.txt` and
-stop.
+lint-imports check, run after the rename, neither reports the contract
+`mcp_coder_utils_isolation` as broken nor errors. Otherwise write one line to
+`pr_info/.blocked.txt` and stop.
 
 ## WHERE / WHAT
 
