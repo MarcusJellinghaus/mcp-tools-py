@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 from mcp_tools_py.utils.report_counts import plural
+from mcp_tools_py.utils.text_limit import bound_text as _shared_bound_text
 
 GUARD_LINES = 400
 GUARD_CHARS = 24_000
@@ -24,28 +25,9 @@ SUMMARY_HINT = "Use max_issues=0 to list all rules."
 DETAIL_HINT = "Use max_issues=N to see locations for the top N rules."
 LOCATION_HINT = "narrow target_directories or fix these and rerun"
 
-_FENCE = "```"
-
-
-def _cap_line(line: str) -> str:
-    if len(line) <= LINE_CHARS:
-        return line
-    return line[:LINE_CHARS] + f" [line truncated: {len(line)} chars]"
-
-
-def _odd_fences(lines: list[str]) -> bool:
-    return sum(1 for line in lines if line.lstrip().startswith(_FENCE)) % 2 == 1
-
-
-def _fenced(head: list[str], tail: list[str]) -> tuple[list[str], list[str]]:
-    """Close a fence left open at the end of head; reopen one in tail.
-
-    Returns:
-        The head and tail with their fences balanced.
-    """
-    out_head = head + [_FENCE] if _odd_fences(head) else head
-    out_tail = [_FENCE] + tail if _odd_fences(tail) else tail
-    return out_head, out_tail
+# Room for a tool's own " [line truncated: N chars]" marker, so the guard
+# does not shorten a line a tool has already shortened.
+GUARD_LINE_CHARS = LINE_CHARS + 40
 
 
 def bound_text(
@@ -62,51 +44,27 @@ def bound_text(
     code fence left open at the cut is balanced, and `hint` ends the text.
 
     Returns:
-        The bounded text; `text` itself when already within budget.
+        The bounded text, ending with `hint` whenever anything was cut, also
+        when only a line was shortened; `text` itself when within budget and
+        no line was shortened.
     """
-    original = text.splitlines()
-    lines = [_cap_line(line) for line in original]
-    joined = "\n".join(lines)
-    if len(lines) <= max_lines and len(joined) <= max_chars:
-        return text if lines == original else joined
-
-    def marker(head_n: int, tail_n: int) -> str:
-        omitted = original[head_n : len(original) - tail_n]
-        omitted_chars = sum(len(line) for line in omitted)
-        return f"[... {len(omitted)} lines / {omitted_chars} chars omitted ...]"
-
-    hint_lines = [hint] if hint else []
-    room = max_lines - 2 - 2
-    if room < 1:
-        return "\n".join([marker(0, 0)] + hint_lines)[:max_chars]
-
-    room = min(room, len(lines))
-    head_n = 0 if keep == "tail" else room * 2 // 3
-    tail_n = room - head_n
-    head, tail = lines[:head_n], lines[len(lines) - tail_n :]
-
-    def render() -> str:
-        out_head, out_tail = _fenced(head, tail)
-        mid = [marker(len(head), len(tail))]
-        return "\n".join(out_head + mid + out_tail + hint_lines)
-
-    result = render()
-    while len(result) > max_chars and (head or tail):
-        if len(head) > len(tail):
-            head.pop()
-        else:
-            tail.pop(0)
-        result = render()
-    return result[:max_chars]
+    return _shared_bound_text(
+        text, max_lines, max_chars, line_chars=LINE_CHARS, hint=hint, keep=keep
+    )
 
 
 def guard_output(text: str) -> str:
     """Bound a tool response at the global guard limits.
 
+    Lines may be up to GUARD_LINE_CHARS long, so a line a tool already
+    shortened to LINE_CHARS plus its marker is kept as it is.
+
     Returns:
         The bounded text, ending with GUARD_HINT when cut.
     """
-    return bound_text(text, GUARD_LINES, GUARD_CHARS, hint=GUARD_HINT)
+    return _shared_bound_text(
+        text, GUARD_LINES, GUARD_CHARS, line_chars=GUARD_LINE_CHARS, hint=GUARD_HINT
+    )
 
 
 class Location(NamedTuple):

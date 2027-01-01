@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.checker_tools import CheckerTools
 from mcp_tools_py.code_checker_pytest.marker_hint import RERUN_TIP
@@ -58,6 +59,14 @@ def _call(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
     with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
         reply: str = run_pytest_check(**kwargs)
     return reply
+
+
+def _call_error(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
+    """The text of the ToolError a run that could not deliver raises."""
+    with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
+        with pytest.raises(ToolError) as exc_info:
+            run_pytest_check(**kwargs)
+    return str(exc_info.value)
 
 
 def _addopts_lines(reply: str) -> list[str]:
@@ -113,7 +122,7 @@ def test_serial_run_drops_the_rerun_tip(
         RunStatus.ERROR, ["internal error"], exit_code=3, workers_serial=serial
     )
 
-    reply = _call(run_pytest_check, results, markers=["fast"])
+    reply = _call_error(run_pytest_check, results, markers=["fast"])
 
     assert (RERUN_TIP in reply) is shown
 
@@ -124,7 +133,7 @@ def test_unexpected_error_keeps_the_workers_note(run_pytest_check: Any) -> None:
         "_format_pytest_result_with_details",
         side_effect=RuntimeError("boom"),
     ):
-        reply = _call(run_pytest_check, _passed(workers_note=_NOTE))
+        reply = _call_error(run_pytest_check, _passed(workers_note=_NOTE))
 
     assert reply.startswith(f"{_NOTE}\n\n")
     assert "Unexpected error running pytest" in reply
@@ -138,7 +147,7 @@ def test_unexpected_error_without_note_is_the_error_alone(
         "_format_pytest_result_with_details",
         side_effect=RuntimeError("boom"),
     ):
-        reply = _call(run_pytest_check, _passed())
+        reply = _call_error(run_pytest_check, _passed())
 
     assert reply.startswith("Unexpected error running pytest")
 

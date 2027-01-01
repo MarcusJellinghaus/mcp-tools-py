@@ -12,6 +12,7 @@ from mcp_tools_py.utils.report_budget import (
     render_summary,
 )
 from mcp_tools_py.utils.report_counts import format_dir_split, format_total_line, plural
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +212,9 @@ def get_mypy_prompt(
     Returns:
         LLM prompt string; the success text plus the warning for a passing run
         with stderr; None only for a passing run without stderr
+
+    Raises:
+        ToolFailure: mypy could not run (timeout, crash, unreadable output).
     """
     from mcp_tools_py.code_checker_mypy.runners import run_mypy_check
 
@@ -224,8 +228,8 @@ def get_mypy_prompt(
         timeout_seconds=timeout_seconds,
     )
 
-    if result.error:
-        return f"{MYPY_FAILURE_PREFIX} {result.error}"
+    if result.error is not None:
+        raise ToolFailure(f"{MYPY_FAILURE_PREFIX} {result.error}")
 
     prompt = create_mypy_prompt(result, max_issues=max_issues)
     if prompt is None and result.stderr:

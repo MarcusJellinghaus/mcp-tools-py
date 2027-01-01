@@ -6,6 +6,7 @@ import pytest
 
 from mcp_tools_py.utility_tools import UtilityTools
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
 def test_utility_tools_registers_sleep_tool(tool_context: ToolContext) -> None:
@@ -60,7 +61,7 @@ def test_sleep_valid_values(
 def test_sleep_invalid_values(
     sleep_seconds: float, expected_error: str, tool_context: ToolContext
 ) -> None:
-    """Test sleep tool with invalid values returns error and does not call time.sleep."""
+    """Test sleep tool with invalid values raises ToolFailure and does not sleep."""
     mock_mcp = MagicMock()
     mock_decorator = MagicMock(side_effect=lambda fn: fn)
     mock_mcp.tool.return_value = mock_decorator
@@ -72,7 +73,8 @@ def test_sleep_invalid_values(
     sleep_fn = mock_decorator.call_args_list[0][0][0]
 
     with patch("mcp_tools_py.utility_tools.time.sleep") as mock_sleep:
-        result = sleep_fn(sleep_seconds=sleep_seconds)
+        with pytest.raises(ToolFailure) as exc_info:
+            sleep_fn(sleep_seconds=sleep_seconds)
 
     mock_sleep.assert_not_called()
-    assert result == expected_error
+    assert str(exc_info.value) == expected_error

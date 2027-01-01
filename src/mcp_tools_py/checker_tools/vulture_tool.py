@@ -7,6 +7,8 @@ from mcp_tools_py.code_checker_vulture import format_vulture_report
 from mcp_tools_py.code_checker_vulture import run_vulture_check as run_vulture
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -43,16 +45,22 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
         Returns:
             Formatted vulture report. Output vulture prints that is not a
             finding (e.g. --make-whitelist) is returned as-is.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         vulture_binary = context.tool_environment.binary("vulture")
         if not context.is_tool_available("vulture") or vulture_binary is None:
-            return context.unavailable_message("vulture")
+            raise ToolFailure(context.unavailable_message("vulture"))
 
+        check_named_paths(
+            str(context.project_dir), target_directories, "target_directories"
+        )
         resolved = resolve_target_directories(
             str(context.project_dir), target_directories, "vulture"
         )
         if isinstance(resolved, str):
-            return resolved
+            raise ToolFailure(resolved)
 
         try:
             logger.info(
@@ -79,6 +87,10 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 timeout_seconds=context.resolve_timeout("vulture"),
             )
             output = format_vulture_report(result, max_issues=max_issues)
+            # Exit 2 means vulture refused its arguments; exit 1 (a file it
+            # could not parse) and 3 (dead code found) are normal results.
+            if result.error is not None or result.return_code == 2:
+                raise ToolFailure(output)
 
             logger.info(
                 "vulture check completed",
@@ -90,6 +102,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             return output
 
+        except ToolFailure:
+            raise
         except Exception as e:
             error_msg = f"Unexpected error running vulture: {type(e).__name__}: {e}"
             logger.error(
@@ -100,4 +114,4 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     "project_dir": str(context.project_dir),
                 },
             )
-            return error_msg
+            raise ToolFailure(error_msg) from e

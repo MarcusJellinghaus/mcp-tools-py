@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.code_checker_pytest.coverage_store import (
@@ -47,20 +48,24 @@ class TestArguments:
         self, tmp_path: Path, mock_pytest_run: MagicMock
     ) -> None:
         """Without coverage there is nothing to merge, and pytest doesn't run."""
-        result = _run_pytest_check(tmp_path)(combine_with_previous=True)
+        with pytest.raises(ToolError) as exc_info:
+            _run_pytest_check(tmp_path)(combine_with_previous=True)
 
-        assert result == "Error: combine_with_previous=True requires coverage=True."
+        assert str(exc_info.value) == (
+            "Error: combine_with_previous=True requires coverage=True."
+        )
         mock_pytest_run.assert_not_called()
 
     def test_refused_with_reuse(
         self, tmp_path: Path, mock_pytest_run: MagicMock
     ) -> None:
         """Reuse runs no tests, so it has nothing to combine."""
-        result = _run_pytest_check(tmp_path)(
-            use_last_coverage_run=True, combine_with_previous=True
-        )
+        with pytest.raises(ToolError) as exc_info:
+            _run_pytest_check(tmp_path)(
+                use_last_coverage_run=True, combine_with_previous=True
+            )
 
-        assert result == (
+        assert str(exc_info.value) == (
             "Error: use_last_coverage_run=True cannot be used with: "
             "combine_with_previous."
         )
@@ -199,8 +204,10 @@ class TestRealProject:
         metadata = project / STORE_DIR / METADATA_FILE
         before = metadata.read_bytes()
 
-        result = _combine(project, ["-k", "nomatch"])
+        with pytest.raises(ToolError) as exc_info:
+            _combine(project, ["-k", "nomatch"])
 
+        result = str(exc_info.value)
         assert "Coverage report was not produced." in result
         assert "Saved coverage data was not changed." in result
         assert metadata.read_bytes() == before

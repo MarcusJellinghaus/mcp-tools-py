@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.code_checker_pytest.report_extras import SNAPSHOT_NOTE
 from tests.test_code_checker_pytest.test_integration_marker_hint import _tool
@@ -155,8 +156,10 @@ def test_all_module_skipped_run_adds_count_and_reasons(
         {"test_a.py": _MODULE_SKIP, "test_b.py": _MODULE_SKIP},
     )
 
-    reply = _tool(skipped_only)(extra_args=["-n", "0"])
+    with pytest.raises(ToolError) as exc_info:
+        _tool(skipped_only)(extra_args=["-n", "0"])
 
+    reply = str(exc_info.value)
     assert "No Tests Found" in reply, reply
     assert "⏭️ Skipped: 2" in reply, reply
     assert "SKIPPED [1] tests/test_a.py:3: module gone" in reply, reply

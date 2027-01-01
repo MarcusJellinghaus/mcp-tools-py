@@ -14,6 +14,8 @@ This project depends on `mcp-coder-utils` for subprocess execution, logging, and
 | Subprocess (`execute_command`, `CommandResult`, etc.) | `mcp_tools_py.utils.subprocess_runner` |
 | File I/O (`read_file`) | `mcp_tools_py.utils.file_utils` |
 | User app-data dir (`get_user_app_data_dir`) | `mcp_tools_py.utils.user_app_data` |
+| Tool failures (`ToolFailure`, `wrap_tool`) | `mcp_tools_py.utils.tool_wrapper` |
+| Text bounding (`bound_text`) | `mcp_tools_py.utils.text_limit` (the repo's own defaults: `mcp_tools_py.utils.report_budget.bound_text`) |
 
 This is enforced by the `mcp_coder_utils_isolation` contract in `.importlinter`.
 

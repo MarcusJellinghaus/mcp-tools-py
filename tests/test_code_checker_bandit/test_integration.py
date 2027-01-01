@@ -3,9 +3,12 @@
 from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from mcp_tools_py.checker_tools import CheckerTools, bandit_tool
 from mcp_tools_py.code_checker_bandit.models import BanditMessage, BanditResult
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
 def _register_and_capture(context: ToolContext) -> dict[str, object]:
@@ -31,11 +34,13 @@ def test_bandit_not_available_message(tool_context: ToolContext) -> None:
     binary.unlink()
     tools = _register_and_capture(tool_context)
 
-    result = tools["run_bandit_check"]()  # type: ignore[operator]
+    with pytest.raises(ToolFailure) as exc_info:
+        tools["run_bandit_check"]()  # type: ignore[operator]
 
-    assert "bandit is not available" in result
-    assert "reinstall mcp-tools-py" in result
-    assert "restart the server" in result
+    message = str(exc_info.value)
+    assert "bandit is not available" in message
+    assert "reinstall mcp-tools-py" in message
+    assert "restart the server" in message
 
 
 def test_bandit_happy_path(tool_context: ToolContext) -> None:
@@ -78,7 +83,7 @@ def test_bandit_happy_path(tool_context: ToolContext) -> None:
 
 
 def test_bandit_error_handling(tool_context: ToolContext) -> None:
-    """When bandit returns an error, the error string is returned."""
+    """When bandit returns an error, the tool raises with the error text."""
     tools = _register_and_capture(tool_context)
 
     mock_result = BanditResult(
@@ -97,11 +102,12 @@ def test_bandit_error_handling(tool_context: ToolContext) -> None:
             "mcp_tools_py.checker_tools.bandit_tool.run_bandit_check_impl",
             return_value=mock_result,
         ),
+        pytest.raises(ToolFailure) as exc_info,
     ):
-        result = tools["run_bandit_check"]()  # type: ignore[operator]
+        tools["run_bandit_check"]()  # type: ignore[operator]
 
-    assert "bandit error" in result
-    assert "bandit crashed unexpectedly" in result
+    assert "bandit error" in str(exc_info.value)
+    assert "bandit crashed unexpectedly" in str(exc_info.value)
 
 
 def test_bandit_no_issues_found(tool_context: ToolContext) -> None:

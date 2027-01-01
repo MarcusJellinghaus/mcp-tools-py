@@ -150,6 +150,7 @@ class ToolServer:
 
         # Import FastMCP
         from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp.exceptions import ToolError
 
         self.mcp: FastMCPProtocol = FastMCP("MCP Tools Service")
         self.environment = PythonEnvironment.resolve(python_executable, venv_path)
@@ -162,7 +163,7 @@ class ToolServer:
             check_timeout=check_timeout,
         )
         self._warn_missing_console_scripts()
-        guarded = GuardedMCP(self.mcp)
+        guarded = GuardedMCP(self.mcp, error_class=ToolError)
         CheckerTools(self.context).register(guarded)
         FormatterTools(self.context).register(guarded)
         RefactoringTools(self.context, timeout=refactoring_timeout).register(guarded)

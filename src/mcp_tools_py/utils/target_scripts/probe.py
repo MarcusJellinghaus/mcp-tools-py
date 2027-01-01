@@ -24,6 +24,10 @@ _USAGE = (
     " | probe.py locate NAME [NAME ...] | probe.py scope stdlib|NAME"
 )
 
+# Exit code of `source` when no source can be delivered: the parent reports
+# the message on stdout as a failure rather than as source.
+SOURCE_NOT_FOUND = 3
+
 
 def _importable(module_names: list[str]) -> dict[str, bool]:
     """Report whether this interpreter can import each named module.
@@ -217,8 +221,11 @@ def _source(import_path: str, max_lines: int) -> str:
         max_lines: Maximum number of source lines to return.
 
     Returns:
-        Source code string, or an error message if resolution fails.
-    """
+        Source code string, cut at `max_lines` with a note when longer.
+
+    Raises:
+        LookupError: module or attribute not found, or no inspectable source.
+    """  # noqa: DOC502 - propagated from _resolve_source.
     with contextlib.redirect_stdout(io.StringIO()):
         return _resolve_source(import_path, max_lines)
 
@@ -234,7 +241,10 @@ def _resolve_source(import_path: str, max_lines: int) -> str:
         max_lines: Maximum number of source lines to return.
 
     Returns:
-        Source code string, or an error message if resolution fails.
+        Source code string, cut at `max_lines` with a note when longer.
+
+    Raises:
+        LookupError: module or attribute not found, or no inspectable source.
     """
     parts = import_path.split(".")
 
@@ -251,14 +261,14 @@ def _resolve_source(import_path: str, max_lines: int) -> str:
             continue
 
     if module is None:
-        return f"Module '{import_path}' not found"
+        raise LookupError(f"Module '{import_path}' not found")
 
     # Walk the remaining attribute chain
     obj: object = module
     for attr_name in remaining:
         try:
             obj = getattr(obj, attr_name)
-        except AttributeError:
+        except AttributeError as exc:
             module_name = module.__name__
             # List available symbols, sorted, capped at 50, type-annotated
             members = inspect.getmembers(obj)
@@ -277,10 +287,10 @@ def _resolve_source(import_path: str, max_lines: int) -> str:
                 if len(symbols) >= 50:
                     break
             symbol_list = "\n".join(symbols)
-            return (
+            raise LookupError(
                 f"'{attr_name}' not found in module '{module_name}'.\n\n"
                 f"Available symbols:\n{symbol_list}"
-            )
+            ) from exc
 
     # Try to get source
     try:
@@ -288,12 +298,12 @@ def _resolve_source(import_path: str, max_lines: int) -> str:
         source = inspect.getsource(
             cast(Union[types.ModuleType, type, Callable[..., Any]], obj)
         )
-    except (TypeError, OSError):
+    except (TypeError, OSError) as exc:
         name = import_path.split(".")[-1]
-        return (
+        raise LookupError(
             f"Source not available for '{name}' (built-in/C extension). "
             "Only pure-Python symbols have inspectable source."
-        )
+        ) from exc
 
     lines = source.splitlines()
     if len(lines) > max_lines:
@@ -345,7 +355,9 @@ def main(argv: list[str]) -> int:
         argv: Full argument vector, with the script path at ``argv[0]``.
 
     Returns:
-        0 on success, 2 when no known subcommand was given.
+        0 on success, `SOURCE_NOT_FOUND` when `source` cannot deliver source,
+        1 when `scope` cannot resolve the name, 2 when no known subcommand was
+        given.
     """
     if len(argv) >= 2 and argv[1] == "info":
         json.dump(_info(argv[2:]), sys.stdout)
@@ -355,7 +367,11 @@ def main(argv: list[str]) -> int:
             # Source is often non-ASCII, and the default encoding is the
             # locale's on Windows.
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stdout.write(_source(argv[2], int(argv[3])))
+        try:
+            sys.stdout.write(_source(argv[2], int(argv[3])))
+        except LookupError as exc:
+            sys.stdout.write(str(exc))
+            return SOURCE_NOT_FOUND
         return 0
     if len(argv) >= 3 and argv[1] == "locate":
         json.dump(_locate(argv[2:]), sys.stdout)

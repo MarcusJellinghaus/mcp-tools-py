@@ -86,16 +86,13 @@ def run_ruff_format(
         FormatterResult with project-relative, forward-slash paths.
         files_changed is empty in write mode, where ruff names no files.
         unparsable_files lists files ruff could not parse; ruff still formats
-        the others.
+        the others. failure is set when ruff could not run, exited 2 without
+        naming a file it could not parse, or printed unreadable JSON.
     """
     env = environment or PythonEnvironment.resolve()
     binary = formatter_binary("ruff", env)
     if binary is None:
-        return FormatterResult(
-            output=f"ruff is not available: no console script found in {env.bin_dir}",
-            success=False,
-            files_changed=[],
-        )
+        return _unavailable(env)
 
     command = [binary, "format"]
     if check_only:
@@ -110,6 +107,7 @@ def run_ruff_format(
             output=f"ruff format timed out after {timeout_seconds} seconds.",
             success=False,
             files_changed=[],
+            failure=f"timed out after {timeout_seconds} seconds",
         )
 
     if result.execution_error:
@@ -117,6 +115,7 @@ def run_ruff_format(
             output=f"ruff format failed to run: {result.execution_error}",
             success=False,
             files_changed=[],
+            failure=f"failed to run: {result.execution_error}",
         )
 
     remaining = int(timeout_seconds - (time.monotonic() - started))
@@ -131,6 +130,7 @@ def run_ruff_format(
                 output=f"{banner}\n{body}",
                 success=False,
                 files_changed=[],
+                failure="unreadable ruff output",
             )
         changed = [m.filename for m in messages if m.code == "unformatted"]
         json_bad = [m.filename for m in messages if _is_syntax_error(m)]
@@ -140,13 +140,31 @@ def run_ruff_format(
         changed, json_bad = [], []
         combined = combine_output(result)
 
+    unparsable = _dedup([relative_path(p, project_dir) for p in stderr_bad + json_bad])
     return FormatterResult(
         output=f"{banner}\n{combined}",
         success=result.return_code == 0,
         files_changed=_dedup([relative_path(p, project_dir) for p in changed]),
-        unparsable_files=_dedup(
-            [relative_path(p, project_dir) for p in stderr_bad + json_bad]
+        unparsable_files=unparsable,
+        failure=(
+            "ruff format exited with code 2"
+            if result.return_code == 2 and not unparsable
+            else None
         ),
+    )
+
+
+def _unavailable(env: PythonEnvironment) -> FormatterResult:
+    """The result for a ruff step whose console script is missing.
+
+    Returns:
+        A failed FormatterResult naming the searched folder.
+    """
+    return FormatterResult(
+        output=f"ruff is not available: no console script found in {env.bin_dir}",
+        success=False,
+        files_changed=[],
+        failure="ruff is not available",
     )
 
 
@@ -238,12 +256,16 @@ def _run_failure(result: CommandResult, timeout_seconds: int) -> FormatterResult
         A failed FormatterResult without a version banner, or None when ruff ran.
     """
     if result.timed_out:
-        output = f"ruff check timed out after {timeout_seconds} seconds."
+        reason = f"timed out after {timeout_seconds} seconds"
+        output = f"ruff check {reason}."
     elif result.execution_error:
-        output = f"ruff check failed to run: {result.execution_error}"
+        reason = f"failed to run: {result.execution_error}"
+        output = f"ruff check {reason}"
     else:
         return None
-    return FormatterResult(output=output, success=False, files_changed=[])
+    return FormatterResult(
+        output=output, success=False, files_changed=[], failure=reason
+    )
 
 
 def run_ruff_imports(
@@ -275,16 +297,13 @@ def run_ruff_imports(
         FormatterResult with project-relative, forward-slash paths.
         files_changed lists the files with fixable diagnostics.
         unparsable_files lists files ruff could not parse; the fix run still
-        sorts the others.
+        sorts the others. failure is set when ruff could not run, exited 2,
+        or printed unreadable JSON.
     """
     env = environment or PythonEnvironment.resolve()
     binary = formatter_binary("ruff", env)
     if binary is None:
-        return FormatterResult(
-            output=f"ruff is not available: no console script found in {env.bin_dir}",
-            success=False,
-            files_changed=[],
-        )
+        return _unavailable(env)
 
     base = [binary, "check", "--select", "I"]
     started = time.monotonic()
@@ -302,6 +321,7 @@ def run_ruff_imports(
         success: bool,
         changed: list[str] | None = None,
         unparsable: list[str] | None = None,
+        failure: str | None = None,
     ) -> FormatterResult:
         remaining = int(timeout_seconds - (time.monotonic() - started))
         header = [
@@ -314,14 +334,15 @@ def run_ruff_imports(
             success=success,
             files_changed=changed or [],
             unparsable_files=unparsable or [],
+            failure=failure,
         )
 
     if pre.return_code == 2:
-        return finish(pre.stderr, False)
+        return finish(pre.stderr, False, failure="ruff check exited with code 2")
 
     messages, parse_error = parse_ruff_json_output(pre.stdout, project_dir)
     if parse_error:
-        return finish(parse_error, False)
+        return finish(parse_error, False, failure="unreadable ruff output")
 
     def paths(selected: list[RuffMessage]) -> list[str]:
         return sorted({relative_path(m.filename, project_dir) for m in selected})
@@ -349,7 +370,7 @@ def run_ruff_imports(
     if failure is not None:
         return failure
     if fix.return_code == 2:
-        return finish(fix.stderr, False)
+        return finish(fix.stderr, False, failure="ruff check exited with code 2")
     return finish(
         combine_output(fix),
         fix.return_code == 0 and not unparsable,

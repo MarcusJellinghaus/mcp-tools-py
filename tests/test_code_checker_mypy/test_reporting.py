@@ -14,6 +14,7 @@ from mcp_tools_py.code_checker_mypy.reporting import (
     get_mypy_prompt,
     run_signals,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.conftest import make_command_result
 
 HEADER = "Mypy found type issues that need attention:"
@@ -570,13 +571,12 @@ def test_create_mypy_prompt_footer_depends_on_return_code(
     [
         (0, "careful\n", f"{MYPY_SUCCESS_TEXT}\n\n{WARNING}"),
         (0, "", None),
-        (1, "", f"{MYPY_FAILURE_PREFIX} mypy exited with code 1: no output"),
     ],
 )
 def test_get_mypy_prompt_without_messages(
     tmp_path: Path, return_code: int, stderr: str, expected: str | None
 ) -> None:
-    """A run with no messages gives success plus warning, None, or a failure."""
+    """A passing run with no messages gives success plus warning, or None."""
     with patch("mcp_tools_py.code_checker_mypy.runners.execute_command") as mock_exec:
         mock_exec.return_value = make_command_result(
             return_code=return_code, stderr=stderr
@@ -586,3 +586,19 @@ def test_get_mypy_prompt_without_messages(
         )
 
     assert prompt == expected
+
+
+def test_get_mypy_prompt_failed_run_raises(tmp_path: Path) -> None:
+    """A run that exits 1 without messages raises ToolFailure."""
+    with patch("mcp_tools_py.code_checker_mypy.runners.execute_command") as mock_exec:
+        mock_exec.return_value = make_command_result(return_code=1, stderr="")
+        with pytest.raises(ToolFailure) as exc_info:
+            get_mypy_prompt(
+                str(tmp_path),
+                python_executable=sys.executable,
+                target_directories=["."],
+            )
+
+    assert str(exc_info.value) == (
+        f"{MYPY_FAILURE_PREFIX} mypy exited with code 1: no output"
+    )

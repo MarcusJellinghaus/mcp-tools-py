@@ -18,9 +18,10 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, NamedTuple, get_args
 
 from mcp_tools_py.utils.subprocess_runner import execute_command
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     # rope and igittigitt are heavy imports pulled in only when a refactoring
@@ -53,7 +54,19 @@ _DEFAULT_IGNORED = [
 _CLEANUP_RETRIES = 5
 _CLEANUP_RETRY_DELAY = 0.2
 
-_MOVE_SUCCESS_PREFIX = "move_symbol completed successfully."
+RopeStatus = Literal["done", "refused", "failed"]
+
+
+class RopeOutcome(NamedTuple):
+    """Result of one rope operation.
+
+    `done`: the refactoring (or its dry-run preview) was carried out.
+    `refused`: validation stopped it before any file changed.
+    `failed`: rope raised or did not finish; files may have changed.
+    """
+
+    status: RopeStatus
+    text: str
 
 
 # Gitignore utilities copied from p_workspace (directory_utils.py).
@@ -329,11 +342,12 @@ def _move_symbol_impl(
     symbol_names: list[str],
     dest_file: str,
     dry_run: bool,
-) -> str:
+) -> RopeOutcome:
     """Inner implementation of move_symbol — runs inside a subprocess.
 
     Returns:
-        Human-readable result, or an error message string.
+        `refused` when validation stops the move, `failed` when rope
+        raises, else `done` with the report or dry-run preview.
     """
     import rope.refactor.move  # pylint: disable=import-error,import-outside-toplevel
 
@@ -350,7 +364,7 @@ def _move_symbol_impl(
             if name in seen:
                 dupes.append(name)
             seen.add(name)
-        return f"Duplicate symbol names: {', '.join(dupes)}"
+        return RopeOutcome("refused", f"Duplicate symbol names: {', '.join(dupes)}")
 
     source_text = abs_source.read_text(encoding="utf-8")
 
@@ -358,12 +372,8 @@ def _move_symbol_impl(
     for name in symbol_names:
         offset = _find_symbol_offset(source_text, name)
         if offset is None:
-            available = _get_top_level_symbols(source_text)
-            available_str = ", ".join(available) if available else "(none)"
-            return (
-                f"Symbol '{name}' not found in {source_file}.\n"
-                f"Only top-level symbols (functions, classes, variables) are supported.\n"
-                f"Available top-level symbols: {available_str}"
+            return RopeOutcome(
+                "refused", _symbol_not_found(source_text, name, source_file)
             )
 
     # 1c. Collision check
@@ -372,9 +382,10 @@ def _move_symbol_impl(
         dest_symbols = _get_top_level_symbols(dest_text)
         for name in symbol_names:
             if name in dest_symbols:
-                return (
+                return RopeOutcome(
+                    "refused",
                     f"Name collision: '{name}' already exists in {dest_file}. "
-                    f"Rename the symbol in the destination first."
+                    f"Rename the symbol in the destination first.",
                 )
 
     # --- Create destination if needed (once) ---
@@ -434,7 +445,7 @@ def _move_symbol_impl(
                 "Note: Imports are absolute \u2014 review and convert to relative where applicable.",
                 "Note: Review symbol order and imports in all affected files.",
             ]
-            return "\n".join(line for line in dry_lines if line)
+            return RopeOutcome("done", "\n".join(line for line in dry_lines if line))
 
         # Remove self-referencing imports from destination
         dest_module_dotted = dest_file.replace("/", ".").removesuffix(".py")
@@ -443,7 +454,7 @@ def _move_symbol_impl(
         moved_str = ", ".join(reversed(moved_names))
         combined = "\n".join(line for line in all_change_lines if line)
         result_lines = [
-            _MOVE_SUCCESS_PREFIX,
+            "move_symbol completed successfully.",
             f"  Moved: {moved_str} (from {source_file} \u2192 {dest_file})",
             combined,
         ]
@@ -458,7 +469,7 @@ def _move_symbol_impl(
         result_lines.append(
             "Note: Review symbol order and imports in all affected files."
         )
-        return "\n".join(line for line in result_lines if line)
+        return RopeOutcome("done", "\n".join(line for line in result_lines if line))
 
     except Exception as exc:  # pylint: disable=broad-exception-caught
         msg = f"Error moving symbol: {exc}"
@@ -467,14 +478,29 @@ def _move_symbol_impl(
                 "\nHint: rope could not analyze the source module. "
                 "Try moving the symbols individually, or move the file manually."
             )
-        return msg
+        return RopeOutcome("failed", msg)
+
+
+def _symbol_not_found(source_text: str, name: str, file_path: str) -> str:
+    """Build the "symbol not found" message, listing the available symbols.
+
+    Returns:
+        The message text.
+    """
+    available = _get_top_level_symbols(source_text)
+    available_str = ", ".join(available) if available else "(none)"
+    return (
+        f"Symbol '{name}' not found in {file_path}.\n"
+        f"Only top-level symbols (functions, classes, variables) are supported.\n"
+        f"Available top-level symbols: {available_str}"
+    )
 
 
 def _run_rope_subprocess(
     operation: str,
     args_dict: dict[str, object],
     timeout: int = 120,
-) -> str:
+) -> RopeOutcome:
     """Run a rope operation in an isolated subprocess.
 
     Why a subprocess rather than a thread:
@@ -486,7 +512,8 @@ def _run_rope_subprocess(
     project.
 
     Returns:
-        Subprocess result string, or an error message starting with "Error".
+        The child's outcome; `failed` when the child timed out, could not
+        start, exited non-zero, or printed no readable status.
     """
     command = [
         sys.executable,
@@ -502,21 +529,26 @@ def _run_rope_subprocess(
     )
 
     if result.timed_out:
-        return f"Error: {operation} timed out after {timeout}s"
+        return RopeOutcome("failed", f"Error: {operation} timed out after {timeout}s")
 
     if result.execution_error:
-        return f"Error running {operation}: {result.execution_error}"
+        return RopeOutcome(
+            "failed", f"Error running {operation}: {result.execution_error}"
+        )
 
     if result.return_code != 0:
         # rope_cli outputs structured JSON errors to stdout
         try:
             output = json.loads(result.stdout)
             if "error" in output:
-                return f"Error in {operation}: {output['error']}"
-        except (json.JSONDecodeError, ValueError):
+                return RopeOutcome("failed", f"Error in {operation}: {output['error']}")
+        except (json.JSONDecodeError, ValueError, TypeError):
             pass
         stderr = result.stderr.strip()
-        return f"Error running {operation} (exit {result.return_code}): {stderr}"
+        return RopeOutcome(
+            "failed",
+            f"Error running {operation} (exit {result.return_code}): {stderr}",
+        )
 
     # Log stderr warnings/logs for debugging (rope emits to stderr)
     if result.stderr and result.stderr.strip():
@@ -527,11 +559,15 @@ def _run_rope_subprocess(
     try:
         output = json.loads(result.stdout)
         if "error" in output:
-            return f"Error in {operation}: {output['error']}"
-        return str(output["result"])
-    except (json.JSONDecodeError, KeyError):
-        # Fall back to raw stdout if JSON parsing fails
-        return result.stdout.strip() if result.stdout.strip() else "No output from rope"
+            return RopeOutcome("failed", f"Error in {operation}: {output['error']}")
+        status = output["status"]
+        if status in get_args(RopeStatus):
+            return RopeOutcome(status, str(output["result"]))
+    except (json.JSONDecodeError, KeyError, TypeError):
+        pass
+    # No readable status: report the raw stdout
+    stdout = result.stdout.strip()
+    return RopeOutcome("failed", stdout or "No output from rope")
 
 
 def move_symbol(
@@ -545,16 +581,21 @@ def move_symbol(
     """Move top-level symbols to another module. Updates imports project-wide.
 
     Returns:
-        Human-readable result, or an error message string.
+        The move report, or the dry-run preview.
+
+    Raises:
+        ToolFailure: the source file does not exist, or the move was not
+            carried out. When rope failed mid-way, the message lists the
+            symbols moved and not moved.
     """
     abs_source = project_dir / source_file
     if not abs_source.exists():
-        return f"Error: file not found: {source_file}"
+        raise ToolFailure(f"Error: file not found: {source_file}")
 
     # Snapshot before the child runs: cleanup must happen here, since a
     # killed child cannot clean up after itself.
     snapshot = _missing_paths(project_dir, dest_file)
-    result = _run_rope_subprocess(
+    outcome = _run_rope_subprocess(
         "move_symbol",
         {
             "project_dir": str(project_dir),
@@ -567,21 +608,24 @@ def move_symbol(
     )
     if dry_run:
         _remove_new_paths(snapshot)
-        return result
-    if result.startswith(_MOVE_SUCCESS_PREFIX):
-        return result
+        if outcome.status != "done":
+            raise ToolFailure(outcome.text)
+        return outcome.text
+    if outcome.status == "done":
+        return outcome.text
 
     moved, not_moved = _split_moved(project_dir, source_file, dest_file, symbol_names)
     if not moved:
         _remove_new_paths(snapshot)
-    if result.startswith("Error"):
-        result += (
+    text = outcome.text
+    if outcome.status == "failed":
+        text += (
             "\nRope changes cannot be rolled back."
             f"\n  Moved: {', '.join(moved) or '(none)'}"
             f"\n  Not moved: {', '.join(not_moved) or '(none)'}"
             "\nThe state of the symbol in flight is uncertain; check `git diff`."
         )
-    return result
+    raise ToolFailure(text)
 
 
 def _read_symbols(path: Path) -> list[str]:
@@ -714,11 +758,12 @@ def _rename_symbol_impl(
     symbol_name: str,
     new_name: str,
     dry_run: bool,
-) -> str:
+) -> RopeOutcome:
     """Inner implementation of rename_symbol — runs inside a subprocess.
 
     Returns:
-        Human-readable result, or an error message string.
+        `refused` when the symbol is not found, `failed` when rope raises,
+        else `done` with the report or dry-run preview.
     """
     import rope.refactor.rename  # pylint: disable=import-error,import-outside-toplevel
 
@@ -727,12 +772,8 @@ def _rename_symbol_impl(
 
     offset = _find_symbol_offset(source_text, symbol_name)
     if offset is None:
-        available = _get_top_level_symbols(source_text)
-        available_str = ", ".join(available) if available else "(none)"
-        return (
-            f"Symbol '{symbol_name}' not found in {file_path}.\n"
-            f"Only top-level symbols (functions, classes, variables) are supported.\n"
-            f"Available top-level symbols: {available_str}"
+        return RopeOutcome(
+            "refused", _symbol_not_found(source_text, symbol_name, file_path)
         )
 
     try:
@@ -742,14 +783,36 @@ def _rename_symbol_impl(
             changes = renamer.get_changes(new_name)
 
             if dry_run:
-                return f"[DRY RUN] rename_symbol preview:\n{_format_changes(changes, dry_run=True)}"
+                return RopeOutcome(
+                    "done",
+                    "[DRY RUN] rename_symbol preview:\n"
+                    f"{_format_changes(changes, dry_run=True)}",
+                )
 
             pre_existing = _collect_existing_paths(changes)
             project.do(changes)
-            return f"rename_symbol completed successfully.\n{_format_changes(changes, dry_run=False, pre_existing=pre_existing)}"
+            return RopeOutcome(
+                "done",
+                "rename_symbol completed successfully.\n"
+                f"{_format_changes(changes, dry_run=False, pre_existing=pre_existing)}",
+            )
 
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return f"Error renaming '{symbol_name}': {exc}"
+        return RopeOutcome("failed", f"Error renaming '{symbol_name}': {exc}")
+
+
+def _raise_unless_done(outcome: RopeOutcome) -> str:
+    """Return the text of a done outcome.
+
+    Returns:
+        `outcome.text`.
+
+    Raises:
+        ToolFailure: the outcome is `refused` or `failed`.
+    """
+    if outcome.status != "done":
+        raise ToolFailure(outcome.text)
+    return outcome.text
 
 
 def rename_symbol(
@@ -763,13 +826,17 @@ def rename_symbol(
     """Rename a symbol and update all references project-wide.
 
     Returns:
-        Human-readable result, or an error message string.
+        The rename report, or the dry-run preview.
+
+    Raises:
+        ToolFailure: the file does not exist, or the rename was not
+            carried out.
     """
     abs_path = project_dir / file_path
     if not abs_path.exists():
-        return f"Error: file not found: {file_path}"
+        raise ToolFailure(f"Error: file not found: {file_path}")
 
-    return _run_rope_subprocess(
+    outcome = _run_rope_subprocess(
         "rename_symbol",
         {
             "project_dir": str(project_dir),
@@ -780,6 +847,7 @@ def rename_symbol(
         },
         timeout=timeout,
     )
+    return _raise_unless_done(outcome)
 
 
 def _cleanup_package(abs_pkg: Path, project_dir: Path) -> None:
@@ -832,11 +900,13 @@ def _move_module_impl(
     source_module: str,
     dest_package: str,
     dry_run: bool,
-) -> str:
+) -> RopeOutcome:
     """Inner implementation of move_module — runs inside a subprocess.
 
     Returns:
-        Human-readable result, or an error message string.
+        `refused` for an untracked file inside a git repo, `failed` when
+        rope raises or leaves the file in place, else `done` with the
+        report or dry-run preview.
     """
     import rope.refactor.move  # pylint: disable=import-error,import-outside-toplevel
 
@@ -856,11 +926,12 @@ def _move_module_impl(
         and _is_git_repo(project_dir)
         and not _is_git_tracked(project_dir, source_module)
     ):
-        return (
+        return RopeOutcome(
+            "refused",
             f"Error: {source_module} is not tracked by git. "
             f"Rope uses 'git mv' to move files in git repositories and "
             f"cannot move untracked files. "
-            f"Run 'git add {source_module}' first, then retry move_module."
+            f"Run 'git add {source_module}' first, then retry move_module.",
         )
 
     if not abs_dest_pkg.exists():
@@ -879,9 +950,10 @@ def _move_module_impl(
 
             if dry_run:
                 try:
-                    return (
+                    return RopeOutcome(
+                        "done",
                         "[DRY RUN] move_module preview:\n"
-                        f"{_format_changes(changes, dry_run=True)}"
+                        f"{_format_changes(changes, dry_run=True)}",
                     )
                 finally:
                     if created_pkg_for_dry_run:
@@ -889,27 +961,29 @@ def _move_module_impl(
 
             pre_existing = _collect_existing_paths(changes)
             project.do(changes)
+            change_lines = _format_changes(
+                changes, dry_run=False, pre_existing=pre_existing
+            )
 
             # Verify the file was actually moved
             source_name = Path(source_module).name
             expected_dest = abs_dest_pkg / source_name
-            warnings = ""
             if abs_source.exists() and not expected_dest.exists():
                 logger.warning(
                     "move_module: rope rewrote imports but did not move %s to %s",
                     source_module,
                     dest_package,
                 )
-                warnings = (
-                    f"\n  WARNING: Imports were rewritten but {source_module} "
+                return RopeOutcome(
+                    "failed",
+                    f"WARNING: Imports were rewritten but {source_module} "
                     f"was not moved to {dest_package}/{source_name}. "
-                    f"Move the file manually and verify imports."
+                    f"Move the file manually and verify imports.\n"
+                    f"{change_lines}",
                 )
 
-            return (
-                f"move_module completed successfully.\n"
-                f"{_format_changes(changes, dry_run=False, pre_existing=pre_existing)}"
-                f"{warnings}"
+            return RopeOutcome(
+                "done", f"move_module completed successfully.\n{change_lines}"
             )
 
     except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -921,7 +995,7 @@ def _move_module_impl(
                 "\nHint: rope could not analyze the source module. "
                 "Try move_symbol, or move the file manually."
             )
-        return msg
+        return RopeOutcome("failed", msg)
 
 
 def move_module(
@@ -934,13 +1008,17 @@ def move_module(
     """Move an entire module to a new package. Updates all references.
 
     Returns:
-        Human-readable result, or an error message string.
+        The move report, or the dry-run preview.
+
+    Raises:
+        ToolFailure: the source file does not exist, or the module was not
+            moved (refused, rope failed, or the file stayed in place).
     """
     abs_source = project_dir / source_module
     if not abs_source.exists():
-        return f"Error: file not found: {source_module}"
+        raise ToolFailure(f"Error: file not found: {source_module}")
 
-    return _run_rope_subprocess(
+    outcome = _run_rope_subprocess(
         "move_module",
         {
             "project_dir": str(project_dir),
@@ -950,3 +1028,4 @@ def move_module(
         },
         timeout=timeout,
     )
+    return _raise_unless_done(outcome)

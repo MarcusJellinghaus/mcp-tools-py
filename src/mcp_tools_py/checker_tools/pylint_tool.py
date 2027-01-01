@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from mcp_tools_py.code_checker_pylint import get_pylint_prompt
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -36,21 +38,27 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 0 = counts only: one line per rule with count and directory split, no file paths.
 
         Returns:
-            Formatted pylint result, or an error message string.
+            Formatted result.
+
+        Raises:
+            ToolFailure: the check could not run.
         """
         if not context.is_tool_available("pylint"):
-            return context.unavailable_message("pylint")
+            raise ToolFailure(context.unavailable_message("pylint"))
 
+        check_named_paths(
+            str(context.project_dir), target_directories, "target_directories"
+        )
         resolved = resolve_target_directories(
             str(context.project_dir), target_directories, "pylint"
         )
         if isinstance(resolved, str):
-            return resolved
+            raise ToolFailure(resolved)
 
         try:
             resolved_timeout = context.resolve_timeout("pylint")
         except ValueError as exc:
-            return f"Error: {exc}"
+            raise ToolFailure(f"Error: {exc}") from exc
 
         try:
             logger.info(
@@ -86,6 +94,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
             return result
 
+        except ToolFailure:
+            raise
         except Exception as e:
             logger.error(
                 "Pylint check failed",

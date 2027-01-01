@@ -34,6 +34,7 @@ All shared limits and the truncation primitives live in
 |-------|-------|---------|
 | `GUARD_LINES` / `GUARD_CHARS` | 400 / 24 000 | Global guard on every tool response |
 | `LINE_CHARS` | 500 | Per-line cap applied by `bound_text` |
+| `GUARD_LINE_CHARS` | 540 | Per-line cap applied by `guard_output` (see [Errors](#errors-iserror)) |
 | `TOOL_LINES` / `TOOL_CHARS` | 300 / 16 000 | Per-tool budget (pytest, lint-imports, toolkit `fix_text`) |
 | `LOCATIONS_PER_RULE` | 10 | Location rows per rule in `render_locations` |
 | `LINES_PER_LOCATION` | 10 | Line numbers per row before `(+N)` |
@@ -48,8 +49,12 @@ Functions and types:
 
 - **`bound_text(text, max_lines, max_chars, hint, keep)`** — caps each line, keeps head
   and tail (or only the tail with `keep="tail"`), replaces the middle with a counted
-  marker, balances a code fence left open at the cut, and ends with `hint`.
-- **`guard_output(text)`** — `bound_text` at the guard limits with `GUARD_HINT`.
+  marker, balances a code fence left open at the cut, and ends with `hint`. A thin
+  wrapper of mcp-coder-utils' `bound_text` (via the `utils/text_limit.py` shim) with this
+  repo's defaults (`TOOL_LINES`, `TOOL_CHARS`, `line_chars=LINE_CHARS`). A text whose
+  only cut is one shortened long line also ends with `hint`.
+- **`guard_output(text)`** — the shared `bound_text` at the guard limits
+  (`GUARD_LINE_CHARS` per line) with `GUARD_HINT`.
 - **`Location`** — one finding location: `path`, `line`, `message`, `details`.
 - **`render_locations(items, hint, max_rows)`** — rows grouped by (path, message), such as
   `- f.py: 57, 63, 73 (+12) — <message>`, capped at `max_rows` (default
@@ -66,6 +71,44 @@ digest) may stay local to that tool.
 pytest's report-level sections (`-rs`, `-rw`, `--durations`) and the hint share the
 pytest budget after the failure blocks and the `-s` passing output; a section dropped
 for lack of space is named in the `Not shown, budget used up:` notice.
+
+## Errors (`isError`)
+
+Every MCP tool follows one rule, so a client can tell "the check ran and found problems"
+from "the check could not run" without reading the text:
+
+- **`isError: false`** — the tool worked: findings, failing tests, collection errors,
+  files the tool could not parse, empty results (`No symbols found`).
+- **`isError: true`** — the tool could not deliver: tool missing, timeout, crash,
+  unreadable output, wrong configuration, an invalid argument or a named path that does
+  not exist, a run that lacks what was asked for (e.g. `coverage=True` that passed
+  without coverage data), a refactoring not carried out, changes only partly applied,
+  and a busy lock.
+
+How an error reaches the client:
+
+1. The tool raises `ToolFailure(<message>)` (`utils/tool_wrapper.py`) where it detects
+   the failure. The message is the text the reply would have had.
+2. `GuardedMCP`, in the worker thread, bounds the message with `guard_output` (head and
+   tail kept, `GUARD_HINT` added), as it bounds a reply.
+3. `wrap_tool` turns it into the `error_class` that `server.py` passes in — FastMCP's
+   `ToolError`, with `max_error_chars = GUARD_CHARS` as the last limit. FastMCP replies
+   `isError: true` with `Error executing tool <name>: <message>`. Any other exception
+   is converted the same way.
+
+Code shared with `PythonToolkit` never raises: it reports a failure through its result
+fields (e.g. `FormatterResult.failure`, `LintImportsReport.failed`,
+`VultureResult.return_code`), and the MCP tool raises from them. The toolkit's statuses
+do not depend on `ToolFailure`.
+
+Paths the caller names (`target_directories`, and `coverage_source` with
+`coverage=True`) are checked by `utils/target_paths.py::check_named_paths` after the
+"tool installed" check: an empty list, an empty entry or a missing path is an error.
+
+**Guard line limit.** `guard_output` caps lines at `GUARD_LINE_CHARS` (`LINE_CHARS` +
+40), not `LINE_CHARS`. A tool that has already shortened a line keeps `LINE_CHARS` chars
+plus its ` [line truncated: N chars]` marker; the extra room means the guard leaves that
+line alone and adds no `GUARD_HINT` for a cut the tool already reported.
 
 ## Checklist for a new tool
 

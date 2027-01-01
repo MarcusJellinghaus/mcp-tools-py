@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.code_checker_pytest.marker_hint import STRICT_SUGGESTION
 from mcp_tools_py.code_checker_pytest.verdict import (
@@ -100,6 +101,14 @@ def _call(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
     return reply
 
 
+def _call_error(run_pytest_check: Any, results: PytestRun, **kwargs: Any) -> str:
+    """The text of the ToolError a run that could not deliver raises."""
+    with patch(f"{_PYTEST_TOOL}.check_code_with_pytest", return_value=results):
+        with pytest.raises(ToolError) as exc_info:
+            run_pytest_check(**kwargs)
+    return str(exc_info.value)
+
+
 def _addopts_lines(reply: str) -> list[str]:
     return [line for line in reply.splitlines() if line.startswith("addopts (")]
 
@@ -148,20 +157,21 @@ def test_deselected_tests_show_the_line(run_pytest_check: Any, tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
-    "results",
+    ("results", "is_error"),
     [
-        _failed(),
-        _results(RunStatus.ERROR, ["Usage Error: bad flag"], exit_code=4),
-        _results(RunStatus.SUSPICIOUS, summary={"collected": 2}),
+        (_failed(), False),
+        (_results(RunStatus.ERROR, ["Usage Error: bad flag"], exit_code=4), True),
+        (_results(RunStatus.SUSPICIOUS, summary={"collected": 2}), True),
     ],
     ids=["failed", "error", "suspicious"],
 )
 def test_unclean_runs_show_the_line(
-    run_pytest_check: Any, tmp_path: Path, results: PytestRun
+    run_pytest_check: Any, tmp_path: Path, results: PytestRun, is_error: bool
 ) -> None:
     _pyproject(tmp_path, 'addopts = "-n auto"')
 
-    reply = _call(run_pytest_check, results)
+    call = _call_error if is_error else _call
+    reply = call(run_pytest_check, results)
 
     assert _addopts_lines(reply) == [f"addopts (pyproject.toml): -n auto{_INI_WAY_OUT}"]
 
@@ -283,7 +293,7 @@ def test_unregistered_marker_on_exit_5_gets_hint_before_problems(
 ) -> None:
     _pyproject(tmp_path, 'markers = ["integration: slow ones", "slow"]')
 
-    reply = _call(run_pytest_check, _no_tests(), markers=["unit"])
+    reply = _call_error(run_pytest_check, _no_tests(), markers=["unit"])
 
     hint = f"{_UNIT_HINT} Registered: integration, slow"
     assert "No Tests Found" in reply
@@ -297,7 +307,7 @@ def test_addopts_m_unit_on_exit_5_gets_line_and_hint(
 ) -> None:
     _pyproject(tmp_path, 'addopts = "-m unit"')
 
-    reply = _call(run_pytest_check, _no_tests())
+    reply = _call_error(run_pytest_check, _no_tests())
 
     lines = reply.splitlines()
     assert _addopts_lines(reply) == [f"addopts (pyproject.toml): -m unit{_INI_WAY_OUT}"]
@@ -310,7 +320,7 @@ def test_toolkit_unattended_contract_gets_no_marker_hint(
 ) -> None:
     _pyproject(tmp_path, 'addopts = "--strict-markers"')
 
-    reply = _call(
+    reply = _call_error(
         run_pytest_check,
         _no_tests(),
         markers=list(UNATTENDED_EXCLUDED_MARKERS),
@@ -332,9 +342,10 @@ def test_exit_4_error_line_after_long_stderr_reaches_the_reply(
     command_result = make_command_result(4, stderr=f"{warnings}\n{_UNKNOWN_UNIT}")
 
     with patch(f"{_RUNNERS}.execute_command", return_value=command_result):
-        reply = run_pytest_check(extra_args=["-m", "unit"])
+        with pytest.raises(ToolError) as exc_info:
+            run_pytest_check(extra_args=["-m", "unit"])
 
-    lines = reply.splitlines()
+    lines = str(exc_info.value).splitlines()
     assert _UNKNOWN_UNIT in lines
     assert f"{_UNIT_HINT} Registered: slow" in lines
     assert lines.index(_UNKNOWN_UNIT) < lines.index(f"{_UNIT_HINT} Registered: slow")

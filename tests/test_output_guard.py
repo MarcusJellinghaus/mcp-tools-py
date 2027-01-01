@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_tools_py.server import ToolServer
 from mcp_tools_py.utils.mcp_protocols import (
@@ -17,6 +18,7 @@ from mcp_tools_py.utils.mcp_protocols import (
     _busy_message,
 )
 from mcp_tools_py.utils.report_budget import GUARD_HINT, GUARD_LINES
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests._tool_capture import sync_tool
 
 EXPECTED_TOOL_COUNT = 19
@@ -86,7 +88,7 @@ class _FakeMCP:
 def test_guard_bounds_string_results_and_passes_dicts() -> None:
     """A 2000-line string is bounded with the hint; a dict is untouched."""
     fake = _FakeMCP()
-    guarded = GuardedMCP(fake)
+    guarded = GuardedMCP(fake, error_class=ToolError)
 
     @guarded.tool()
     def big() -> str:
@@ -102,6 +104,25 @@ def test_guard_bounds_string_results_and_passes_dicts() -> None:
     assert sync_tool(fake.registered[1])() == {"a": 1}
     assert big.__name__ == "big"
     assert sync_tool(data)() == {"a": 1}
+
+
+def test_registered_function_is_the_error_converting_wrapper() -> None:
+    """The registered function carries the guard attributes and raises error_class."""
+    fake = _FakeMCP()
+    guarded = GuardedMCP(fake, error_class=ToolError)
+
+    @guarded.tool()
+    def failing() -> str:
+        """Fail."""
+        raise ToolFailure("could not run")
+
+    registered = fake.registered[0]
+    assert getattr(registered, GUARD_ATTR) is True
+    assert getattr(registered, LOCK_KEY_ATTR) == "failing"
+    assert inspect.iscoroutinefunction(registered)
+    assert "fails with a busy error instead" in (registered.__doc__ or "")
+    with pytest.raises(ToolError, match="could not run"):
+        sync_tool(registered)()
 
 
 @pytest.mark.parametrize(
@@ -136,6 +157,9 @@ def test_locked_tools_describe_their_wait_limit(tmp_path: Path) -> None:
             tool.name
         )
         assert ("more than 10 s" in tool.description) is locked, tool.name
+        assert ("fails with a busy error instead" in tool.description) is locked, (
+            tool.name
+        )
 
 
 def test_lock_line_names_every_tool_sharing_the_key(tmp_path: Path) -> None:

@@ -9,6 +9,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
+
 
 @cache
 def _private_cache_directory() -> str:
@@ -74,24 +76,29 @@ def list_symbols(project_dir: Path, file_path: str, interpreter: str) -> str:
         interpreter: Path to the Python interpreter to resolve names in.
 
     Returns:
-        Formatted string listing symbols, or error message.
+        Formatted string listing symbols, or "No symbols found in <file>"
+        for a module without top-level definitions.
+
+    Raises:
+        ToolFailure: the file does not exist, the Python environment
+            cannot be used, or jedi failed to analyse the file.
     """
     import jedi  # pylint: disable=import-error,import-outside-toplevel
 
     abs_path = project_dir / file_path
     if not abs_path.exists():
-        return f"Error: file not found: {file_path}"
+        raise ToolFailure(f"Error: file not found: {file_path}")
 
     source = abs_path.read_text(encoding="utf-8")
     project, error = _get_project(str(project_dir), interpreter)
     if error is not None:
-        return error
+        raise ToolFailure(error)
     script = jedi.Script(code=source, path=str(abs_path), project=project)
 
     try:
         names = script.get_names(all_scopes=False, definitions=True)
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return f"Error analyzing {file_path}: {exc}"
+        raise ToolFailure(f"Error analyzing {file_path}: {exc}") from exc
 
     # Filter to top-level definitions only (exclude imports)
     top_level = _filter_top_level(names, exclude_imports=True)
@@ -152,18 +159,24 @@ def find_references(
         interpreter: Path to the Python interpreter to resolve names in.
 
     Returns:
-        Formatted string listing references, or error message.
+        Formatted string listing references, or "No references found for
+        '<symbol>'" when jedi reports none.
+
+    Raises:
+        ToolFailure: the file does not exist, the Python environment
+            cannot be used, the symbol is not a top-level name of the file,
+            or jedi failed while finding references.
     """
     import jedi  # pylint: disable=import-error,import-outside-toplevel
 
     abs_path = project_dir / file_path
     if not abs_path.exists():
-        return f"Error: file not found: {file_path}"
+        raise ToolFailure(f"Error: file not found: {file_path}")
 
     source = abs_path.read_text(encoding="utf-8")
     project, error = _get_project(str(project_dir), interpreter)
     if error is not None:
-        return error
+        raise ToolFailure(error)
 
     # Find the symbol's position using get_names
     script = jedi.Script(code=source, path=str(abs_path), project=project)
@@ -179,7 +192,7 @@ def find_references(
     if target is None:
         available = [n.name for n in top_level]
         available_str = ", ".join(available) if available else "(none)"
-        return (
+        raise ToolFailure(
             f"Symbol '{symbol_name}' not found in {file_path}.\n"
             f"Available top-level symbols: {available_str}"
         )
@@ -208,6 +221,8 @@ def find_references(
             description = ref.description
             lines.append(f"  {rel}:{ref.line}: {description}")
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return f"Error finding references for '{symbol_name}': {exc}"
+        raise ToolFailure(
+            f"Error finding references for '{symbol_name}': {exc}"
+        ) from exc
 
     return "\n".join(lines)

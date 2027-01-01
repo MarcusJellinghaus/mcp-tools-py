@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.utils.mcp_protocols import FastMCPProtocol
@@ -36,11 +37,14 @@ class UtilityTools:
                 sleep_seconds: Duration to sleep in seconds (0-300, default: 5.0).
 
             Returns:
-                Confirmation string, or an error message for out-of-range input.
+                Confirmation string.
+
+            Raises:
+                ToolFailure: If sleep_seconds is below 0 or above 300.
             """
             if sleep_seconds < 0:
-                return "Error: sleep_seconds must be >= 0."
+                raise ToolFailure("Error: sleep_seconds must be >= 0.")
             if sleep_seconds > 300:
-                return "Error: sleep_seconds must be <= 300."
+                raise ToolFailure("Error: sleep_seconds must be <= 300.")
             time.sleep(sleep_seconds)
             return f"Slept for {sleep_seconds} seconds."

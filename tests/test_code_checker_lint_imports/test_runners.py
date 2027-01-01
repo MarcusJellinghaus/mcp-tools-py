@@ -4,6 +4,8 @@ import sys
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from mcp_tools_py.code_checker_lint_imports.runners import (
     _CONTRACT_HINT,
     LintImportsReport,
@@ -16,6 +18,7 @@ from mcp_tools_py.code_checker_lint_imports.runners import (
     lint_imports_report,
     run_lint_imports_check_impl,
 )
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 from tests.conftest import make_command_result
 from tests.test_code_checker_lint_imports._fixtures import (
     BROKEN_OUTPUT,
@@ -327,11 +330,13 @@ class TestRunLintImportsCheckImpl:
         mock_exec.return_value = make_command_result(
             return_code=2, stdout="", stderr=MALFORMED_OUTPUT
         )
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir="/project",
-            python_executable=sys.executable,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir="/project",
+                python_executable=sys.executable,
+            )
+        result = str(exc_info.value)
         first = result.splitlines()[0]
         assert first == ("=== ERROR: lint-imports output could not be parsed ===")
         assert "Could not read any configuration" in result
@@ -386,11 +391,13 @@ class TestRunLintImportsCheckImpl:
         mock_exec.return_value = make_command_result(
             return_code=0, stdout="", stderr=""
         )
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir="/project",
-            python_executable=sys.executable,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir="/project",
+                python_executable=sys.executable,
+            )
+        result = str(exc_info.value)
         assert "(no output)" in result
         assert result.splitlines()[0].startswith("===")
 
@@ -419,13 +426,15 @@ class TestRunLintImportsTimeout:
             execution_error="Process timed out after 45 seconds",
         )
 
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir="/project",
-            timeout_seconds=45,
-            python_executable=sys.executable,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir="/project",
+                timeout_seconds=45,
+                python_executable=sys.executable,
+            )
 
+        result = str(exc_info.value)
         first = next(line for line in result.splitlines() if line.strip())
         assert "ERROR" in first
         assert "timed out" in first
@@ -440,15 +449,16 @@ class TestRunLintImportsTimeout:
             execution_error="Process timed out after 45 seconds",
         )
 
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir="/project",
-            extra_args=["--verbose"],
-            timeout_seconds=45,
-            python_executable=sys.executable,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir="/project",
+                extra_args=["--verbose"],
+                timeout_seconds=45,
+                python_executable=sys.executable,
+            )
 
-        assert result.splitlines() == [
+        assert str(exc_info.value).splitlines() == [
             "=== ERROR: lint-imports timed out after 45 seconds ==="
         ]
 
@@ -460,12 +470,14 @@ class TestRunLintImportsTimeout:
             execution_error="FileNotFoundError: lint-imports",
         )
 
-        result = run_lint_imports_check_impl(
-            lint_imports_binary="/usr/bin/lint-imports",
-            project_dir="/project",
-            python_executable=sys.executable,
-        )
+        with pytest.raises(ToolFailure) as exc_info:
+            run_lint_imports_check_impl(
+                lint_imports_binary="/usr/bin/lint-imports",
+                project_dir="/project",
+                python_executable=sys.executable,
+            )
 
+        result = str(exc_info.value)
         first = next(line for line in result.splitlines() if line.strip())
         assert "ERROR" in first
         assert "FileNotFoundError: lint-imports" in first
@@ -520,6 +532,7 @@ class TestLintImportsReport:
         assert report == LintImportsReport(
             text="=== ERROR: lint-imports timed out after 5 seconds ===",
             timed_out=True,
+            failed=True,
         )
 
     @patch(f"{MODULE_PATH}.execute_command")

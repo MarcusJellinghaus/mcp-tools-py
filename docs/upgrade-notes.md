@@ -4,6 +4,31 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## Tools report "could not run" as MCP errors (#360)
+
+- A reply that reports a tool problem — tool missing, timeout, crash,
+  unreadable output, wrong configuration, invalid argument, a refactoring not
+  carried out, changes only partly applied — now arrives with `isError: true`,
+  prefixed by `Error executing tool <name>: `. The texts are otherwise
+  unchanged. Findings, failing tests and empty results stay `isError: false`.
+  See [Output Conventions](architecture/output-conventions.md#errors-iserror).
+- Busy replies (`<tool> is already running in this server …`) are errors.
+- `search_library_files` errors are MCP errors, no longer `{"error": …}`.
+- Every tool refuses `target_directories` entries that don't exist, an empty
+  list, or an empty string (`run_deptry_check`: folders only).
+- `coverage_source` with `coverage=True` must name existing folders; package
+  names such as `["pkg"]` are refused.
+- A `coverage=True` run that passed or used `--collect-only` without coverage
+  data is an error; a failing run without data is not.
+- `move_module` reports a file it did not move as an error.
+- `PythonToolkit` statuses are unchanged. Some `fix_text` gains the "Output was
+  cut" hint when only a long line was shortened.
+- MCP tool replies within budget whose only cut is one shortened long line now
+  also end with their hint (e.g. `PROBLEMS_HINT`, lint-imports'
+  `_CONTRACT_HINT`), not only toolkit `fix_text`.
+
+---
+
 ## pytest: a failed run is no longer reported as "no tests" (#374)
 
 - `PythonToolkit` `test` reports `skipped` only when pytest found no tests

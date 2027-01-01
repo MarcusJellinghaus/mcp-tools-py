@@ -4,6 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
 from mcp_coder_utils.toolkit import ActionRequest
 
 from mcp_tools_py.code_checker_mypy import get_mypy_prompt, run_mypy_check
@@ -11,6 +12,7 @@ from mcp_tools_py.code_checker_mypy.reporting import MYPY_FAILURE_PREFIX
 from mcp_tools_py.server import ToolServer
 from mcp_tools_py.toolkit import PythonToolkit
 from mcp_tools_py.utils.project_config import resolve_target_directories
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _EARLY_STOP = "mypy exited with code 2, more errors may appear after these are fixed"
 
@@ -356,9 +358,9 @@ def test_mypy_crash_at_import_is_an_error(tmp_path: Path) -> None:
     assert result.error.startswith("mypy exited with code 1:")
     assert "RuntimeError: shadowed" in result.error
 
-    prompt = get_mypy_prompt(project_dir, sys.executable, target_directories=targets)
-    assert prompt is not None
-    assert prompt.startswith(MYPY_FAILURE_PREFIX)
+    with pytest.raises(ToolFailure) as exc_info:
+        get_mypy_prompt(project_dir, sys.executable, target_directories=targets)
+    assert str(exc_info.value).startswith(MYPY_FAILURE_PREFIX)
 
 
 def test_mypy_plugin_crash_after_reveal_type_is_an_error(tmp_path: Path) -> None:

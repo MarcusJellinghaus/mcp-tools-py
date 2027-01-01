@@ -4,6 +4,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+
 from mcp_tools_py.code_checker_tach.runners import TachResult
 from tests._pytest_results import make_pytest_results
 from tests._tool_capture import capture_tools
@@ -38,19 +41,23 @@ class TestToolHandlerShortCircuit:
             )
         return server, registered_tools
 
-    def test_pytest_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When pytest is unavailable, tool handler returns error string."""
+    def test_pytest_unavailable_raises(self, tmp_path: Path) -> None:
+        """When pytest is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pytest=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pytest=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pytest_check"]()
+            tools["run_pytest_check"]()
 
+        result = str(exc_info.value)
         assert "pytest is not available" in result
         assert "Restart the server" in result
 
-    def test_pytest_json_report_missing_returns_error(self, tmp_path: Path) -> None:
+    def test_pytest_json_report_missing_raises(self, tmp_path: Path) -> None:
         """Without pytest-json-report in the project env, pytest is never run."""
         _, tools = self._server_with(tmp_path)
 
@@ -60,36 +67,44 @@ class TestToolHandlerShortCircuit:
                 return_value=make_environment_info(distributions={}),
             ),
             patch(_PYTEST_RUNNER) as mock_check,
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pytest_check"]()
+            tools["run_pytest_check"]()
 
+        result = str(exc_info.value)
         assert "pytest-json-report is not available" in result
         assert "Restart the server" in result
         mock_check.assert_not_called()
 
-    def test_pylint_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When pylint is unavailable, tool handler returns error string."""
+    def test_pylint_unavailable_raises(self, tmp_path: Path) -> None:
+        """When pylint is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pylint=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(pylint=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_pylint_check"]()
+            tools["run_pylint_check"]()
 
-        assert "pylint is not available" in result
-        assert "Restart the server" in result
+        assert "pylint is not available" in str(exc_info.value)
+        assert "Restart the server" in str(exc_info.value)
 
-    def test_mypy_unavailable_returns_error(self, tmp_path: Path) -> None:
-        """When mypy is unavailable, tool handler returns error string."""
+    def test_mypy_unavailable_raises(self, tmp_path: Path) -> None:
+        """When mypy is unavailable, the tool raises ToolError."""
         _, tools = self._server_with(tmp_path)
 
-        with patch(
-            _GET_ENVIRONMENT_INFO, return_value=make_environment_info(mypy=False)
+        with (
+            patch(
+                _GET_ENVIRONMENT_INFO, return_value=make_environment_info(mypy=False)
+            ),
+            pytest.raises(ToolError) as exc_info,
         ):
-            result = tools["run_mypy_check"]()
+            tools["run_mypy_check"]()
 
-        assert "mypy is not available" in result
-        assert "Restart the server" in result
+        assert "mypy is not available" in str(exc_info.value)
+        assert "Restart the server" in str(exc_info.value)
 
     def test_available_tool_runs_normally(
         self, tmp_path: Path, all_modules_importable: Any
@@ -168,7 +183,7 @@ class TestToolHandlerShortCircuit:
             assert venv_bin == str(server.context.environment.bin_dir)
             assert venv_bin == str(Path("/custom"))
 
-    def test_lint_imports_unavailable_returns_error(self, tmp_path: Path) -> None:
+    def test_lint_imports_unavailable_raises(self, tmp_path: Path) -> None:
         """A tool env without the script names that directory, like the others."""
         with _patched_tool_env(tmp_path) as tool_bin_dir:
             with patch("mcp.server.fastmcp.FastMCP") as mock_fastmcp:
@@ -178,8 +193,10 @@ class TestToolHandlerShortCircuit:
                     python_executable=_dummy_python(tmp_path),
                 )
 
-            result = tools["run_lint_imports_check"]()
+            with pytest.raises(ToolError) as exc_info:
+                tools["run_lint_imports_check"]()
 
+        result = str(exc_info.value)
         assert "lint-imports is not available" in result
         assert str(tool_bin_dir) in result
         assert "reinstall mcp-tools-py" in result

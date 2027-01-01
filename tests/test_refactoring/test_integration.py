@@ -8,6 +8,7 @@ import pytest
 
 from mcp_tools_py.refactoring.jedi_tools import find_references, list_symbols
 from mcp_tools_py.refactoring.rope_tools import move_module, move_symbol, rename_symbol
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
 @pytest.fixture
@@ -412,11 +413,13 @@ def test_move_module_in_git_repo_with_untracked_files(tmp_path: Path) -> None:
 
     # Do NOT git add — files are untracked
 
-    result = move_module(
-        root,
-        "myproject/utils.py",
-        "myproject/helpers",
-    )
+    with pytest.raises(ToolFailure) as exc_info:
+        move_module(
+            root,
+            "myproject/utils.py",
+            "myproject/helpers",
+        )
+    result = str(exc_info.value)
 
     # Should get a clear error telling the user to git-add first
     assert "not tracked by git" in result, f"Expected untracked error, got: {result}"

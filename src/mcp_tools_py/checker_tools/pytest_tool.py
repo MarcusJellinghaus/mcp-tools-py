@@ -17,6 +17,7 @@ from mcp_tools_py.code_checker_pytest.coverage import (
 )
 from mcp_tools_py.code_checker_pytest.coverage_store import (
     CoverageRun,
+    FinishedRun,
     finish_coverage_run,
     format_last_run,
     start_coverage_run,
@@ -37,11 +38,17 @@ from mcp_tools_py.code_checker_pytest.report_extras import (
 from mcp_tools_py.code_checker_pytest.reporting import capture_kinds
 from mcp_tools_py.code_checker_pytest.runners import check_code_with_pytest
 from mcp_tools_py.code_checker_pytest.utils import sanitize_extra_args
-from mcp_tools_py.code_checker_pytest.verdict import PytestRun, RunStatus
+from mcp_tools_py.code_checker_pytest.verdict import (
+    PytestRun,
+    RunStatus,
+    run_is_tool_error,
+)
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.project_config import resolve_coverage_source
 from mcp_tools_py.utils.pytest_config_file import TOML_CONFIG_FILES
 from mcp_tools_py.utils.report_budget import TOOL_CHARS, TOOL_LINES, bound_text
+from mcp_tools_py.utils.target_paths import check_named_paths
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.checker_tools import CheckerTools
@@ -190,9 +197,9 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             max_modules: How many modules the coverage digest's gap ranking
                 details; 0 shows only the overview (default: 10).
             use_last_coverage_run: Run no tests and return the digest of the last
-                coverage run, or "stale — rerun" when a Python file in scope has
-                changed since. Only coverage_source and max_modules can be combined
-                with it; other arguments are refused.
+                coverage run; fails with "stale — rerun" when a Python file in
+                scope has changed since. Only coverage_source and max_modules can
+                be combined with it; other arguments are refused.
             combine_with_previous: Merge this coverage run with the saved runs, so
                 the digest covers every selection; requires coverage=True. A rerun
                 of an identical selection replaces its earlier data. When a Python
@@ -201,7 +208,16 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 report leaves them unchanged.
 
         Returns:
-            A string containing either pytest results or a prompt for an LLM to interpret
+            The pytest result text: counts, failing tests, collection errors and,
+            with coverage, the digest.
+
+        Raises:
+            ToolFailure: the run could not deliver: pytest or a required plugin
+                missing, refused arguments, a coverage_source that is not a
+                folder, no report (no tests, unknown option, missing path),
+                interruption, tests collected without outcomes, no saved or a
+                stale coverage run, or coverage=True without coverage data
+                when tests passed or --collect-only ran.
 
         Flexible Test Selection:
             Use extra_args to run specific tests or control pytest behavior:
@@ -294,7 +310,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 if given
             ]
             if conflicts:
-                return (
+                raise ToolFailure(
                     "Error: use_last_coverage_run=True cannot be used with: "
                     f"{', '.join(conflicts)}."
                 )
@@ -303,15 +319,17 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             )
 
         if combine_with_previous and not coverage:
-            return "Error: combine_with_previous=True requires coverage=True."
+            raise ToolFailure(
+                "Error: combine_with_previous=True requires coverage=True."
+            )
 
         if not context.is_tool_available("pytest"):
-            return context.unavailable_message("pytest")
+            raise ToolFailure(context.unavailable_message("pytest"))
 
         required = ("pytest-json-report", *(("pytest-cov",) if coverage else ()))
         for name in required:
             if not context.is_distribution_available(name):
-                return context.unavailable_message(name)
+                raise ToolFailure(context.unavailable_message(name))
 
         project_dir = str(context.project_dir)
         interpreter = str(context.environment.interpreter)
@@ -320,9 +338,12 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
         try:
             sources: list[str] = []
             if coverage:
+                check_named_paths(
+                    project_dir, coverage_source, "coverage_source", folders_only=True
+                )
                 resolved = resolve_coverage_source(project_dir, coverage_source)
                 if isinstance(resolved, str):
-                    return resolved
+                    raise ToolFailure(resolved)
                 sources = resolved
 
             logger.info(
@@ -404,6 +425,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             report = run.report
             # The digest is built first so the failure section gets what is left
             digest: str | None = None
+            finished: FinishedRun | None = None
             if coverage_run is not None:
                 # Without a parsed report, JSON from import-time lines proves nothing.
                 data = (
@@ -513,8 +535,18 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     },
                 )
 
+            has_data = finished is not None and finished.data is not None
+            if run_is_tool_error(
+                run,
+                collect_only=sanitized.collect_only,
+                coverage_requested=coverage,
+                has_coverage_data=has_data,
+            ):
+                raise ToolFailure(result)
             return result
 
+        except ToolFailure:
+            raise
         except Exception as e:
             error_msg = f"Unexpected error running pytest: {type(e).__name__}: {e}"
             logger.error(
@@ -525,7 +557,9 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     "project_dir": project_dir,
                 },
             )
-            return f"{workers_note}\n\n{error_msg}" if workers_note else error_msg
+            raise ToolFailure(
+                f"{workers_note}\n\n{error_msg}" if workers_note else error_msg
+            ) from e
         finally:
             if temp_dir is not None and not context.keep_temp_files:
                 shutil.rmtree(temp_dir, ignore_errors=True)

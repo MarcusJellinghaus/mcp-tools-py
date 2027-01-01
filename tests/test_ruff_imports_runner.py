@@ -418,3 +418,65 @@ def test_notice_legacy_table_and_codes(codes: str, tmp_path: Path) -> None:
     )
 
     assert per_file_ignores_notice(str(tmp_path), ["src"]) != ""
+
+
+@pytest.mark.parametrize(
+    "side_effect",
+    [
+        [make_command_result(timed_out=True, execution_error="timed out")],
+        [make_command_result(execution_error="FileNotFoundError: ruff")],
+        [make_command_result(return_code=2, stderr="ruff failed\n")],
+        [make_command_result(return_code=1, stdout="[not json")],
+        [
+            make_command_result(),
+            make_command_result(timed_out=True, execution_error="timed out"),
+        ],
+        [make_command_result(), make_command_result(return_code=2, stderr="broke\n")],
+    ],
+    ids=[
+        "precheck_timed_out",
+        "precheck_execution_error",
+        "precheck_exit_2",
+        "malformed_json",
+        "fix_timed_out",
+        "fix_exit_2",
+    ],
+)
+@patch(_EXECUTE)
+def test_could_not_run_sets_failure(
+    mock_exec: MagicMock, side_effect: list[CommandResult], tmp_path: Path
+) -> None:
+    mock_exec.side_effect = side_effect
+
+    result = run_ruff_imports("/usr/bin/python", ["src"], str(tmp_path))
+
+    assert result.failure
+
+
+def test_missing_binary_sets_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ruff_runner, "formatter_binary", MagicMock(return_value=None))
+
+    result = run_ruff_imports("/usr/bin/python", ["src"], str(tmp_path))
+
+    assert result.failure
+
+
+@pytest.mark.parametrize("check_only", [True, False])
+@patch(_EXECUTE)
+def test_ran_has_no_failure(
+    mock_exec: MagicMock, check_only: bool, tmp_path: Path
+) -> None:
+    stdout = _json(_diagnostic(tmp_path, "src", "a.py"), _syntax(tmp_path))
+    mock_exec.side_effect = [
+        make_command_result(return_code=1, stdout=stdout),
+        make_command_result(return_code=1, stdout="Found 2 errors (1 fixed).\n"),
+    ]
+
+    result = run_ruff_imports(
+        "/usr/bin/python", ["src"], str(tmp_path), check_only=check_only
+    )
+
+    assert result.failure is None
+    assert result.unparsable_files == ["src/bad.py"]

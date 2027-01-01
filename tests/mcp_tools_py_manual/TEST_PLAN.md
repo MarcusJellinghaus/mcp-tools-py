@@ -279,7 +279,7 @@ state without relying on git.
 | Field | Value |
 |-------|-------|
 | **Call** | `list_symbols(file="tests/mcp_tools_py_manual/sample_project/nonexistent.py")` |
-| **Expected** | Error message indicating file not found. |
+| **Expected** | MCP error (`isError: true`): `Error executing tool list_symbols: Error: file not found: ...`. |
 
 ---
 
@@ -311,7 +311,7 @@ state without relying on git.
 | Field | Value |
 |-------|-------|
 | **Call** | `find_references(file="tests/mcp_tools_py_manual/sample_project/models.py", symbol_name="DOES_NOT_EXIST")` |
-| **Expected** | Error or empty result set. |
+| **Expected** | MCP error (`isError: true`): `Symbol 'DOES_NOT_EXIST' not found in ...`, listing the available symbols. |
 
 ---
 

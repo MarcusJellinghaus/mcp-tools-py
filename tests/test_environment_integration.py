@@ -19,6 +19,7 @@ import pytest
 from mcp_tools_py.inspect_library import _get_library_source
 from mcp_tools_py.refactoring.jedi_tools import _get_project, list_symbols
 from mcp_tools_py.utils.python_environment import PythonEnvironment
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _PACKAGE_SOURCE = '''\
 """A package that exists only in the target venv."""
@@ -84,8 +85,9 @@ def test_get_library_source_resolves_in_the_target_venv(
     found = _get_library_source("probe_only_pkg.Marker", 200, interpreter)
     assert "class Marker" in found
 
-    missing = _get_library_source("probe_only_pkg.Marker", 200, sys.executable)
-    assert "not found" in missing
+    with pytest.raises(ToolFailure) as exc_info:
+        _get_library_source("probe_only_pkg.Marker", 200, sys.executable)
+    assert "not found" in str(exc_info.value)
 
 
 @pytest.mark.integration

@@ -48,8 +48,13 @@ class RefactoringTools:
                 file: File path relative to project root.
 
             Returns:
-                Formatted listing of top-level symbols, or an error message.
-            """
+                Formatted listing of top-level symbols, or "No symbols found"
+                for a module without any.
+
+            Raises:
+                ToolFailure: file not found, the Python environment cannot be
+                    used, or jedi failed to analyse the file.
+            """  # noqa: DOC502 - propagated from jedi_list_symbols.
             return jedi_list_symbols(project_dir, file, interpreter)
 
         @mcp.tool()
@@ -62,8 +67,14 @@ class RefactoringTools:
                 symbol_name: Name of the top-level symbol to find.
 
             Returns:
-                Formatted listing of references, or an error message.
-            """
+                Formatted listing of references, or "No references found"
+                when jedi reports none.
+
+            Raises:
+                ToolFailure: file not found, symbol not found, the Python
+                    environment cannot be used, or jedi failed while finding
+                    references.
+            """  # noqa: DOC502 - propagated from jedi_find_references.
             return jedi_find_references(project_dir, file, symbol_name, interpreter)
 
     def _register_rope_tools(self, mcp: "FastMCPProtocol") -> None:
@@ -105,7 +116,13 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the move was not carried out: source file not
+                    found, symbol not found, name collision, rope failed or
+                    timed out. After a failure mid-way the message lists the
+                    symbols moved and not moved.
+            """  # noqa: DOC502 - propagated from rope_move_symbol.
             resolved = timeout_seconds if timeout_seconds is not None else timeout
             return rope_move_symbol(
                 project_dir,
@@ -134,7 +151,11 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the rename was not carried out: file not found,
+                    symbol not found, rope failed or timed out.
+            """  # noqa: DOC502 - propagated from rope_rename_symbol.
             return rope_rename_symbol(
                 project_dir,
                 file,
@@ -160,7 +181,12 @@ class RefactoringTools:
 
             Returns:
                 Formatted summary of changes (or planned changes for dry-run).
-            """
+
+            Raises:
+                ToolFailure: the module was not moved: file not found, file
+                    untracked in a git repo, rope failed or timed out, or
+                    the file stayed in place.
+            """  # noqa: DOC502 - propagated from rope_move_module.
             return rope_move_module(
                 project_dir,
                 source_module,

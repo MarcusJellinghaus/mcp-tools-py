@@ -195,10 +195,11 @@ def test_jedi_uses_a_private_cache_directory(tmp_path: Path) -> None:
 def test_find_references_reports_failures_while_formatting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failure while reading a reference's details becomes an error message."""
+    """A failure while reading a reference's details raises ToolFailure."""
     import jedi
 
     from mcp_tools_py.refactoring.jedi_tools import find_references
+    from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
     (tmp_path / "lib.py").write_text("VAL = 100\n")
 
@@ -215,7 +216,27 @@ def test_find_references_reports_failures_while_formatting(
 
     monkeypatch.setattr(jedi.Script, "get_references", fake_get_references)
 
-    result = find_references(tmp_path, "lib.py", "VAL", sys.executable)
+    with pytest.raises(ToolFailure) as exc_info:
+        find_references(tmp_path, "lib.py", "VAL", sys.executable)
 
-    assert result.startswith("Error finding references for 'VAL':")
-    assert "Ran out of input" in result
+    message = str(exc_info.value)
+    assert message.startswith("Error finding references for 'VAL':")
+    assert "Ran out of input" in message
+    assert isinstance(exc_info.value.__cause__, EOFError)
+
+
+def test_registered_jedi_tools_raise_tool_failure(
+    tmp_path: Path, mock_mcp: MagicMock
+) -> None:
+    """The registered jedi tools let ToolFailure through to the wrapper."""
+    from mcp_tools_py.utils.tool_wrapper import ToolFailure
+
+    (tmp_path / "lib.py").write_text("VAL = 100\n")
+    tools = RefactoringTools(_context(tmp_path))
+    tools.register(mock_mcp)
+    registered = {fn.__name__: fn for fn in mock_mcp._registered_functions}
+
+    with pytest.raises(ToolFailure, match="file not found: missing.py"):
+        registered["list_symbols"](file="missing.py")
+    with pytest.raises(ToolFailure, match="Symbol 'nope' not found in lib.py"):
+        registered["find_references"](file="lib.py", symbol_name="nope")

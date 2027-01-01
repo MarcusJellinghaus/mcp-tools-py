@@ -11,6 +11,7 @@ from mcp_tools_py.checker_tools import CheckerTools, deptry_tool
 from mcp_tools_py.code_checker_deptry.runners import DeptryMessage, DeptryResult
 from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 _IMPL = "mcp_tools_py.checker_tools.deptry_tool.run_deptry_check_impl"
 
@@ -31,8 +32,14 @@ def _register_and_capture(context: ToolContext) -> dict[str, object]:
     return registered
 
 
+def _make_folders(context: ToolContext, *names: str) -> None:
+    """Create the folders a test names in target_directories."""
+    for name in names:
+        (context.project_dir / name).mkdir(parents=True, exist_ok=True)
+
+
 def test_deptry_not_available_message(tool_context: ToolContext) -> None:
-    """When deptry is unavailable, the tool returns a not-available message."""
+    """When deptry is unavailable, the tool raises a not-available message."""
     tools = _register_and_capture(tool_context)
 
     with (
@@ -42,15 +49,16 @@ def test_deptry_not_available_message(tool_context: ToolContext) -> None:
             side_effect=lambda name: name != "deptry",
         ),
         patch(_IMPL) as mock_runner,
+        pytest.raises(ToolFailure, match="deptry is not available"),
     ):
-        result = tools["run_deptry_check"]()  # type: ignore[operator]
+        tools["run_deptry_check"]()  # type: ignore[operator]
 
-    assert "deptry is not available" in result
     mock_runner.assert_not_called()
 
 
 def test_deptry_findings(tool_context: ToolContext) -> None:
     """When deptry finds issues, the formatted report is returned."""
+    _make_folders(tool_context, "src")
     tools = _register_and_capture(tool_context)
     messages = [
         DeptryMessage(
@@ -73,20 +81,25 @@ def test_deptry_findings(tool_context: ToolContext) -> None:
 
 
 def test_deptry_error(tool_context: ToolContext) -> None:
-    """When deptry returns an error, the error string is returned."""
+    """When deptry returns an error, the tool raises with the error text."""
+    _make_folders(tool_context, "src")
     tools = _register_and_capture(tool_context)
     mock_result = DeptryResult(return_code=2, messages=[], error="deptry crashed")
 
-    with patch(_IMPL, return_value=mock_result):
-        result = tools["run_deptry_check"](  # type: ignore[operator]
+    with (
+        patch(_IMPL, return_value=mock_result),
+        pytest.raises(ToolFailure) as exc_info,
+    ):
+        tools["run_deptry_check"](  # type: ignore[operator]
             target_directories=["src"]
         )
 
-    assert result == "deptry error: deptry crashed"
+    assert str(exc_info.value) == "deptry error: deptry crashed"
 
 
 def test_deptry_clean(tool_context: ToolContext) -> None:
     """When deptry finds no issues, a clean message is returned."""
+    _make_folders(tool_context, "src")
     tools = _register_and_capture(tool_context)
 
     with patch(_IMPL, return_value=DeptryResult(return_code=0, messages=[])):
@@ -124,6 +137,7 @@ def test_deptry_default_targets_exclude_tests(tool_context: ToolContext) -> None
 
 def test_deptry_explicit_targets_passed_through(tool_context: ToolContext) -> None:
     """Explicit target_directories reach the runner unchanged."""
+    _make_folders(tool_context, "lib", "tests")
     tools = _register_and_capture(tool_context)
 
     with patch(
@@ -137,15 +151,18 @@ def test_deptry_explicit_targets_passed_through(tool_context: ToolContext) -> No
 
 
 def test_deptry_invalid_timeout(tool_context: ToolContext) -> None:
-    """A non-positive timeout_seconds returns an error before running deptry."""
+    """A non-positive timeout_seconds raises before running deptry."""
+    _make_folders(tool_context, "src")
     tools = _register_and_capture(tool_context)
 
-    with patch(_IMPL) as mock_runner:
-        result = tools["run_deptry_check"](  # type: ignore[operator]
+    with (
+        patch(_IMPL) as mock_runner,
+        pytest.raises(ToolFailure, match="^Error: "),
+    ):
+        tools["run_deptry_check"](  # type: ignore[operator]
             target_directories=["src"], timeout_seconds=0
         )
 
-    assert result.startswith("Error: ")
     mock_runner.assert_not_called()
 
 

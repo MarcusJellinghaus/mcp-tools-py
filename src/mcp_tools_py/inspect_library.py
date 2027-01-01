@@ -5,12 +5,18 @@ from typing import TYPE_CHECKING
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.utils.environment_info import STDERR_SNIPPET, run_probe
 from mcp_tools_py.utils.tool_context import ToolContext
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 if TYPE_CHECKING:
     from mcp_tools_py.utils.mcp_protocols import FastMCPProtocol
 
 # Timeout for one name resolution in the target environment.
 SOURCE_TIMEOUT_SECONDS = 30
+
+# Exit code of `probe.py source` when no source can be delivered; its stdout
+# then carries the message. Mirrors probe.SOURCE_NOT_FOUND, which runs as a
+# script under the target interpreter and is not imported here.
+_SOURCE_NOT_FOUND = 3
 
 
 def _get_library_source(import_path: str, max_lines: int, interpreter: str) -> str:
@@ -26,10 +32,17 @@ def _get_library_source(import_path: str, max_lines: int, interpreter: str) -> s
         interpreter: Path to the Python interpreter to resolve the name in.
 
     Returns:
-        Source code string, or an error message if resolution fails.
+        Source code string, cut at `max_lines` with a note when longer.
+
+    Raises:
+        ToolFailure: `max_lines` is below 1, the module or attribute is not
+            found, the symbol has no inspectable source, or the child process
+            timed out, could not run or failed.
     """
     if max_lines < 1:
-        return f"max_lines must be a positive integer (>= 1), got: {max_lines}"
+        raise ToolFailure(
+            f"max_lines must be a positive integer (>= 1), got: {max_lines}"
+        )
 
     result = run_probe(
         interpreter,
@@ -39,15 +52,21 @@ def _get_library_source(import_path: str, max_lines: int, interpreter: str) -> s
         timeout_seconds=SOURCE_TIMEOUT_SECONDS,
     )
     if result.timed_out:
-        return (
+        raise ToolFailure(
             f"Error: resolving '{import_path}' timed out after "
             f"{SOURCE_TIMEOUT_SECONDS} seconds"
         )
     if result.execution_error:
-        return f"Error: could not run {interpreter}: {result.execution_error}"
+        raise ToolFailure(
+            f"Error: could not run {interpreter}: {result.execution_error}"
+        )
+    if result.return_code == _SOURCE_NOT_FOUND:
+        raise ToolFailure(result.stdout)
     if result.return_code != 0:
         detail = result.stderr.strip()[:STDERR_SNIPPET]
-        return f"Error resolving '{import_path}' (exit {result.return_code}): {detail}"
+        raise ToolFailure(
+            f"Error resolving '{import_path}' (exit {result.return_code}): {detail}"
+        )
     return result.stdout
 
 
@@ -83,5 +102,14 @@ class InspectTools:
             Args:
                 import_path: Dotted Python import path to resolve.
                 max_lines: Maximum source lines to return (default 200).
-            """
+
+            Returns:
+                The symbol's source, cut at `max_lines` with a note when longer.
+
+            Raises:
+                ToolFailure: `max_lines` below 1, module or attribute not found
+                    (with the module's available symbols), no inspectable
+                    source (built-in or C extension), or the Python
+                    environment timed out, could not run or failed.
+            """  # noqa: DOC502 - propagated from _get_library_source.
             return _get_library_source(import_path, max_lines, interpreter)

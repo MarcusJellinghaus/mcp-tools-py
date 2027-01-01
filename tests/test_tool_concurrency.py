@@ -16,6 +16,7 @@ import pytest
 from mcp import types
 from mcp.client.session import ClientSession
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import McpError
 from mcp.shared.memory import create_connected_server_and_client_session
 
@@ -35,7 +36,7 @@ def _busy_pattern(tool: str) -> str:
 
 def _server() -> tuple[FastMCP, GuardedMCP]:
     fastmcp = FastMCP("test")
-    return fastmcp, GuardedMCP(fastmcp)
+    return fastmcp, GuardedMCP(fastmcp, error_class=ToolError)
 
 
 def _text(result: types.CallToolResult) -> str:
@@ -126,7 +127,8 @@ async def test_second_call_of_same_tool_gets_busy_reply(
             finally:
                 release.set()
 
-    assert re.fullmatch(_busy_pattern("slow_tool"), _text(second))
+    assert second.isError
+    assert re.search(_busy_pattern("slow_tool"), _text(second))
 
 
 @pytest.mark.asyncio
@@ -159,7 +161,8 @@ async def test_shared_key_busy_reply_names_the_holder(
                 release.set()
 
     text = _text(second)
-    assert re.fullmatch(_busy_pattern("move_symbol"), text)
+    assert second.isError
+    assert re.search(_busy_pattern("move_symbol"), text)
     assert "rename_symbol is already running" not in text
 
 
@@ -229,7 +232,9 @@ async def test_cancelled_call_keeps_its_lock_until_the_thread_finishes(
         await _wait_for(finished.is_set)
         third = await session.call_tool("slow_tool", {})
 
-    assert re.fullmatch(_busy_pattern("slow_tool"), _text(busy))
+    assert busy.isError
+    assert re.search(_busy_pattern("slow_tool"), _text(busy))
+    assert not third.isError
     assert _text(third) == "done"
 
 

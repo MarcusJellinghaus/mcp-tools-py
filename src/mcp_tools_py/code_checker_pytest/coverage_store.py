@@ -36,6 +36,7 @@ from mcp_tools_py.utils.project_config import (
     resolve_test_paths,
 )
 from mcp_tools_py.utils.subprocess_runner import execute_command
+from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 logger = logging.getLogger(__name__)
 
@@ -292,12 +293,15 @@ def format_last_run(
         max_modules: How many modules the digest's gap ranking details.
 
     Returns:
-        The digest; or a message with no numbers when nothing is saved, a
-        Python file in scope changed, or the narrowing was refused.
+        The digest.
+
+    Raises:
+        ToolFailure: nothing is saved, a Python file in scope changed, or the
+            narrowing was refused.
     """
     saved = load_saved(project_dir)
     if saved is None:
-        return "No saved coverage run. Run with coverage=True first."
+        raise ToolFailure("No saved coverage run. Run with coverage=True first.")
 
     hashes = saved["hashes"]
     current = hash_python_files(project_dir, saved["roots"])
@@ -305,7 +309,7 @@ def format_last_run(
         hashes.get(path) != current.get(path) for path in hashes.keys() | current.keys()
     )
     if changed:
-        return (
+        raise ToolFailure(
             f"stale — rerun: {changed} {plural(changed, 'file')} changed since the "
             "last coverage run. Run with coverage=True."
         )
@@ -314,7 +318,7 @@ def format_last_run(
     if coverage_source:
         narrowed = narrow_files(files, saved["sources"], coverage_source)
         if isinstance(narrowed, str):
-            return narrowed
+            raise ToolFailure(narrowed)
         files = narrowed
 
     selection, outcome = view_of_runs(saved["runs"])

@@ -8,6 +8,9 @@ Usage:
     python -m mcp_tools_py.refactoring.rope_cli <operation> <json_args>
 
 Operations: rename_symbol, move_symbol, move_module
+
+Prints `{"status": "done" | "refused" | "failed", "result": <text>}`, or
+`{"error": "<Type>: <msg>"}` with exit code 1 on an unexpected exception.
 """
 
 from __future__ import annotations
@@ -33,17 +36,17 @@ def main() -> None:
 
     # Import here to keep startup fast and isolated
     from mcp_tools_py.refactoring.rope_tools import (  # pylint: disable=import-outside-toplevel
+        RopeOutcome,
         _move_module_impl,
         _move_symbol_impl,
         _rename_symbol_impl,
     )
 
     project_dir = Path(args["project_dir"])
-    result = ""
 
     try:
         if operation == "rename_symbol":
-            result = _rename_symbol_impl(
+            outcome: RopeOutcome = _rename_symbol_impl(
                 project_dir,
                 args["file_path"],
                 args["symbol_name"],
@@ -51,15 +54,15 @@ def main() -> None:
                 args["dry_run"],
             )
         elif operation == "move_symbol":
-            result = _move_symbol_impl(
+            outcome = _move_symbol_impl(
                 project_dir,
                 args["source_file"],
                 args["symbol_names"],
                 args["dest_file"],
                 args["dry_run"],
             )
-        elif operation == "move_module":
-            result = _move_module_impl(
+        else:
+            outcome = _move_module_impl(
                 project_dir,
                 args["source_module"],
                 args["dest_package"],
@@ -69,8 +72,8 @@ def main() -> None:
         print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
         sys.exit(1)
 
-    # Output result as JSON for structured parsing
-    print(json.dumps({"result": result}))
+    # Output status and text as JSON for structured parsing
+    print(json.dumps({"status": outcome.status, "result": outcome.text}))
 
 
 if __name__ == "__main__":
