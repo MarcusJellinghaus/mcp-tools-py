@@ -39,6 +39,7 @@
       "mcp__mcp-workspace__delete_directory",
       "mcp__mcp-workspace__move_file",
       "mcp__mcp-workspace__edit_file",
+      "mcp__mcp-workspace__replace_in_files",
       "mcp__mcp-workspace__git",
       "mcp__mcp-workspace__check_branch_status",
       "mcp__mcp-workspace__check_file_size",
