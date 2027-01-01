@@ -70,7 +70,7 @@ Runs the tests. It is the only check that shows whether the code does the right 
 
 **With mcp-tools-py:**
 
-- **Dynamic number of workers:** on Windows, `-n auto` uses about half of the CPU cores that are free at that moment. This helps when several LLM sessions run tests on the same computer. You can also set a fixed number: see [User Configuration](../user-config.md#pytest_workers).
+- **Dynamic number of workers:** on Windows and Linux, `-n auto` uses about half of the CPU cores that are free at that moment. This helps when several LLM sessions run tests on the same computer. You can also set a fixed number: see [User Configuration](../user-config.md#pytest_workers).
 - **Short results:** if all tests pass, the LLM gets a few lines with the numbers. If tests fail, it gets the error messages and shortened details, not the whole output.
 - **No false success:** if your filter selects no test at all, the reply doesn't say "passed".
 
@@ -183,7 +183,7 @@ More: [How mypy reads `pyproject.toml`](../pyproject-configuration.md#how-mypy-r
 
 Finds some errors that ruff doesn't, and import cycles. ruff is fast and does most of the work. pylint needs more time but looks deeper, so it runs only in CI.
 
-**With mcp-tools-py:** it runs in parallel automatically, on Windows also with a [dynamic number of workers](../user-config.md). The most severe findings come first, and common ones include a hint how to fix them.
+**With mcp-tools-py:** it runs in parallel automatically, on Windows and Linux also with a [dynamic number of workers](../user-config.md). The most severe findings come first, and common ones include a hint how to fix them.
 
 ```toml
 [tool.pylint.messages_control]

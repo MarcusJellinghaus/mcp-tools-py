@@ -183,19 +183,19 @@ class TestConfigValue:
         assert plan.env is env_vars
 
     @pytest.mark.parametrize("config", [None, '"auto"'])
-    def test_auto_not_windows(
+    def test_auto_without_sampling(
         self, tmp_path: Path, user_config: UserConfig, config: str | None
     ) -> None:
         if config is not None:
             user_config(_config(config))
         plan = resolve_workers(_effective(tmp_path, ["-n", "auto"]), None)
         assert plan == WorkersPlan(
-            None, False, "workers: xdist default (auto, not Windows)"
+            None, False, "workers: xdist default (auto, no CPU sampling on this OS)"
         )
 
     def test_auto_from_pyproject_addopts(self, tmp_path: Path) -> None:
         plan = resolve_workers(_effective(tmp_path, addopts="-n auto"), None)
-        assert plan.note == "workers: xdist default (auto, not Windows)"
+        assert plan.note == "workers: xdist default (auto, no CPU sampling on this OS)"
 
 
 class TestWindowsSizing:

@@ -4,6 +4,21 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## `auto` workers are sized by CPU load on Linux too (#381)
+
+- On Linux, `auto` (the default) now sizes pytest's `-n auto` and pylint's
+  `--jobs` (at most 4) by CPU load. This affects every Linux user.
+- pylint was serial on Linux: it is now more parallel on a machine that is not
+  busy.
+- By the [formula](user-config.md#formula), pytest and pylint run serially on 4
+  CPUs at any load above 0 %, and on 8 CPUs above 50 %.
+- Way back: `pytest_workers = "all"`, and `pylint_workers = 0` for serial
+  pylint, both under `[mcp_tools_py]` in `~/.mcp_coder/config.toml`.
+- Other systems are not sampled; their reason text is now
+  `auto, no CPU sampling on this OS`.
+
+---
+
 ## Tools report "could not run" as MCP errors (#360)
 
 - A reply that reports a tool problem — tool missing, timeout, crash,

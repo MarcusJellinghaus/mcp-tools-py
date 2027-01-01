@@ -28,7 +28,7 @@ pylint_workers = "auto"   # "auto" | "all" | integer >= 0 (0 = serial)
 Defines how many pytest-xdist workers `-n auto` starts. If the file or the key
 is missing, the value is `"auto"`.
 
-| Value | Windows | Other OS |
+| Value | Windows, Linux | Other OS |
 |---|---|---|
 | `"auto"` (default) | load-based formula ([below](#formula)) | xdist's default `-n auto` |
 | `"all"` | xdist's default `-n auto` (sizing off) | xdist's default `-n auto` |
@@ -74,8 +74,8 @@ For one pytest run:
    - A non-integer value is left alone; xdist ignores it and uses its default.
 3. `pytest_workers = "all"`: the variable is not set (xdist's default).
    An integer `N`: the variable is set to `N`.
-4. `pytest_workers = "auto"`: on Windows, the CPU load is sampled and the
-   variable is set to the [formula](#formula)'s count. If sampling fails, or
+4. `pytest_workers = "auto"`: on Windows and Linux, the CPU load is sampled and
+   the variable is set to the [formula](#formula)'s count. If sampling fails, or
    the number of logical CPUs is unknown, the variable is not set (xdist's
    default). On other operating systems the variable is not set.
 
@@ -99,9 +99,9 @@ the boundaries below hold exactly.
 
 With 24 logical cores, the run is serial above 83.3 % load (load > 5/6).
 
-Why half the logical cores: with SMT, Windows reports load across all logical
-processors, so 50 % can already mean every physical core is busy. Half the
-logical cores roughly matches the physical cores, so an idle machine keeps
+Why half the logical cores: with SMT, Windows and Linux report load across all
+logical processors, so 50 % can already mean every physical core is busy. Half
+the logical cores roughly matches the physical cores, so an idle machine keeps
 roughly xdist's default speed. A machine without SMT gets half its cores when
 idle.
 
@@ -114,9 +114,12 @@ idle.
 | 8 | 50 % load |
 | 12 | 66.7 % load |
 
-**Sampling:** the median of 5 intervals of 100 ms each, from kernel32
-`GetSystemTimes` (through `ctypes`, no extra dependency). It runs only on the
-`auto` path on Windows and costs about 0.5 s per run; every other path costs
+**Sampling:** the median of 5 intervals of 100 ms each, with no extra
+dependency. Windows uses kernel32 `GetSystemTimes` (through `ctypes`). Linux
+uses the `cpu` line of `/proc/stat`, where `iowait` counts as idle and `steal`
+as busy. In a Docker container that file normally shows the whole host. A
+container CPU limit (`cpu.max`) is not read. Sampling runs only on the `auto`
+path on Windows and Linux and costs about 0.5 s per run; every other path costs
 nothing. Sessions that start at the same moment all see the same low load and
 all pick the maximum; runs are not coordinated.
 
@@ -133,12 +136,15 @@ toolkit's `test` action result when:
 
 A count of `0` is always shown as `serial`.
 
+A sampled line names the OS, e.g.
+`workers: 6 (auto, Linux, CPU load 48 %)`.
+
 | Situation | Line |
 |---|---|
-| `auto`, Windows | `workers: 3 (auto, Windows, CPU load 71 %)` |
-| `auto`, Windows, `n < 2` | `workers: serial (auto, Windows, CPU load 92 %)` |
-| `auto`, Windows, sampling failed | `workers: xdist default (auto, Windows, CPU load unavailable)` |
-| `auto`, other OS | `workers: xdist default (auto, not Windows)` |
+| `auto`, Windows or Linux | `workers: 3 (auto, Windows, CPU load 71 %)` |
+| `auto`, Windows or Linux, `n < 2` | `workers: serial (auto, Windows, CPU load 92 %)` |
+| `auto`, Windows or Linux, sampling failed | `workers: xdist default (auto, Windows, CPU load unavailable)` |
+| `auto`, other OS | `workers: xdist default (auto, no CPU sampling on this OS)` |
 | `"all"` | `workers: xdist default (all, config.toml)` |
 | integer | `workers: 4 (config.toml)`, `workers: serial (config.toml)` |
 | pre-set variable | `workers: 6 (PYTEST_XDIST_AUTO_NUM_WORKERS)`, `workers: serial (PYTEST_XDIST_AUTO_NUM_WORKERS)` |
@@ -195,7 +201,7 @@ It warns rather than errors, because at run time the value falls back to
 
 ## Timeouts
 
-On a busy Windows machine, `auto` can resolve to serial, and a serial run takes
+On a busy Windows or Linux machine, `auto` can resolve to serial, and a serial run takes
 longer. If it hits the 300 s default `timeout_seconds` of `run_pytest_check`:
 
 - raise `timeout_seconds` for the call (or the project's `pytest-timeout` in
@@ -212,7 +218,7 @@ action. If the file or the key is missing, the value is `"auto"`. The `auto`
 count uses the same [formula and sampling](#formula) as `pytest_workers`,
 capped at 4.
 
-| Value | Windows | Other OS |
+| Value | Windows, Linux | Other OS |
 |---|---|---|
 | `"auto"` (default) | formula capped at 4 → `--jobs=N`; serial (`n < 2`) → `--jobs=1` | no `--jobs` (pylint's default, serial) |
 | `"all"` | `--jobs=0` (pylint counts the CPUs) | `--jobs=0` |
@@ -221,7 +227,7 @@ capped at 4.
 - pylint's own `--jobs 0` means *all CPUs*, the opposite of
   `pytest_workers = 0`. `pylint_workers = 0` means serial and is sent as
   `--jobs=1`, never as `--jobs=0`.
-- If sampling fails on Windows, no `--jobs` is added (pylint's default).
+- If sampling fails on Windows or Linux, no `--jobs` is added (pylint's default).
 - **Why the cap of 4:** more than 4 workers showed no measured gain, and small
   targets pay about 2 s of worker startup.
 
@@ -246,12 +252,15 @@ in a spelling detection misses (pylint uses the last one).
 Every pylint reply carries a `workers:` line, on every OS. A count of `1` is
 shown as `serial`.
 
+A sampled line names the OS, e.g.
+`workers: 4 (auto, Linux, CPU load 48 %)`.
+
 | Situation | Line | Argument |
 |---|---|---|
-| `auto`, Windows | `workers: 4 (auto, Windows, CPU load 48 %)` | `--jobs=4` |
-| `auto`, Windows, `n < 2` | `workers: serial (auto, Windows, CPU load 92 %)` | `--jobs=1` |
-| `auto`, Windows, sampling failed | `workers: pylint default (auto, Windows, CPU load unavailable)` | none |
-| `auto`, other OS | `workers: pylint default (auto, not Windows)` | none |
+| `auto`, Windows or Linux | `workers: 4 (auto, Windows, CPU load 48 %)` | `--jobs=4` |
+| `auto`, Windows or Linux, `n < 2` | `workers: serial (auto, Windows, CPU load 92 %)` | `--jobs=1` |
+| `auto`, Windows or Linux, sampling failed | `workers: pylint default (auto, Windows, CPU load unavailable)` | none |
+| `auto`, other OS | `workers: pylint default (auto, no CPU sampling on this OS)` | none |
 | `"all"` | `workers: all CPUs (all, config.toml)` | `--jobs=0` |
 | integer | `workers: 6 (config.toml)`, `workers: serial (config.toml)` | `--jobs=6`, `--jobs=1` |
 | `extra_args` | `workers: --jobs=2 (extra_args)` | none (the caller's own) |
