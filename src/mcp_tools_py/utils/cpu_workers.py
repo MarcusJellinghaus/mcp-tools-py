@@ -1,7 +1,7 @@
 """Size a tool's parallel workers from [mcp_tools_py] in ~/.mcp_coder/config.toml.
 
-Shared by the pytest and pylint sizing: CPU sampling on Windows, the config
-reader for one key, and the ``workers: ...`` note.
+Shared by the pytest and pylint sizing: CPU sampling on Windows and Linux, the
+config reader for one key, and the ``workers: ...`` note.
 """
 
 import ctypes
@@ -17,6 +17,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
+from mcp_tools_py.utils.file_utils import read_file
 from mcp_tools_py.utils.user_app_data import get_user_app_data_dir
 
 logger = logging.getLogger(__name__)
@@ -25,9 +26,14 @@ _SECTION = "mcp_tools_py"
 VALID_VALUES_HINT = 'Valid values: "auto", "all", or an integer >= 0 (0 = serial).'
 _CONFIG_FILE_HINT = "Fix or remove ~/.mcp_coder/config.toml."
 _SAMPLES = 5
+_PROC_STAT = Path("/proc/stat")
 
 SystemTimes = tuple[int, int, int]
-"""``(idle, kernel, user)`` in 100-ns units; kernel time includes idle time."""
+"""``(idle, kernel, user)``; kernel time includes idle time.
+
+The unit is 100 ns on Windows and clock ticks on Linux, where the total is in
+``kernel`` and ``user`` is 0.
+"""
 
 
 @dataclass(frozen=True)
@@ -122,21 +128,51 @@ def workers_verify(key: str) -> tuple[Literal["ok", "warning"], str, str | None]
     return "warning", f"ignored {setting.problem}; using auto", hint
 
 
-def _is_windows() -> bool:
-    """Whether sizing should sample the CPU: the single platform seam.
+def _sampled_os() -> Literal["Windows", "Linux"] | None:
+    """The OS whose CPU load sizing samples: the single platform seam.
 
     Returns:
-        True on Windows.
+        ``"Windows"`` or ``"Linux"``, or None where the CPU is not sampled.
     """
-    return sys.platform == "win32"
+    if sys.platform == "win32":
+        return "Windows"
+    elif sys.platform == "linux":
+        return "Linux"
+    else:  # not a trailing return: mypy flags that unreachable on win32
+        return None
+
+
+def _read_proc_stat() -> SystemTimes | None:
+    """Read the system-wide CPU times from the ``cpu`` line of ``/proc/stat``.
+
+    iowait counts as idle and steal as busy. The guest fields are left out, as
+    user and nice already include them.
+
+    Returns:
+        ``(idle, total, 0)`` in clock ticks, or None when the file can't be
+        read or parsed.
+    """
+    try:
+        parts = read_file(_PROC_STAT).partition("\n")[0].split()
+        if parts[:1] != ["cpu"]:
+            return None
+        fields = [int(x) for x in parts[1:9]]  # user..steal
+    except (OSError, ValueError) as exc:
+        logger.debug("Reading %s failed: %s", _PROC_STAT, exc)
+        return None
+    if len(fields) < 7:  # softirq required, steal optional
+        return None
+    return fields[3] + fields[4], sum(fields), 0
 
 
 def _get_system_times() -> SystemTimes | None:
-    """Read the system-wide CPU times through kernel32 ``GetSystemTimes``.
+    """Read the system-wide CPU times of the running OS.
+
+    Windows uses kernel32 ``GetSystemTimes``, Linux ``/proc/stat``.
 
     Returns:
-        ``(idle, kernel, user)`` in 100-ns units, or None when not on Windows
-        or when the call fails.
+        ``(idle, kernel, user)``, or None on other systems or when the read
+        fails.
     """
     if sys.platform == "win32":
         idle, kernel, user = (
@@ -154,6 +190,8 @@ def _get_system_times() -> SystemTimes | None:
         if not ok:
             return None
         return idle.value, kernel.value, user.value
+    elif sys.platform == "linux":
+        return _read_proc_stat()
     else:  # not a trailing return: mypy flags that unreachable on win32
         return None
 
@@ -166,13 +204,14 @@ def idle_fraction(before: SystemTimes, after: SystemTimes) -> Fraction | None:
         after: The later reading.
 
     Returns:
-        Idle time over total time, or None when no time elapsed.
+        Idle time over total time, clamped to 0-1 because Linux counters can
+        step back slightly, or None when no time elapsed.
     """
     d_idle = after[0] - before[0]
     d_total = (after[1] - before[1]) + (after[2] - before[2])
     if d_total <= 0:
         return None
-    return Fraction(d_idle, d_total)
+    return min(max(Fraction(d_idle, d_total), Fraction(0)), Fraction(1))
 
 
 def sample_idle(interval: float = 0.1) -> Fraction | None:
@@ -218,19 +257,20 @@ def workers_for(logical: int, idle: Fraction) -> int:
 
 
 def load_based_count() -> tuple[int | None, str]:
-    """The ``auto`` worker count: sized from the sampled CPU load on Windows.
+    """The ``auto`` worker count: sized from the CPU load on Windows and Linux.
 
     Returns:
-        ``(count, reason)``; count is None when not on Windows or when the
-        load or the CPU count is unavailable, so the tool's default applies.
+        ``(count, reason)``; count is None on other systems or when the load or
+        the CPU count is unavailable, so the tool's default applies.
     """
-    if not _is_windows():
-        return None, "auto, not Windows"
+    name = _sampled_os()
+    if name is None:
+        return None, "auto, no CPU sampling on this OS"
     idle, logical = sample_idle(), os.cpu_count()
     if idle is None or logical is None:
-        return None, "auto, Windows, CPU load unavailable"
+        return None, f"auto, {name}, CPU load unavailable"
     load = round(100 * (1 - idle))
-    return workers_for(logical, idle), f"auto, Windows, CPU load {load} %"
+    return workers_for(logical, idle), f"auto, {name}, CPU load {load} %"
 
 
 def workers_line(setting: WorkersSetting, shown: str, *reasons: str) -> str:

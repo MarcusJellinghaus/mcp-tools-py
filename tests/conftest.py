@@ -174,7 +174,7 @@ def _isolate_cpu_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     every tool's worker sizing.
     """
     monkeypatch.setattr(f"{_WORKERS}._config_path", lambda: _NO_USER_CONFIG)
-    monkeypatch.setattr(f"{_WORKERS}._is_windows", lambda: False)
+    monkeypatch.setattr(f"{_WORKERS}._sampled_os", lambda: None)
     monkeypatch.setattr(f"{_WORKERS}._get_system_times", lambda: None)
 
 
@@ -187,7 +187,7 @@ def windows(
     The default sampled idle share is 1/2. Calling the returned function
     replaces it and returns the sampler mock.
     """
-    monkeypatch.setattr(f"{_WORKERS}._is_windows", lambda: True)
+    monkeypatch.setattr(f"{_WORKERS}._sampled_os", lambda: "Windows")
     monkeypatch.setattr(f"{_WORKERS}.os.cpu_count", lambda: 24)
 
     def set_idle(idle: Fraction | None) -> MagicMock:

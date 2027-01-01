@@ -22,12 +22,12 @@ def _pyproject(project: Path, text: str) -> None:
 
 
 class TestAuto:
-    """The default ``auto``: sized from the CPU load on Windows only."""
+    """The default ``auto``: sized from the sampled CPU load."""
 
-    def test_not_windows_uses_pylint_default(self, tmp_path: Path) -> None:
+    def test_no_sampling_uses_pylint_default(self, tmp_path: Path) -> None:
         assert resolve_pylint_jobs(str(tmp_path), None) == (
             None,
-            "workers: pylint default (auto, not Windows)",
+            "workers: pylint default (auto, no CPU sampling on this OS)",
         )
 
     @pytest.mark.parametrize(
@@ -142,7 +142,7 @@ class TestExtraArgs:
     def test_unrelated_args_not_detected(self, tmp_path: Path) -> None:
         assert resolve_pylint_jobs(str(tmp_path), ["--disable=C"]) == (
             None,
-            "workers: pylint default (auto, not Windows)",
+            "workers: pylint default (auto, no CPU sampling on this OS)",
         )
 
     def test_extra_args_win_over_pyproject(self, tmp_path: Path) -> None:
@@ -176,7 +176,7 @@ class TestPyproject:
         _pyproject(tmp_path, "[tool.pylint.main\njobs = 2\n")
         assert resolve_pylint_jobs(str(tmp_path), None) == (
             None,
-            "workers: pylint default (auto, not Windows)",
+            "workers: pylint default (auto, no CPU sampling on this OS)",
         )
 
     def test_setting_does_not_override_pyproject(

@@ -140,7 +140,7 @@ def _preset_plan(
 
 
 def _auto_count(setting: WorkersSetting) -> tuple[int | None, str]:
-    """The worker count for ``-n auto`` from the setting, sampling on Windows.
+    """The worker count for ``-n auto`` from the setting, sampling the CPU load.
 
     Args:
         setting: The pytest_workers setting.
