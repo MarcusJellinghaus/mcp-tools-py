@@ -8,8 +8,8 @@ import pytest
 
 from mcp_tools_py.refactoring.jedi_tools import find_references, list_symbols
 from mcp_tools_py.refactoring.move_module import move_module
+from mcp_tools_py.refactoring.move_symbol import move_symbol
 from mcp_tools_py.refactoring.rename_symbol import rename_symbol
-from mcp_tools_py.refactoring.rope_tools import move_symbol
 from mcp_tools_py.utils.tool_wrapper import ToolFailure
 
 
