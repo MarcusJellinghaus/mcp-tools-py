@@ -6,13 +6,12 @@ from unittest.mock import patch
 
 import pytest
 
+from mcp_tools_py.refactoring.move_module import move_module
 from mcp_tools_py.refactoring.rename_symbol import rename_symbol
 from mcp_tools_py.refactoring.rope_tools import (
     RopeOutcome,
-    _move_module_impl,
     _move_symbol_impl,
     _run_rope_subprocess,
-    move_module,
     move_symbol,
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
@@ -63,44 +62,6 @@ def test_move_symbol_impl_rope_error_is_failed(project: Path) -> None:
             project, "src/foo.py", ["my_func"], "src/baz.py", dry_run=False
         )
     assert outcome == RopeOutcome("failed", "Error moving symbol: boom")
-
-
-def test_move_module_impl_statuses(project: Path) -> None:
-    """A rope error is failed; a preview and a move are done."""
-    with patch("rope.refactor.move.create_move", side_effect=RuntimeError("boom")):
-        failed = _move_module_impl(project, "src/foo.py", "src/sub", dry_run=False)
-    assert failed.status == "failed"
-    assert "Error moving module 'src/foo.py': boom" in failed.text
-    preview = _move_module_impl(project, "src/foo.py", "src/other", dry_run=True)
-    assert preview.status == "done"
-    assert not (project / "src" / "other").exists()
-    done = _move_module_impl(project, "src/foo.py", "src/sub", dry_run=False)
-    assert done.status == "done"
-    assert (project / "src" / "sub" / "foo.py").exists()
-
-
-def test_move_module_impl_untracked_file_is_refused(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An untracked file inside a git repo is refused before rope runs."""
-    monkeypatch.setattr(
-        "mcp_tools_py.refactoring.rope_tools._is_git_repo", lambda _p: True
-    )
-    monkeypatch.setattr(
-        "mcp_tools_py.refactoring.rope_tools._is_git_tracked", lambda _p, _f: False
-    )
-    outcome = _move_module_impl(project, "src/foo.py", "src/sub", dry_run=False)
-    assert outcome.status == "refused"
-    assert "not tracked by git" in outcome.text
-
-
-def test_move_module_impl_file_left_in_place_is_failed(project: Path) -> None:
-    """Rope rewriting imports without moving the file is a failure."""
-    with patch("rope.base.project.Project.do"):
-        outcome = _move_module_impl(project, "src/foo.py", "src/sub", dry_run=False)
-    assert outcome.status == "failed"
-    assert "WARNING: Imports were rewritten" in outcome.text
-    assert "completed successfully" not in outcome.text
 
 
 # --- _run_rope_subprocess ---
@@ -222,16 +183,3 @@ def test_missing_source_file_raises(project: Path, call: Callable[[Path], str]) 
     """A source file that does not exist is an error."""
     with pytest.raises(ToolFailure, match="Error: file not found: src/missing.py"):
         call(project)
-
-
-def test_move_module_left_in_place_raises(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A move_module whose file stays in place is an error."""
-    stdout = '{"status": "failed", "result": "WARNING: Imports were rewritten"}'
-    monkeypatch.setattr(
-        "mcp_tools_py.refactoring.rope_tools.execute_command",
-        _fake_execute(_child(stdout)),
-    )
-    with pytest.raises(ToolFailure, match="WARNING: Imports were rewritten"):
-        move_module(project, "src/foo.py", "src/sub")

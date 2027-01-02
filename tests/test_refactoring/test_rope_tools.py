@@ -7,10 +7,7 @@ import pytest
 
 from mcp_tools_py.refactoring.rope_tools import (
     _build_ignored_resources,
-    _is_git_repo,
-    _is_git_tracked,
     _module_dotted,
-    move_module,
     move_symbol,
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
@@ -290,55 +287,7 @@ def test_move_symbol_removes_self_import(tmp_path: Path) -> None:
     assert "def helper" in dest_text
 
 
-# --- move_module tests ---
-
-
-def test_move_module(sample_project: Path) -> None:
-    """Move a module to a new package, verify imports updated."""
-    (sample_project / "src" / "subpkg").mkdir()
-    (sample_project / "src" / "subpkg" / "__init__.py").write_text("")
-    result = move_module(sample_project, "src/foo.py", "src/subpkg")
-    assert "modified" in result.lower()
-    assert (sample_project / "src" / "subpkg" / "foo.py").exists()
-    bar_text = (sample_project / "src" / "bar.py").read_text()
-    assert "subpkg" in bar_text
-
-
-def test_move_module_dry_run(sample_project: Path) -> None:
-    """Dry run reports changes without applying."""
-    (sample_project / "src" / "subpkg").mkdir()
-    (sample_project / "src" / "subpkg" / "__init__.py").write_text("")
-    result = move_module(sample_project, "src/foo.py", "src/subpkg", dry_run=True)
-    assert "[DRY RUN]" in result
-    # foo.py should still be in original location
-    assert (sample_project / "src" / "foo.py").exists()
-
-
 # --- AttributeError hint hardening tests ---
-
-
-def test_move_module_attribute_error_hint(sample_project: Path) -> None:
-    """When rope raises AttributeError, original text + actionable hint appear."""
-    from unittest.mock import patch
-
-    from mcp_tools_py.refactoring.rope_tools import _move_module_impl
-
-    with patch(
-        "rope.refactor.move.create_move",
-        side_effect=AttributeError("'NoneType' object has no attribute 'is_folder'"),
-    ):
-        outcome = _move_module_impl(
-            sample_project, "src/foo.py", "src/pkg", dry_run=True
-        )
-    assert outcome.status == "failed"
-    result = outcome.text
-    # Original error text preserved for debugging
-    assert "is_folder" in result
-    # Actionable hint appended
-    assert "Hint:" in result
-    assert "move the file manually" in result
-    # The temp dest package created for the dry run was cleaned up
-    assert not (sample_project / "src" / "pkg").exists()
 
 
 def test_move_symbol_attribute_error_hint(sample_project: Path) -> None:
@@ -529,30 +478,3 @@ def test_build_ignored_resources_no_backslashes(tmp_path: Path) -> None:
     result = _build_ignored_resources(tmp_path)
     for pattern in result:
         assert "\\" not in pattern, f"Backslash in pattern: {pattern!r}"
-
-
-@pytest.mark.parametrize(
-    "result",
-    [
-        # Same return code as "not tracked": only timed_out tells them apart.
-        CommandResult(return_code=1, stdout="", stderr="", timed_out=True),
-        CommandResult(
-            return_code=1,
-            stdout="",
-            stderr="",
-            timed_out=False,
-            execution_error="FileNotFoundError: git",
-        ),
-    ],
-    ids=["timeout", "git-missing"],
-)
-def test_git_helpers_when_git_check_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: CommandResult
-) -> None:
-    """A failed git check means "no repo" but "assume tracked"."""
-    monkeypatch.setattr(
-        "mcp_tools_py.refactoring.rope_tools.execute_command",
-        lambda *_a, **_k: result,
-    )
-    assert _is_git_repo(tmp_path) is False
-    assert _is_git_tracked(tmp_path, "x.py") is True
