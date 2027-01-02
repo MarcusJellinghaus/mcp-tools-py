@@ -234,6 +234,9 @@ class TestMypyTimeoutMessage:
         assert sys.executable in error
         assert "mypy" in error
         assert "timeout_seconds" in error
+        assert error.splitlines()[1].startswith(
+            "Cache (assumed, mypy's default location): "
+        )
 
     @patch("mcp_tools_py.code_checker_mypy.runners.execute_command")
     def test_timeout_sets_timed_out_flag(self, mock_exec: Any, tmp_path: Path) -> None:
@@ -260,7 +263,7 @@ class TestMypyTimeoutMessage:
 
         error = self._timeout_error(tmp_path, mock_exec, cache_dir="cache")
 
-        assert str(cache) in error
+        assert error.splitlines()[1].startswith(f"Cache: {cache} (")
         assert "30 bytes" in error
 
     @patch("mcp_tools_py.code_checker_mypy.runners.execute_command")

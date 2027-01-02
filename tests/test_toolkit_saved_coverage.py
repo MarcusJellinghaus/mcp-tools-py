@@ -128,7 +128,10 @@ def test_failed_without_findings_saves_the_data(project: Path) -> None:
 
     with (
         patch("mcp_tools_py.toolkit.check_code_with_pytest", return_value=results),
-        patch("mcp_tools_py.toolkit.read_coverage_report", return_value=data),
+        patch(
+            "mcp_tools_py.code_checker_pytest.coverage_run.read_coverage_report",
+            return_value=data,
+        ),
     ):
         result = _run_test(project)
 
@@ -151,22 +154,23 @@ def test_other_depths_leave_the_data_alone(project: Path, depth: str) -> None:
     assert metadata.read_bytes() == before
 
 
-def test_malformed_timeout_leaves_no_temp_dir(
+def test_failed_setup_leaves_no_temp_dir(
     project: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     """A ValueError during the coverage setup still removes the run's temp dir."""
-    pyproject = project / "pyproject.toml"
-    pyproject.write_text(
-        pyproject.read_text() + '\n[tool.mcp-tools-py]\npytest-timeout = "soon"\n'
-    )
     temp_root = tmp_path_factory.mktemp("temp_root")
 
     with (
         patch.object(tempfile, "tempdir", str(temp_root)),
         patch(
-            "mcp_tools_py.toolkit.tempfile.mkdtemp", wraps=tempfile.mkdtemp
+            "mcp_tools_py.code_checker_pytest.coverage_run.tempfile.mkdtemp",
+            wraps=tempfile.mkdtemp,
         ) as mkdtemp,
-        pytest.raises(ValueError, match="pytest-timeout"),
+        patch(
+            "mcp_tools_py.code_checker_pytest.coverage_run.start_coverage_run",
+            side_effect=ValueError("setup failed"),
+        ),
+        pytest.raises(ValueError, match="setup failed"),
     ):
         _run_test(project)
 

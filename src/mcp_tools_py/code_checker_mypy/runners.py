@@ -150,6 +150,49 @@ def _describe_cache(cache_path: str) -> str:
     )
 
 
+def _timeout_message(
+    command: list[str],
+    project_dir: str,
+    python_executable: str,
+    cache_dir: str | None,
+    timeout_seconds: int,
+) -> str:
+    """Build the error text for a mypy run killed by its timeout.
+
+    Args:
+        command: The mypy command line that was run.
+        project_dir: Absolute path to the project directory, which is mypy's cwd.
+        python_executable: Python interpreter that ran mypy.
+        cache_dir: Cache directory passed on the command line, if any.
+        timeout_seconds: The limit the run exceeded.
+
+    Returns:
+        A multi-line message with the cache state, the command and how to retry.
+    """
+    cache_path, cache_certain = _resolve_cache_dir(project_dir, cache_dir)
+    if cache_path is None:
+        cache_line = "Cache: the cache directory could not be resolved."
+    elif cache_certain:
+        cache_line = f"Cache: {_describe_cache(cache_path)}"
+    else:
+        cache_line = (
+            f"Cache (assumed, mypy's default location): {_describe_cache(cache_path)}"
+        )
+    return "\n".join(
+        [
+            f"timed out after {timeout_seconds} seconds",
+            cache_line,
+            "A killed run leaves a partial cache; comparing size and mtime "
+            "across runs shows whether successive runs make progress.",
+            f"Command: {' '.join(command)}",
+            f"cwd: {project_dir}",
+            f"interpreter: {python_executable}",
+            "A cold mypy cache on a large project can take longer than the limit.",
+            f"Retry with a larger timeout_seconds (this run used {timeout_seconds}).",
+        ]
+    )
+
+
 @log_function_call
 def run_mypy_check(
     project_dir: str,
@@ -257,33 +300,11 @@ def run_mypy_check(
 
     # Report a timeout as a timeout: execute_command sets execution_error too
     if result.timed_out:
-        cache_path, cache_certain = _resolve_cache_dir(project_dir, cache_dir)
-        if cache_path is None:
-            cache_line = "Cache: the cache directory could not be resolved."
-        elif cache_certain:
-            cache_line = f"Cache: {_describe_cache(cache_path)}"
-        else:
-            cache_line = (
-                f"Cache (assumed, mypy's default location): "
-                f"{_describe_cache(cache_path)}"
-            )
         return MypyResult(
             return_code=1,
             messages=[],
-            error="\n".join(
-                [
-                    f"timed out after {timeout_seconds} seconds",
-                    cache_line,
-                    "A killed run leaves a partial cache; comparing size and mtime "
-                    "across runs shows whether successive runs make progress.",
-                    f"Command: {' '.join(command)}",
-                    f"cwd: {project_dir}",
-                    f"interpreter: {python_executable}",
-                    "A cold mypy cache on a large project can take longer than "
-                    "the limit.",
-                    f"Retry with a larger timeout_seconds "
-                    f"(this run used {timeout_seconds}).",
-                ]
+            error=_timeout_message(
+                command, project_dir, python_executable, cache_dir, timeout_seconds
             ),
             timed_out=True,
         )

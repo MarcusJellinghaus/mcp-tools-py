@@ -41,6 +41,8 @@ from tests.test_code_checker_pytest._coverage_report import _file
 from tests.test_code_checker_pytest._coverage_report import _report as _coverage_report
 
 _PYTEST_TOOL = "mcp_tools_py.checker_tools.pytest_tool"
+_COVERAGE_RUN = "mcp_tools_py.code_checker_pytest.coverage_run"
+_COVERAGE_STORE = "mcp_tools_py.code_checker_pytest.coverage_store"
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
 _COVERAGE_DATA: dict[str, Any] = {
     "totals": {"percent_covered": 50.0, "num_statements": 4, "missing_lines": 2},
@@ -153,7 +155,7 @@ def run_pytest_check(tmp_path: Path, all_modules_importable: Any) -> Iterator[An
     )
     with (
         patch(_GET_ENVIRONMENT_INFO, return_value=info),
-        patch(f"{_PYTEST_TOOL}.read_fail_under", return_value=0.0),
+        patch(f"{_COVERAGE_RUN}.read_fail_under", return_value=0.0),
     ):
         yield tools["run_pytest_check"]
 
@@ -166,8 +168,8 @@ def test_coverage_digest_and_failures_fit_under_the_guard(
     digest = "\n".join(f"DIGEST line {i}" for i in range(120))
     with (
         patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-        patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
-        patch(f"{_PYTEST_TOOL}.format_coverage_digest", return_value=digest),
+        patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
+        patch(f"{_COVERAGE_STORE}.format_coverage_digest", return_value=digest),
     ):
         mock_check.return_value = make_pytest_results(
             RunStatus.FAILED,
@@ -215,7 +217,8 @@ def test_large_digest_and_long_failures_are_not_cut_by_the_guard(
     with (
         patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
         patch(
-            f"{_PYTEST_TOOL}.read_coverage_report", return_value=_coverage_report(files)
+            f"{_COVERAGE_RUN}.read_coverage_report",
+            return_value=_coverage_report(files),
         ),
     ):
         mock_check.return_value = make_pytest_results(

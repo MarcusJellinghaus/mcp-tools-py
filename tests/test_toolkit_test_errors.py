@@ -87,9 +87,9 @@ class TestRunTestTimeout:
                 return_value=_passed_results(),
             ) as mock_pytest,
             patch(
-                "mcp_tools_py.toolkit.start_coverage_run", wraps=start_coverage_run
+                "mcp_tools_py.code_checker_pytest.coverage_run.start_coverage_run",
+                wraps=start_coverage_run,
             ) as mock_start,
-            patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
         ):
             result = PythonToolkit().run(request)
 
@@ -115,7 +115,6 @@ def _run_depth(tmp_path: Path, depth: str, results: PytestRun) -> ActionResult:
     with (
         patch(_REGISTERED_MARKERS, return_value=[]),
         patch("mcp_tools_py.toolkit.check_code_with_pytest", return_value=results),
-        patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
     ):
         return PythonToolkit().run(request)
 

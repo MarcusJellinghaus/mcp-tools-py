@@ -863,6 +863,8 @@ class TestPytestTimeoutArgument:
 
 
 _PYTEST_TOOL = "mcp_tools_py.checker_tools.pytest_tool"
+_COVERAGE_RUN = "mcp_tools_py.code_checker_pytest.coverage_run"
+_COVERAGE_STORE = "mcp_tools_py.code_checker_pytest.coverage_store"
 _GET_ENVIRONMENT_INFO = "mcp_tools_py.utils.tool_context.get_environment_info"
 
 _COVERAGE_DATA: dict[str, Any] = {
@@ -939,7 +941,7 @@ class TestPytestCoverage:
         )
         with (
             patch(_GET_ENVIRONMENT_INFO, return_value=info),
-            patch(f"{_PYTEST_TOOL}.read_fail_under", return_value=0.0),
+            patch(f"{_COVERAGE_RUN}.read_fail_under", return_value=0.0),
         ):
             yield _get_tool(mock_tool, "run_pytest_check")
 
@@ -964,7 +966,7 @@ class TestPytestCoverage:
         with (
             patch(_GET_ENVIRONMENT_INFO, return_value=broken),
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
             # No coverage data for a passing run is an error, after the run.
@@ -978,7 +980,7 @@ class TestPytestCoverage:
         """Each source gets --cov, --cov-fail-under=0 comes last, env is merged."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
             _error(
@@ -1000,7 +1002,7 @@ class TestPytestCoverage:
         """The coverage temp dir is gone after the call."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
             _error(run_pytest_check, coverage=True, coverage_source=["src"])
@@ -1012,9 +1014,9 @@ class TestPytestCoverage:
         """max_modules reaches format_coverage_digest."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
             patch(
-                f"{_PYTEST_TOOL}.format_coverage_digest", return_value="DIGEST"
+                f"{_COVERAGE_STORE}.format_coverage_digest", return_value="DIGEST"
             ) as mock_digest,
         ):
             mock_check.return_value = _pytest_results()
@@ -1041,7 +1043,7 @@ class TestPytestCoverage:
         """The normal reply comes first, then the digest."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = _pytest_results()
             result = run_pytest_check(coverage=True, coverage_source=["src"])
@@ -1055,7 +1057,7 @@ class TestPytestCoverage:
         """A run with failures says the numbers come from it."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = _pytest_results(failed=1)
             result = run_pytest_check(coverage=True, coverage_source=["src"])
@@ -1068,7 +1070,7 @@ class TestPytestCoverage:
         """No parsed report counts as no coverage report, even if JSON was written."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = make_pytest_results(RunStatus.ERROR, ["boom"])
             result = _error(run_pytest_check, coverage=True, coverage_source=["src"])
@@ -1082,7 +1084,7 @@ class TestPytestCoverage:
         """An ERROR run with a report and no failures carries the generic warning."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = _error_results_with_report()
             result = run_pytest_check(coverage=True, coverage_source=["src"])
@@ -1096,7 +1098,7 @@ class TestPytestCoverage:
         """A SUSPICIOUS run is an error, but its digest does not report failures."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=_COVERAGE_DATA),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=_COVERAGE_DATA),
         ):
             mock_check.return_value = make_pytest_results(
                 RunStatus.SUSPICIOUS,
@@ -1111,7 +1113,7 @@ class TestPytestCoverage:
         """No coverage JSON for a passing run is an error with a one-line note."""
         with (
             patch(f"{_PYTEST_TOOL}.check_code_with_pytest") as mock_check,
-            patch(f"{_PYTEST_TOOL}.read_coverage_report", return_value=None),
+            patch(f"{_COVERAGE_RUN}.read_coverage_report", return_value=None),
         ):
             mock_check.return_value = _pytest_results()
             result = _error(run_pytest_check, coverage=True, coverage_source=["src"])

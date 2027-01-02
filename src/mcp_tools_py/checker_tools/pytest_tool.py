@@ -1,28 +1,27 @@
 """Pytest MCP tool registration."""
 
 import logging
-import shutil
-import tempfile
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from mcp_tools_py.code_checker_pytest.coverage import (
-    coverage_args,
-    format_coverage_digest,
     no_report_message,
-    read_coverage_report,
-    read_fail_under,
     selection_identity,
     selection_line,
 )
+from mcp_tools_py.code_checker_pytest.coverage_run import (
+    CoverageSession,
+    CoverageTarget,
+    Selection,
+    coverage_session,
+)
 from mcp_tools_py.code_checker_pytest.coverage_store import (
-    CoverageRun,
     FinishedRun,
-    finish_coverage_run,
     format_last_run,
-    start_coverage_run,
 )
 from mcp_tools_py.code_checker_pytest.marker_hint import marker_notes
+from mcp_tools_py.code_checker_pytest.models import SanitizedArgs
 from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     addopts_notes,
@@ -135,6 +134,98 @@ def _config_problem_in_paths_note(
         and config is not None
         and effective.not_read == config.not_read
     )
+
+
+def build_pytest_reply(
+    checker_tools: "CheckerTools",
+    run: PytestRun,
+    sanitized: SanitizedArgs,
+    effective: EffectiveConfig,
+    finished: FinishedRun | None,
+    max_modules: int,
+) -> str:
+    """Build the reply text of a pytest run.
+
+    Args:
+        checker_tools: Formats the main result of the run.
+        run: The result of check_code_with_pytest.
+        sanitized: The sanitized ``extra_args`` of the call.
+        effective: The effective config of the call, as the run used it.
+        finished: The finished coverage run; None without coverage.
+        max_modules: How many modules the coverage digest details.
+
+    Returns:
+        The notes, the result with its report sections and the coverage digest.
+    """
+    report = run.report
+
+    # The digest is built first so the failure section gets what is left
+    digest: str | None = None
+    if finished is not None:
+        digest = finished.digest(max_modules)
+        if digest is None:
+            digest = no_report_message(finished.outcome["failed_collectors"])
+        digest = "\n".join([digest, *finished.notes])
+
+    # Digest and failures share the per-tool budget, so the guard never cuts them
+    max_lines, max_chars = TOOL_LINES, TOOL_CHARS
+    if digest is not None:
+        digest = bound_text(digest, TOOL_LINES // 2, TOOL_CHARS // 2, hint=DIGEST_HINT)
+        max_lines -= digest.count("\n") + 1
+        max_chars -= len(digest)
+
+    # Always show detailed failure output
+    flags = report_flags(effective)
+    result = checker_tools._format_pytest_result_with_details(
+        run,
+        show_details=True,
+        show_output=sanitized.show_output,
+        collect_only=sanitized.collect_only,
+        max_lines=max_lines,
+        max_chars=max_chars,
+        capture=capture_kinds(flags.show_capture),
+    )
+
+    # The report sections and the hint get what the main reply left
+    with_tests = has_tests(report, sanitized.collect_only)
+    if with_tests and report is not None:
+        tail = report_tail(
+            report,
+            flags,
+            max_lines - result.count("\n") - 2,
+            max_chars - len(result) - 2,
+        )
+        if tail:
+            result = f"{result}\n\n{tail}"
+
+    # Prepend the workers, defaults, marker, test-paths and deduplication notes
+    # so LLM can self-correct
+    test_paths_note = run.test_paths_note
+    top = (
+        addopts_notes(effective)
+        if _defaults_may_explain(run, sanitized.collect_only, effective)
+        and not _config_problem_in_paths_note(effective, test_paths_note)
+        else []
+    )
+    top += marker_notes(
+        effective,
+        run.exit_code,
+        run.failure.marker_error if run.failure else None,
+    )
+    if with_tests:
+        top += flag_notes(flags)
+    notes = [
+        *([run.workers_note] if run.workers_note else []),
+        *top,
+        *([test_paths_note] if test_paths_note else []),
+        *sanitized.notes,
+    ]
+    if notes:
+        notes_text = "\n".join(notes)
+        result = f"{notes_text}\n\n{result}"
+    if digest is not None:
+        result = f"{result}\n\n{digest}"
+    return result
 
 
 def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
@@ -333,7 +424,6 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
         project_dir = str(context.project_dir)
         interpreter = str(context.environment.interpreter)
-        temp_dir: str | None = None
         workers_note: str | None = None
         try:
             sources: list[str] = []
@@ -369,143 +459,71 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 project_dir, markers, sanitized.cleaned_args, env_vars
             )
 
-            run_args = sanitized.cleaned_args
-            run_env = env_vars
-            fail_under: float | None = None
-            coverage_run: CoverageRun | None = None
             run_timeout = context.resolve_timeout("pytest", timeout_seconds)
+            session_context: AbstractContextManager[CoverageSession | None] = (
+                nullcontext()
+            )
             if coverage:
-                temp_dir = tempfile.mkdtemp(prefix="pytest_cov_")
-                cov_args, cov_env = coverage_args(sources, temp_dir)
-                run_args = sanitized.cleaned_args + cov_args
-                run_env = {**(env_vars or {}), **cov_env}
-                fail_under = read_fail_under(interpreter, project_dir)
-                coverage_run = start_coverage_run(
-                    project_dir,
-                    temp_dir,
-                    context.test_folder,
-                    coverage_source,
-                    sources,
-                    fail_under,
-                    selection_line(effective, sanitized.path_args),
-                    selection_identity(
-                        markers,
-                        effective,
-                        sanitized.cleaned_args,
-                        sanitized.path_args,
-                        env_vars,
+                session_context = coverage_session(
+                    CoverageTarget(
+                        project_dir=project_dir,
+                        interpreter=interpreter,
+                        test_folder=context.test_folder,
+                        coverage_source=coverage_source,
+                        sources=sources,
+                        env_vars=env_vars,
+                        timeout_seconds=run_timeout,
                     ),
-                    interpreter,
-                    env_vars,
-                    run_timeout,
-                    combine_with_previous,
+                    Selection(
+                        line=selection_line(effective, sanitized.path_args),
+                        identity=selection_identity(
+                            markers,
+                            effective,
+                            sanitized.cleaned_args,
+                            sanitized.path_args,
+                            env_vars,
+                        ),
+                    ),
+                    combine=combine_with_previous,
+                    keep_temp_files=context.keep_temp_files,
                 )
 
-            # Run pytest
-            run = check_code_with_pytest(
-                project_dir=project_dir,
-                test_folder=context.test_folder,
-                python_executable=interpreter,
-                markers=markers,
-                verbosity=sanitized.verbosity,
-                extra_args=run_args,
-                env_vars=run_env,
-                venv_bin=str(context.environment.bin_dir),
-                keep_temp_files=context.keep_temp_files,
-                skip_default_test_folder=sanitized.has_path_args,
-                timeout_seconds=run_timeout,
-                effective=effective,
-            )
-            workers_note = run.workers_note
-            if run.workers_serial:
-                # A run sized to serial reports like one without -n.
-                effective = replace(effective, numprocesses=False)
-
-            verdict = run.verdict
-            report = run.report
-            # The digest is built first so the failure section gets what is left
-            digest: str | None = None
             finished: FinishedRun | None = None
-            if coverage_run is not None:
-                # Without a parsed report, JSON from import-time lines proves nothing.
-                data = (
-                    read_coverage_report(coverage_run.temp_dir)
-                    if report is not None
-                    else None
+            with session_context as session:
+                run_args = sanitized.cleaned_args
+                run_env = env_vars
+                if session is not None:
+                    run_args = run_args + session.args
+                    run_env = {**(env_vars or {}), **session.env}
+
+                # Run pytest
+                run = check_code_with_pytest(
+                    project_dir=project_dir,
+                    test_folder=context.test_folder,
+                    python_executable=interpreter,
+                    markers=markers,
+                    verbosity=sanitized.verbosity,
+                    extra_args=run_args,
+                    env_vars=run_env,
+                    venv_bin=str(context.environment.bin_dir),
+                    keep_temp_files=context.keep_temp_files,
+                    skip_default_test_folder=sanitized.has_path_args,
+                    timeout_seconds=run_timeout,
+                    effective=effective,
                 )
-                finished = finish_coverage_run(coverage_run, data, report, verdict)
-                if finished.data is None:
-                    digest = no_report_message(finished.outcome["failed_collectors"])
-                else:
-                    digest = format_coverage_digest(
-                        finished.data,
-                        finished.selection,
-                        max_modules=max_modules,
-                        fail_under=fail_under,
-                        **finished.outcome,
-                    )
-                digest = "\n".join([digest, *finished.notes])
+                workers_note = run.workers_note
+                if run.workers_serial:
+                    # A run sized to serial reports like one without -n.
+                    effective = replace(effective, numprocesses=False)
 
-            # Digest and failures share the per-tool budget, so the guard never cuts them
-            max_lines, max_chars = TOOL_LINES, TOOL_CHARS
-            if digest is not None:
-                digest = bound_text(
-                    digest, TOOL_LINES // 2, TOOL_CHARS // 2, hint=DIGEST_HINT
-                )
-                max_lines -= digest.count("\n") + 1
-                max_chars -= len(digest)
+                verdict = run.verdict
+                report = run.report
+                if session is not None:
+                    finished = session.finish(report, verdict)
 
-            # Always show detailed failure output
-            flags = report_flags(effective)
-            result = checker_tools._format_pytest_result_with_details(
-                run,
-                show_details=True,
-                show_output=sanitized.show_output,
-                collect_only=sanitized.collect_only,
-                max_lines=max_lines,
-                max_chars=max_chars,
-                capture=capture_kinds(flags.show_capture),
+            result = build_pytest_reply(
+                checker_tools, run, sanitized, effective, finished, max_modules
             )
-
-            # The report sections and the hint get what the main reply left
-            with_tests = has_tests(report, sanitized.collect_only)
-            if with_tests and report is not None:
-                tail = report_tail(
-                    report,
-                    flags,
-                    max_lines - result.count("\n") - 2,
-                    max_chars - len(result) - 2,
-                )
-                if tail:
-                    result = f"{result}\n\n{tail}"
-
-            # Prepend the workers, defaults, marker, test-paths and deduplication notes
-            # so LLM can self-correct
-            test_paths_note = run.test_paths_note
-            top = (
-                addopts_notes(effective)
-                if _defaults_may_explain(run, sanitized.collect_only, effective)
-                and not _config_problem_in_paths_note(effective, test_paths_note)
-                else []
-            )
-            top += marker_notes(
-                effective,
-                run.exit_code,
-                run.failure.marker_error if run.failure else None,
-            )
-            if with_tests:
-                top += flag_notes(flags)
-            notes = [
-                *([workers_note] if workers_note else []),
-                *top,
-                *([test_paths_note] if test_paths_note else []),
-                *sanitized.notes,
-            ]
-            if notes:
-                notes_text = "\n".join(notes)
-                result = f"{notes_text}\n\n{result}"
-            if digest is not None:
-                result = f"{result}\n\n{digest}"
 
             if report is not None and verdict.status in (
                 RunStatus.PASSED,
@@ -535,7 +553,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     },
                 )
 
-            has_data = finished is not None and finished.data is not None
+            has_data = finished is not None and finished.has_coverage_data
             if run_is_tool_error(
                 run,
                 collect_only=sanitized.collect_only,
@@ -560,6 +578,3 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             raise ToolFailure(
                 f"{workers_note}\n\n{error_msg}" if workers_note else error_msg
             ) from e
-        finally:
-            if temp_dir is not None and not context.keep_temp_files:
-                shutil.rmtree(temp_dir, ignore_errors=True)

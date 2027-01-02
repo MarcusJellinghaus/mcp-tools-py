@@ -180,7 +180,11 @@ class SanitizedArgs:
     cleaned_args: list[str]
     verbosity: int
     notes: list[str]
-    has_path_args: bool = False
     show_output: bool = False
     path_args: list[str] = field(default_factory=list)
     collect_only: bool = False
+
+    @property
+    def has_path_args(self) -> bool:
+        """Whether any path argument was detected."""
+        return bool(self.path_args)

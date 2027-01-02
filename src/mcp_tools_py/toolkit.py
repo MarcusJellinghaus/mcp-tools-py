@@ -9,8 +9,7 @@ instead of returning structured data.
 
 import os
 import re
-import shutil
-import tempfile
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,19 +23,16 @@ from mcp_coder_utils.toolkit import (
 )
 
 from mcp_tools_py.code_checker_pytest.coverage import (
-    coverage_args,
-    format_coverage_digest,
-    read_coverage_report,
-    read_fail_under,
     selection_identity,
     selection_line,
 )
-from mcp_tools_py.code_checker_pytest.coverage_store import (
-    CoverageRun,
-    FinishedRun,
-    finish_coverage_run,
-    start_coverage_run,
+from mcp_tools_py.code_checker_pytest.coverage_run import (
+    CoverageSession,
+    CoverageTarget,
+    Selection,
+    coverage_session,
 )
+from mcp_tools_py.code_checker_pytest.coverage_store import FinishedRun
 from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     effective_config,
@@ -356,88 +352,62 @@ def _run_test(
             return names
         markers = [f"not {n}" for n in names if n.endswith("integration")] or None
 
-    extra_args: list[str] = []
-    env_vars: dict[str, str] = {}
-    fail_under: float | None = None
-    temp_dir: str | None = None
-    coverage_run: CoverageRun | None = None
     effective: EffectiveConfig | None = None
-    try:
-        if depth == "full":
-            sources = resolve_coverage_source(project_dir, None, hint=False)
-            if isinstance(sources, str):
-                return ActionResult(status="error", summary=_named("pytest", sources))
-            temp_dir = tempfile.mkdtemp(prefix="pytest_cov_")
-            cov_args, cov_env = coverage_args(sources, temp_dir)
-            extra_args.extend(cov_args)
-            env_vars = cov_env
-            fail_under = read_fail_under(interpreter, project_dir)
-            effective = effective_config(project_dir, markers, [], None)
-            coverage_run = start_coverage_run(
-                project_dir,
-                temp_dir,
-                context.test_folder,
-                None,
-                sources,
-                fail_under,
-                selection_line(effective, []),
-                selection_identity(markers, effective, [], [], None),
-                interpreter,
-                None,
-                context.resolve_timeout("pytest"),
-            )
+    session_context: AbstractContextManager[CoverageSession | None] = nullcontext()
+    if depth == "full":
+        sources = resolve_coverage_source(project_dir, None, hint=False)
+        if isinstance(sources, str):
+            return ActionResult(status="error", summary=_named("pytest", sources))
+        effective = effective_config(project_dir, markers, [], None)
+        session_context = coverage_session(
+            CoverageTarget(
+                project_dir=project_dir,
+                interpreter=interpreter,
+                test_folder=context.test_folder,
+                coverage_source=None,
+                sources=sources,
+                env_vars=None,
+                timeout_seconds=context.resolve_timeout("pytest"),
+            ),
+            Selection(
+                line=selection_line(effective, []),
+                identity=selection_identity(markers, effective, [], [], None),
+            ),
+            keep_temp_files=context.keep_temp_files,
+        )
 
+    finished: FinishedRun | None = None
+    with session_context as session:
         run = check_code_with_pytest(
             project_dir,
             python_executable=interpreter,
             test_folder=context.test_folder,
             markers=markers,
-            extra_args=extra_args or None,
-            env_vars=env_vars or None,
+            extra_args=(session.args or None) if session else None,
+            env_vars=(session.env or None) if session else None,
             venv_bin=str(context.environment.bin_dir),
             keep_temp_files=context.keep_temp_files,
             timeout_seconds=context.resolve_timeout("pytest"),
             effective=effective,
         )
+        if session is not None:
+            finished = session.finish(run.report, run.verdict)
 
-        # The workers note first, then the test paths note.
-        notes = [run.workers_note, run.test_paths_note]
-        note = "\n".join(filter(None, notes)) or None
-        verdict = run.verdict
-        report = run.report
-        finished: FinishedRun | None = None
-        if coverage_run is not None:
-            # Without a parsed report, JSON from import-time lines proves nothing.
-            data = (
-                read_coverage_report(coverage_run.temp_dir)
-                if report is not None
-                else None
-            )
-            finished = finish_coverage_run(coverage_run, data, report, verdict)
-
-        action_result = pytest_action_result(run, context)
-        # Only "ok"/"findings" carry the digest; skipped/error never did.
-        if (
-            finished is not None
-            and finished.data is not None
-            and action_result.status in ("ok", "findings")
-        ):
-            digest = format_coverage_digest(
-                finished.data,
-                finished.selection,
-                fail_under=fail_under,
-                **finished.outcome,
-            )
+    # The workers note first, then the test paths note.
+    notes = [run.workers_note, run.test_paths_note]
+    note = "\n".join(filter(None, notes)) or None
+    action_result = pytest_action_result(run, context)
+    # Only "ok"/"findings" carry the digest; skipped/error never did.
+    if finished is not None and action_result.status in ("ok", "findings"):
+        digest = finished.digest()
+        if digest is not None:
             action_result.raw = "\n".join([digest, *finished.notes])
-        if action_result.status in ("error", "skipped"):
-            # One line: the headline first, then the notes.
-            parts = [action_result.summary, *notes]
-            action_result.summary = "; ".join(_one_line(p) for p in parts if p)
-            return action_result
-        return _with_note(action_result, note)
-    finally:
-        if temp_dir is not None and not context.keep_temp_files:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+    if action_result.status in ("error", "skipped"):
+        # One line: the headline first, then the notes.
+        parts = [action_result.summary, *notes]
+        action_result.summary = "; ".join(_one_line(p) for p in parts if p)
+        return action_result
+    return _with_note(action_result, note)
 
 
 def _run_format(context: ToolContext, depth: str) -> ActionResult:

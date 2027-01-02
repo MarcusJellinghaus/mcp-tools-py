@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -28,7 +29,9 @@ from mcp_tools_py.code_checker_pytest.models import PytestReport, Summary
 from mcp_tools_py.code_checker_pytest.verdict import RunStatus
 from tests.test_code_checker_pytest._coverage_report import (
     _coverage_run,
+    _file,
     _metadata,
+    _report,
     _run,
     _saved,
     _verdict,
@@ -571,6 +574,56 @@ class TestFinishCoverageRun:
 
         assert finished.notes == ["Could not update saved coverage data: locked"]
         assert finished.data == data
+
+
+class TestFinishedRun:
+    """Test what a finished run tells about itself."""
+
+    def test_fail_under_comes_from_the_run(self, tmp_path: Path) -> None:
+        """The threshold read before the run reaches the result."""
+        run = replace(_coverage_run(tmp_path, tmp_path), fail_under=87.5)
+
+        finished = finish_coverage_run(run, None, None, _verdict())
+
+        assert finished.fail_under == 87.5
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            pytest.param({"files": {}}, True, id="data"),
+            pytest.param(None, False, id="no-data"),
+        ],
+    )
+    def test_has_coverage_data(
+        self, tmp_path: Path, data: dict[str, Any] | None, expected: bool
+    ) -> None:
+        """Only a run that left a report has data."""
+        run = _coverage_run(tmp_path, tmp_path)
+
+        finished = finish_coverage_run(run, data, None, _verdict())
+
+        assert finished.has_coverage_data is expected
+
+    def test_digest_without_data_is_none(self, tmp_path: Path) -> None:
+        """There is nothing to render without a report."""
+        run = _coverage_run(tmp_path, tmp_path)
+
+        finished = finish_coverage_run(run, None, None, _verdict())
+
+        assert finished.digest() is None
+
+    def test_digest_leaves_the_notes_out(self, tmp_path: Path) -> None:
+        """Each caller adds the notes by its own rule."""
+        run = _coverage_run(tmp_path, tmp_path)
+        data = _report({"src/a.py": _file(2, [1])})
+        finished = finish_coverage_run(run, data, None, _verdict())
+        finished.notes = ["a note of the run"]
+
+        digest = finished.digest(max_modules=5)
+
+        assert digest is not None
+        assert "src/a.py" in digest
+        assert "a note of the run" not in digest
 
 
 class TestViewOfRuns:

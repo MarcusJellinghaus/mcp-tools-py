@@ -398,6 +398,42 @@ def _zero_coverage_rows(files: dict[str, Any]) -> list[tuple[str, int]]:
     return sorted(rows.items(), key=lambda row: (-row[1], row[0]))
 
 
+def _module_lines(
+    path: str, missing: int, entry: dict[str, Any]
+) -> tuple[list[str], bool]:
+    """Render one module of the gap ranking.
+
+    Args:
+        path: The module's path, as the coverage JSON keys it.
+        missing: Its missing-statement count.
+        entry: Its entry in the ``files`` of the coverage JSON.
+
+    Returns:
+        The module's lines, and whether the entry had no ``functions`` data,
+        so file-level ranges are shown instead.
+    """
+    percent = entry.get("summary", {}).get("percent_covered", 0.0)
+    lines = [f"{path}  {missing} missing  ({percent:.0f}%)"]
+    if "functions" not in entry:
+        lines.append("    " + _capped_ranges(entry.get("missing_lines", [])))
+        return lines, True
+    regions = sorted(
+        (
+            (name or MODULE_LEVEL, region.get("missing_lines", []))
+            for name, region in entry["functions"].items()
+            if region.get("missing_lines")
+        ),
+        key=lambda region: (-len(region[1]), region[0]),
+    )
+    shown = regions[:MAX_FUNCTIONS_PER_MODULE]
+    width = max((len(name) for name, _ in shown), default=0)
+    for name, region_lines in shown:
+        lines.append(f"    {name.ljust(width)}  {_capped_ranges(region_lines)}")
+    if len(regions) > len(shown):
+        lines.append(f"    … {len(regions) - len(shown)} more functions")
+    return lines, False
+
+
 def format_coverage_digest(
     data: dict[str, Any],
     selection: str,
@@ -467,27 +503,9 @@ def format_coverage_digest(
     if gaps[:max_modules]:
         lines.append("")
     for path, missing in gaps[:max_modules]:
-        entry = files[path]
-        percent = entry.get("summary", {}).get("percent_covered", 0.0)
-        lines.append(f"{path}  {missing} missing  ({percent:.0f}%)")
-        if "functions" not in entry:
-            degraded = True
-            lines.append("    " + _capped_ranges(entry.get("missing_lines", [])))
-            continue
-        regions = sorted(
-            (
-                (name or MODULE_LEVEL, region.get("missing_lines", []))
-                for name, region in entry["functions"].items()
-                if region.get("missing_lines")
-            ),
-            key=lambda region: (-len(region[1]), region[0]),
-        )
-        shown = regions[:MAX_FUNCTIONS_PER_MODULE]
-        width = max((len(name) for name, _ in shown), default=0)
-        for name, region_lines in shown:
-            lines.append(f"    {name.ljust(width)}  {_capped_ranges(region_lines)}")
-        if len(regions) > len(shown):
-            lines.append(f"    … {len(regions) - len(shown)} more functions")
+        module_lines, functions_missing = _module_lines(path, missing, files[path])
+        lines += module_lines
+        degraded = degraded or functions_missing
     if degraded:
         lines.append(
             "Per-function detail needs coverage >= 7.6.0; showing file-level ranges."

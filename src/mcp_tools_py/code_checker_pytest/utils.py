@@ -174,6 +174,39 @@ SHOW_OUTPUT_NOTE = (
 )
 
 
+def _detect_path_args(
+    positionals: list[str], project_dir: str
+) -> tuple[list[str], list[str]]:
+    """Find the positionals that are paths inside ``project_dir``.
+
+    An existing path counts whatever it looks like. A missing one is only
+    noted when it looks like a path (contains a slash, a backslash or ``::``,
+    or ends with ``.py``); any other token passes through silently.
+
+    Args:
+        positionals: The tokens that are neither options nor their values.
+        project_dir: Directory the relative paths are resolved against.
+
+    Returns:
+        The detected path arguments and the notes about the positionals.
+    """
+    path_args: list[str] = []
+    notes: list[str] = []
+    for arg in positionals:
+        if os.path.isabs(arg):
+            notes.append(f"Absolute path '{arg}' ignored for path detection.")
+            continue
+        file_part = arg.split("::", 1)[0]
+        if os.path.exists(os.path.join(project_dir, file_part)):
+            path_args.append(arg)
+            notes.append(
+                f"Path argument '{arg}' detected; default test folder not appended."
+            )
+        elif "/" in arg or "\\" in arg or "::" in arg or arg.endswith(".py"):
+            notes.append(f"Path '{arg}' not found relative to project_dir.")
+    return path_args, notes
+
+
 def sanitize_extra_args(
     extra_args: list[str] | None,
     markers: list[str] | None,
@@ -206,8 +239,8 @@ def sanitize_extra_args(
             dedicated markers parameter.
         project_dir: Project directory for resolving relative paths.
             When provided, non-flag args are checked as paths relative
-            to this directory. If any valid path is found,
-            ``has_path_args`` is set to ``True``.
+            to this directory, and the existing ones are returned in
+            ``path_args``.
 
     Returns:
         SanitizedArgs with cleaned_args, extracted verbosity, notes, and
@@ -264,45 +297,16 @@ def sanitize_extra_args(
     if show_output:
         notes.append(SHOW_OUTPUT_NOTE)
 
-    # Path detection: shape-then-existence classification.
-    # Shape match: looks like a path if it contains "/", "\", "::", or ends with ".py".
-    # If shape matches, run existence check; missing → "not found" note.
-    # If shape doesn't match, fall back to existence check; missing → silent passthrough.
-    has_path_args = False
     path_args: list[str] = []
     positionals, collect_only = _scan_args(cleaned)
     if project_dir:
-        for arg in positionals:
-            if os.path.isabs(arg):
-                notes.append(f"Absolute path '{arg}' ignored for path detection.")
-                continue
-            looks_like_path = (
-                "/" in arg or "\\" in arg or "::" in arg or arg.endswith(".py")
-            )
-            file_part = arg.split("::", 1)[0] if "::" in arg else arg
-            exists = os.path.exists(os.path.join(project_dir, file_part))
-            if looks_like_path:
-                if exists:
-                    has_path_args = True
-                    path_args.append(arg)
-                    notes.append(
-                        f"Path argument '{arg}' detected; "
-                        f"default test folder not appended."
-                    )
-                else:
-                    notes.append(f"Path '{arg}' not found relative to project_dir.")
-            elif exists:
-                has_path_args = True
-                path_args.append(arg)
-                notes.append(
-                    f"Path argument '{arg}' detected; default test folder not appended."
-                )
+        path_args, path_notes = _detect_path_args(positionals, project_dir)
+        notes += path_notes
 
     return SanitizedArgs(
         cleaned_args=cleaned,
         verbosity=verbosity,
         notes=notes,
-        has_path_args=has_path_args,
         show_output=show_output,
         path_args=path_args,
         collect_only=collect_only,
