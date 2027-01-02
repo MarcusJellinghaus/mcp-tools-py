@@ -233,6 +233,8 @@ enable = ["R0401"]
 [tool.mcp-tools-py]
 # Formatter for run_format_code and mcp-coder workflows: ruff (import sorting + ruff format)
 formatter = "ruff"
+# Helper scripts: formatter, ruff, pylint and mypy include them in local runs.
+script-directories = ["tools"]
 
 [tool.mcp-coder]
 format_code = true

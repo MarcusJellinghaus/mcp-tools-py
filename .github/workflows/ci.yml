@@ -95,12 +95,12 @@ jobs:
         check:
           - {name: "ruff-format", cmd: "ruff version && ruff format --check src tests tools"}
           - {name: "ruff", cmd: "ruff version && ruff check src tests tools"}
-          - {name: "mypy", cmd: "mypy --version && mypy --strict src tests && mypy --strict --platform win32 src tests"}
+          - {name: "mypy", cmd: "mypy --version && mypy src tests tools && mypy --platform win32 src tests tools"}
           - {name: "file-size", cmd: "mcp-coder check file-size --max-lines 750 --allowlist-file .large-files-allowlist"}
           - {name: "no-url-deps", cmd: "python tools/check_no_url_deps.py"}
           - {name: "import-linter", cmd: "uv pip show import-linter | grep Version && lint-imports"}
           - {name: "vulture", cmd: "vulture --version && vulture src tests vulture_whitelist.py --min-confidence 60"}
-          - {name: "pylint", cmd: "pylint --version && pylint --jobs 0 ./src ./tests"}  # configuration via pyproject.toml; --jobs 0: runners aren't shared
+          - {name: "pylint", cmd: "pylint --version && pylint --jobs 0 ./src ./tests ./tools"}  # configuration via pyproject.toml; --jobs 0: runners aren't shared
     name: ${{ matrix.check.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

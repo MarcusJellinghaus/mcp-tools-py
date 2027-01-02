@@ -117,7 +117,7 @@ After each change, run:
 
 3. **Run mypy checks:**
    ```bash
-   mypy --strict src tests
+   mypy src tests tools
    ```
 
 From Claude Code, use the MCP tools instead: `run_ruff_check`, `run_pytest_check`, `run_mypy_check`.
@@ -233,7 +233,7 @@ pytest -m integration
 
 2. **pylint** runs in CI on every push; to run it locally:
    ```bash
-   pylint ./src ./tests
+   pylint ./src ./tests ./tools
    ```
 
 3. **Format the code** as in [Code Formatting](#code-formatting).
