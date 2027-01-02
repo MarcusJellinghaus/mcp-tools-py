@@ -2,7 +2,7 @@
 
 ## LLM prompt
 
-> Read `pr_info/steps/summary.md` and `pr_info/steps/step_1.md`. Implement step 1 only, following the rules in the summary. This step changes test files only.
+> Read `pr_info/steps/summary.md` and `pr_info/steps/step_1.md`. Implement step 1 only, following the rules and the "After each move" list in the summary. This step changes test files only.
 
 ## WHERE / WHAT
 

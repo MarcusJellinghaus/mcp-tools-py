@@ -22,6 +22,7 @@ def move_module(project_dir: Path, source_module: str, dest_package: str, dry_ru
 ## HOW
 
 - Import from `mcp_tools_py.refactoring.move_module` in `refactoring/__init__.py` (keeps the alias `rope_move_module`), `rope_cli.py`, `test_integration.py`, `test_rope_outcome.py` and `test_move_module.py`.
+- `test_rope_tools.py`: remove its `move_module`, `_is_git_repo` and `_is_git_tracked` imports from `rope_tools` once the code and tests have moved.
 - `test_move_module_attribute_error_hint` imports `_move_module_impl` inside its body: update it by hand.
 - Patch targets:
   - `test_git_helpers_when_git_check_fails` → `mcp_tools_py.refactoring.move_module.execute_command`

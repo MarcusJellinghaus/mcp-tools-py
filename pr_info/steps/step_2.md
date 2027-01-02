@@ -24,6 +24,8 @@ def rename_symbol(project_dir: Path, file_path: str, symbol_name: str, new_name:
 Import `rename_symbol` / `_rename_symbol_impl` from `mcp_tools_py.refactoring.rename_symbol` in:
 `refactoring/__init__.py` (keeps the alias `rope_rename_symbol`), `rope_cli.py`, `test_integration.py`, `test_rope_outcome.py` (`test_missing_source_file_raises` still uses it) and `test_rename_symbol.py`.
 
+`test_rope_tools.py`: remove its `rename_symbol` import from `rope_tools` once the function and its tests have moved.
+
 The new module needs no logger.
 
 ## ALGORITHM / DATA
