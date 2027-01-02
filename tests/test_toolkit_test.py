@@ -279,7 +279,9 @@ class TestRunTestPreflight:
         with (
             patch(_GET_ENVIRONMENT_INFO, return_value=make_environment_info()),
             patch("mcp_tools_py.toolkit.check_code_with_pytest") as mock_pytest,
-            patch("mcp_tools_py.toolkit.finish_coverage_run") as mock_finish,
+            patch(
+                "mcp_tools_py.code_checker_pytest.coverage_run.finish_coverage_run"
+            ) as mock_finish,
         ):
             result = PythonToolkit().run(request)
 
@@ -304,7 +306,6 @@ class TestRunTestPreflight:
                 "mcp_tools_py.toolkit.check_code_with_pytest",
                 return_value=_passed_results(),
             ) as mock_pytest,
-            patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
         ):
             PythonToolkit().run(request)
 

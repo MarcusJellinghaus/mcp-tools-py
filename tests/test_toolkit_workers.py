@@ -134,7 +134,6 @@ class TestEffectivePassed:
                 "mcp_tools_py.toolkit.check_code_with_pytest",
                 return_value=_passed_results(),
             ) as mock_pytest,
-            patch("mcp_tools_py.toolkit.finish_coverage_run", return_value=None),
         ):
             PythonToolkit().run(request)
 
