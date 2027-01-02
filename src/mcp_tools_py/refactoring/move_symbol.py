@@ -181,25 +181,17 @@ def _remove_self_imports(dest_path: Path, dest_module_dotted: str) -> list[str]:
     return removed
 
 
-def _move_symbol_impl(
-    project_dir: Path,
-    source_file: str,
-    symbol_names: list[str],
-    dest_file: str,
-    dry_run: bool,
-) -> RopeOutcome:
-    """Inner implementation of move_symbol — runs inside a subprocess.
+def _check_move_request(
+    project_dir: Path, source_file: str, symbol_names: list[str], dest_file: str
+) -> RopeOutcome | None:
+    """Validate the whole request before anything is created (all-or-nothing).
 
     Returns:
-        `refused` when validation stops the move, `failed` when rope
-        raises, else `done` with the report or dry-run preview.
+        A `refused` outcome for duplicate names, missing symbols or name
+        collisions, else None.
     """
-    import rope.refactor.move
-
     abs_source = project_dir / source_file
     abs_dest = project_dir / dest_file
-
-    # --- Upfront validation (all-or-nothing) ---
 
     # 1a. Duplicate check
     if len(symbol_names) != len(set(symbol_names)):
@@ -232,6 +224,95 @@ def _move_symbol_impl(
                     f"Name collision: '{name}' already exists in {dest_file}. "
                     f"Rename the symbol in the destination first.",
                 )
+
+    return None
+
+
+def _dry_run_text(
+    project_dir: Path,
+    source_file: str,
+    symbol_names: list[str],
+    moved_names: list[str],
+    all_change_lines: list[str],
+    diffs: list[str],
+) -> str:
+    """Build the dry-run preview report.
+
+    Returns:
+        The preview text, with the diffs and review notes.
+    """
+    symbols_str = ", ".join(reversed(moved_names))
+    combined = "\n".join(line for line in all_change_lines if line)
+    dry_lines = [
+        "[DRY RUN] move_symbol preview:",
+        f"  Symbols: {symbols_str}",
+        combined,
+        "Diffs (each computed against the unmodified source;"
+        " diffs touching the same file can overlap):",
+        *diffs,
+        *_string_ref_lines(project_dir, source_file, symbol_names),
+        "Note: Self-referencing imports of the destination module"
+        " shown in a diff are removed in the real run.",
+        "Note: Imports are absolute \u2014 review and convert to relative where applicable.",
+        "Note: Review symbol order and imports in all affected files.",
+    ]
+    return "\n".join(line for line in dry_lines if line)
+
+
+def _result_text(
+    project_dir: Path,
+    source_file: str,
+    dest_file: str,
+    symbol_names: list[str],
+    moved_names: list[str],
+    all_change_lines: list[str],
+    removed_imports: list[str],
+) -> str:
+    """Build the report of a completed move.
+
+    Returns:
+        The report text, with removed self-imports and review notes.
+    """
+    moved_str = ", ".join(reversed(moved_names))
+    combined = "\n".join(line for line in all_change_lines if line)
+    result_lines = [
+        "move_symbol completed successfully.",
+        f"  Moved: {moved_str} (from {source_file} \u2192 {dest_file})",
+        combined,
+    ]
+    for imp in removed_imports:
+        result_lines.append(
+            f"  Self-referencing import removed from {dest_file}: {imp}"
+        )
+    result_lines.extend(_string_ref_lines(project_dir, source_file, symbol_names))
+    result_lines.append(
+        "Note: Imports are absolute \u2014 review and convert to relative where applicable."
+    )
+    result_lines.append("Note: Review symbol order and imports in all affected files.")
+    return "\n".join(line for line in result_lines if line)
+
+
+def _move_symbol_impl(
+    project_dir: Path,
+    source_file: str,
+    symbol_names: list[str],
+    dest_file: str,
+    dry_run: bool,
+) -> RopeOutcome:
+    """Inner implementation of move_symbol — runs inside a subprocess.
+
+    Returns:
+        `refused` when validation stops the move, `failed` when rope
+        raises, else `done` with the report or dry-run preview.
+    """
+    import rope.refactor.move
+
+    abs_source = project_dir / source_file
+    abs_dest = project_dir / dest_file
+
+    refused = _check_move_request(project_dir, source_file, symbol_names, dest_file)
+    if refused:
+        return refused
 
     # --- Create destination if needed (once) ---
     # Leftovers are removed by the parent process (move_symbol).
@@ -275,46 +356,33 @@ def _move_symbol_impl(
             moved_names.append(name)
 
         if dry_run:
-            symbols_str = ", ".join(reversed(moved_names))
-            combined = "\n".join(line for line in all_change_lines if line)
-            dry_lines = [
-                "[DRY RUN] move_symbol preview:",
-                f"  Symbols: {symbols_str}",
-                combined,
-                "Diffs (each computed against the unmodified source;"
-                " diffs touching the same file can overlap):",
-                *diffs,
-                *_string_ref_lines(project_dir, source_file, symbol_names),
-                "Note: Self-referencing imports of the destination module"
-                " shown in a diff are removed in the real run.",
-                "Note: Imports are absolute \u2014 review and convert to relative where applicable.",
-                "Note: Review symbol order and imports in all affected files.",
-            ]
-            return RopeOutcome("done", "\n".join(line for line in dry_lines if line))
+            return RopeOutcome(
+                "done",
+                _dry_run_text(
+                    project_dir,
+                    source_file,
+                    symbol_names,
+                    moved_names,
+                    all_change_lines,
+                    diffs,
+                ),
+            )
 
         # Remove self-referencing imports from destination
         dest_module_dotted = dest_file.replace("/", ".").removesuffix(".py")
         removed_imports = _remove_self_imports(abs_dest, dest_module_dotted)
-
-        moved_str = ", ".join(reversed(moved_names))
-        combined = "\n".join(line for line in all_change_lines if line)
-        result_lines = [
-            "move_symbol completed successfully.",
-            f"  Moved: {moved_str} (from {source_file} \u2192 {dest_file})",
-            combined,
-        ]
-        for imp in removed_imports:
-            result_lines.append(
-                f"  Self-referencing import removed from {dest_file}: {imp}"
-            )
-        result_lines.extend(_string_ref_lines(project_dir, source_file, symbol_names))
-        result_lines.append(
-            "Note: Imports are absolute \u2014 review and convert to relative where applicable."
+        return RopeOutcome(
+            "done",
+            _result_text(
+                project_dir,
+                source_file,
+                dest_file,
+                symbol_names,
+                moved_names,
+                all_change_lines,
+                removed_imports,
+            ),
         )
-        result_lines.append(
-            "Note: Review symbol order and imports in all affected files."
-        )
-        return RopeOutcome("done", "\n".join(line for line in result_lines if line))
 
     except Exception as exc:  # noqa: BLE001  # rope can raise anything
         msg = f"Error moving symbol: {exc}"

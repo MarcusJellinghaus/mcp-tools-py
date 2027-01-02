@@ -61,9 +61,9 @@ This tracks **Feature Implementation** consisting of multiple **Tasks**.
 
 [Details](./steps/step_5.md)
 
-- [ ] Implementation (tests + production code)
-- [ ] Quality checks — fix all issues, including ruff `C901` on `src/mcp_tools_py/refactoring` (`_move_symbol_impl` no longer reported)
-- [ ] Commit message prepared
+- [x] Implementation (tests + production code)
+- [x] Quality checks — fix all issues, including ruff `C901` on `src/mcp_tools_py/refactoring` (`_move_symbol_impl` no longer reported)
+- [x] Commit message prepared
 
 ## Pull Request
 
