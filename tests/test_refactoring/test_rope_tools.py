@@ -12,7 +12,6 @@ from mcp_tools_py.refactoring.rope_tools import (
     _module_dotted,
     move_module,
     move_symbol,
-    rename_symbol,
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
 from mcp_tools_py.utils.tool_wrapper import ToolFailure
@@ -291,52 +290,6 @@ def test_move_symbol_removes_self_import(tmp_path: Path) -> None:
     assert "def helper" in dest_text
 
 
-# --- rename_symbol tests ---
-
-
-@pytest.mark.parametrize(
-    "symbol_name,new_name",
-    [
-        ("my_func", "better_name"),
-        ("MyClass", "BetterClass"),
-        ("MY_VAR", "BETTER_VAR"),
-    ],
-    ids=["function", "class", "variable"],
-)
-def test_rename_symbol(sample_project: Path, symbol_name: str, new_name: str) -> None:
-    """Rename various symbol types and verify references updated."""
-    result = rename_symbol(sample_project, "src/foo.py", symbol_name, new_name)
-    assert "modified" in result.lower()
-    foo_text = (sample_project / "src" / "foo.py").read_text()
-    assert new_name in foo_text
-    assert symbol_name not in foo_text
-
-
-def test_rename_updates_references(sample_project: Path) -> None:
-    """Rename a function and verify all references are updated."""
-    rename_symbol(sample_project, "src/foo.py", "my_func", "better_name")
-    bar_text = (sample_project / "src" / "bar.py").read_text()
-    assert "better_name" in bar_text
-    assert "my_func" not in bar_text
-
-
-def test_rename_dry_run(sample_project: Path) -> None:
-    """Dry run reports changes without applying."""
-    result = rename_symbol(
-        sample_project, "src/foo.py", "my_func", "better_name", dry_run=True
-    )
-    assert "[DRY RUN]" in result
-    foo_text = (sample_project / "src" / "foo.py").read_text()
-    assert "def my_func" in foo_text
-
-
-def test_rename_not_found(sample_project: Path) -> None:
-    """Error with available symbols when symbol not found."""
-    with pytest.raises(ToolFailure) as exc_info:
-        rename_symbol(sample_project, "src/foo.py", "nonexistent", "new_name")
-    assert "not found" in str(exc_info.value).lower()
-
-
 # --- move_module tests ---
 
 
@@ -542,12 +495,6 @@ def test_move_symbol_real_rope_error_nothing_moved_cleans_up(
 
 
 # --- ropefolder=None and gitignore filtering tests ---
-
-
-def test_rope_does_not_create_ropeproject_folder(sample_project: Path) -> None:
-    """After rename_symbol, assert no .ropeproject/ directory exists."""
-    rename_symbol(sample_project, "src/foo.py", "my_func", "better_name")
-    assert not (sample_project / ".ropeproject").exists()
 
 
 def test_build_ignored_resources_defaults_without_gitignore(tmp_path: Path) -> None:

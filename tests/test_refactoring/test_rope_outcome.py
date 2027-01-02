@@ -6,15 +6,14 @@ from unittest.mock import patch
 
 import pytest
 
+from mcp_tools_py.refactoring.rename_symbol import rename_symbol
 from mcp_tools_py.refactoring.rope_tools import (
     RopeOutcome,
     _move_module_impl,
     _move_symbol_impl,
-    _rename_symbol_impl,
     _run_rope_subprocess,
     move_module,
     move_symbol,
-    rename_symbol,
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
 from mcp_tools_py.utils.tool_wrapper import ToolFailure
@@ -64,21 +63,6 @@ def test_move_symbol_impl_rope_error_is_failed(project: Path) -> None:
             project, "src/foo.py", ["my_func"], "src/baz.py", dry_run=False
         )
     assert outcome == RopeOutcome("failed", "Error moving symbol: boom")
-
-
-def test_rename_symbol_impl_statuses(project: Path) -> None:
-    """Unknown symbol is refused, a rope error failed, a rename done."""
-    refused = _rename_symbol_impl(project, "src/foo.py", "nope", "x", dry_run=False)
-    assert refused.status == "refused"
-    with patch("rope.refactor.rename.Rename", side_effect=RuntimeError("boom")):
-        failed = _rename_symbol_impl(
-            project, "src/foo.py", "my_func", "x", dry_run=False
-        )
-    assert failed == RopeOutcome("failed", "Error renaming 'my_func': boom")
-    preview = _rename_symbol_impl(project, "src/foo.py", "my_func", "x", dry_run=True)
-    assert preview.status == "done"
-    done = _rename_symbol_impl(project, "src/foo.py", "my_func", "x", dry_run=False)
-    assert done.status == "done"
 
 
 def test_move_module_impl_statuses(project: Path) -> None:
@@ -238,12 +222,6 @@ def test_missing_source_file_raises(project: Path, call: Callable[[Path], str]) 
     """A source file that does not exist is an error."""
     with pytest.raises(ToolFailure, match="Error: file not found: src/missing.py"):
         call(project)
-
-
-def test_rename_symbol_refused_raises(project: Path) -> None:
-    """An unknown symbol is an error."""
-    with pytest.raises(ToolFailure, match="Symbol 'nope' not found"):
-        rename_symbol(project, "src/foo.py", "nope", "x")
 
 
 def test_move_module_left_in_place_raises(
