@@ -11,7 +11,7 @@ from tests._coverage_project import _write_project
 from tests.test_is_error._session import call_tool
 
 _NO_COVERAGE = "Coverage report was not produced."
-_READ_COVERAGE = "mcp_tools_py.checker_tools.pytest_tool.read_coverage_report"
+_READ_COVERAGE = "mcp_tools_py.code_checker_pytest.coverage_run.read_coverage_report"
 _BROKEN = "import module_that_does_not_exist\n"
 
 needs_cov = pytest.mark.skipif(

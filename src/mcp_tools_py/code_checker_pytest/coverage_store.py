@@ -85,6 +85,31 @@ class FinishedRun:
     selection: str
     outcome: RunOutcome
     notes: list[str]
+    fail_under: float | None
+
+    @property
+    def has_coverage_data(self) -> bool:
+        """Tell whether the run left a coverage report."""
+        return self.data is not None
+
+    def digest(self, max_modules: int = 10) -> str | None:
+        """Render the coverage digest, without the notes.
+
+        Args:
+            max_modules: How many modules the gap ranking details.
+
+        Returns:
+            The digest, or None when there is no coverage data.
+        """
+        if self.data is None:
+            return None
+        return format_coverage_digest(
+            self.data,
+            self.selection,
+            max_modules=max_modules,
+            fail_under=self.fail_under,
+            **self.outcome,
+        )
 
 
 def start_coverage_run(
@@ -159,7 +184,7 @@ def finish_coverage_run(
         The report, selection and outcome to render, and any notes to show.
     """
     outcome = run_outcome(report, verdict)
-    finished = FinishedRun(data, run.selection, outcome, [])
+    finished = FinishedRun(data, run.selection, outcome, [], run.fail_under)
     try:
         if data is not None:
             entry = {

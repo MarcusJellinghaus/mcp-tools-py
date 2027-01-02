@@ -1,26 +1,24 @@
 """Pytest MCP tool registration."""
 
 import logging
-import shutil
-import tempfile
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from mcp_tools_py.code_checker_pytest.coverage import (
-    coverage_args,
-    format_coverage_digest,
     no_report_message,
-    read_coverage_report,
-    read_fail_under,
     selection_identity,
     selection_line,
 )
+from mcp_tools_py.code_checker_pytest.coverage_run import (
+    CoverageSession,
+    CoverageTarget,
+    Selection,
+    coverage_session,
+)
 from mcp_tools_py.code_checker_pytest.coverage_store import (
-    CoverageRun,
     FinishedRun,
-    finish_coverage_run,
     format_last_run,
-    start_coverage_run,
 )
 from mcp_tools_py.code_checker_pytest.marker_hint import marker_notes
 from mcp_tools_py.code_checker_pytest.pytest_config import (
@@ -333,7 +331,6 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
         project_dir = str(context.project_dir)
         interpreter = str(context.environment.interpreter)
-        temp_dir: str | None = None
         workers_note: str | None = None
         try:
             sources: list[str] = []
@@ -369,81 +366,74 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 project_dir, markers, sanitized.cleaned_args, env_vars
             )
 
-            run_args = sanitized.cleaned_args
-            run_env = env_vars
-            fail_under: float | None = None
-            coverage_run: CoverageRun | None = None
             run_timeout = context.resolve_timeout("pytest", timeout_seconds)
+            session_context: AbstractContextManager[CoverageSession | None] = (
+                nullcontext()
+            )
             if coverage:
-                temp_dir = tempfile.mkdtemp(prefix="pytest_cov_")
-                cov_args, cov_env = coverage_args(sources, temp_dir)
-                run_args = sanitized.cleaned_args + cov_args
-                run_env = {**(env_vars or {}), **cov_env}
-                fail_under = read_fail_under(interpreter, project_dir)
-                coverage_run = start_coverage_run(
-                    project_dir,
-                    temp_dir,
-                    context.test_folder,
-                    coverage_source,
-                    sources,
-                    fail_under,
-                    selection_line(effective, sanitized.path_args),
-                    selection_identity(
-                        markers,
-                        effective,
-                        sanitized.cleaned_args,
-                        sanitized.path_args,
-                        env_vars,
+                session_context = coverage_session(
+                    CoverageTarget(
+                        project_dir=project_dir,
+                        interpreter=interpreter,
+                        test_folder=context.test_folder,
+                        coverage_source=coverage_source,
+                        sources=sources,
+                        env_vars=env_vars,
+                        timeout_seconds=run_timeout,
                     ),
-                    interpreter,
-                    env_vars,
-                    run_timeout,
-                    combine_with_previous,
+                    Selection(
+                        line=selection_line(effective, sanitized.path_args),
+                        identity=selection_identity(
+                            markers,
+                            effective,
+                            sanitized.cleaned_args,
+                            sanitized.path_args,
+                            env_vars,
+                        ),
+                    ),
+                    combine=combine_with_previous,
+                    keep_temp_files=context.keep_temp_files,
                 )
 
-            # Run pytest
-            run = check_code_with_pytest(
-                project_dir=project_dir,
-                test_folder=context.test_folder,
-                python_executable=interpreter,
-                markers=markers,
-                verbosity=sanitized.verbosity,
-                extra_args=run_args,
-                env_vars=run_env,
-                venv_bin=str(context.environment.bin_dir),
-                keep_temp_files=context.keep_temp_files,
-                skip_default_test_folder=sanitized.has_path_args,
-                timeout_seconds=run_timeout,
-                effective=effective,
-            )
-            workers_note = run.workers_note
-            if run.workers_serial:
-                # A run sized to serial reports like one without -n.
-                effective = replace(effective, numprocesses=False)
+            finished: FinishedRun | None = None
+            with session_context as session:
+                run_args = sanitized.cleaned_args
+                run_env = env_vars
+                if session is not None:
+                    run_args = run_args + session.args
+                    run_env = {**(env_vars or {}), **session.env}
 
-            verdict = run.verdict
-            report = run.report
+                # Run pytest
+                run = check_code_with_pytest(
+                    project_dir=project_dir,
+                    test_folder=context.test_folder,
+                    python_executable=interpreter,
+                    markers=markers,
+                    verbosity=sanitized.verbosity,
+                    extra_args=run_args,
+                    env_vars=run_env,
+                    venv_bin=str(context.environment.bin_dir),
+                    keep_temp_files=context.keep_temp_files,
+                    skip_default_test_folder=sanitized.has_path_args,
+                    timeout_seconds=run_timeout,
+                    effective=effective,
+                )
+                workers_note = run.workers_note
+                if run.workers_serial:
+                    # A run sized to serial reports like one without -n.
+                    effective = replace(effective, numprocesses=False)
+
+                verdict = run.verdict
+                report = run.report
+                if session is not None:
+                    finished = session.finish(report, verdict)
+
             # The digest is built first so the failure section gets what is left
             digest: str | None = None
-            finished: FinishedRun | None = None
-            if coverage_run is not None:
-                # Without a parsed report, JSON from import-time lines proves nothing.
-                data = (
-                    read_coverage_report(coverage_run.temp_dir)
-                    if report is not None
-                    else None
-                )
-                finished = finish_coverage_run(coverage_run, data, report, verdict)
-                if finished.data is None:
+            if finished is not None:
+                digest = finished.digest(max_modules)
+                if digest is None:
                     digest = no_report_message(finished.outcome["failed_collectors"])
-                else:
-                    digest = format_coverage_digest(
-                        finished.data,
-                        finished.selection,
-                        max_modules=max_modules,
-                        fail_under=fail_under,
-                        **finished.outcome,
-                    )
                 digest = "\n".join([digest, *finished.notes])
 
             # Digest and failures share the per-tool budget, so the guard never cuts them
@@ -535,7 +525,7 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                     },
                 )
 
-            has_data = finished is not None and finished.data is not None
+            has_data = finished is not None and finished.has_coverage_data
             if run_is_tool_error(
                 run,
                 collect_only=sanitized.collect_only,
@@ -560,6 +550,3 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
             raise ToolFailure(
                 f"{workers_note}\n\n{error_msg}" if workers_note else error_msg
             ) from e
-        finally:
-            if temp_dir is not None and not context.keep_temp_files:
-                shutil.rmtree(temp_dir, ignore_errors=True)
