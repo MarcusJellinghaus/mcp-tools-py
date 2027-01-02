@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 from mcp_tools_py.log_utils import log_function_call
 from mcp_tools_py.refactoring.jedi_tools import find_references as jedi_find_references
 from mcp_tools_py.refactoring.jedi_tools import list_symbols as jedi_list_symbols
-from mcp_tools_py.refactoring.rope_tools import move_module as rope_move_module
-from mcp_tools_py.refactoring.rope_tools import move_symbol as rope_move_symbol
-from mcp_tools_py.refactoring.rope_tools import rename_symbol as rope_rename_symbol
+from mcp_tools_py.refactoring.move_module import move_module as rope_move_module
+from mcp_tools_py.refactoring.move_symbol import move_symbol as rope_move_symbol
+from mcp_tools_py.refactoring.rename_symbol import rename_symbol as rope_rename_symbol
 from mcp_tools_py.utils.tool_context import ToolContext
 
 if TYPE_CHECKING:

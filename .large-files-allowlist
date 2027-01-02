@@ -5,8 +5,5 @@
 tests/test_code_checker/test_reporting.py
 tests/test_server_params.py
 
-# Core implementation files that may be legitimately large
-src/mcp_tools_py/refactoring/rope_tools.py
-
 # Generated artifacts
 docs/architecture/dependencies/pydeps_graph.svg

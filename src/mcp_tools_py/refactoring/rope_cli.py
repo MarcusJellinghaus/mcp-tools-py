@@ -35,12 +35,10 @@ def main() -> None:
     args = json.loads(sys.argv[2])
 
     # Import here to keep startup fast and isolated
-    from mcp_tools_py.refactoring.rope_tools import (
-        RopeOutcome,
-        _move_module_impl,
-        _move_symbol_impl,
-        _rename_symbol_impl,
-    )
+    from mcp_tools_py.refactoring.move_module import _move_module_impl
+    from mcp_tools_py.refactoring.move_symbol import _move_symbol_impl
+    from mcp_tools_py.refactoring.rename_symbol import _rename_symbol_impl
+    from mcp_tools_py.refactoring.rope_tools import RopeOutcome
 
     project_dir = Path(args["project_dir"])
 
