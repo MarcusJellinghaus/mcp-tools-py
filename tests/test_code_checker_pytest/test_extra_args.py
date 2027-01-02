@@ -13,6 +13,13 @@ from mcp_tools_py.code_checker_pytest.utils import (
 )
 
 
+def test_has_path_args_follows_path_args() -> None:
+    """has_path_args is true exactly when path_args is not empty."""
+    args = SanitizedArgs(cleaned_args=[], verbosity=2, notes=[], path_args=["tests"])
+
+    assert args.has_path_args is True
+
+
 class TestSanitizeExtraArgs:
     """Tests for the sanitize_extra_args function."""
 
