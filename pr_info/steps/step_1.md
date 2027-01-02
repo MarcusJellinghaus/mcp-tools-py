@@ -117,6 +117,14 @@ New `tests/test_code_checker_pytest/test_coverage_run.py` (patch
 - Leaving the block does not call `finish_coverage_run`.
 - `finish` reads the report only when a pytest report is given.
 
+Extend `tests/test_code_checker_pytest/test_coverage_store.py` for the new
+`FinishedRun` members (written first):
+
+- `finish_coverage_run` sets `fail_under` from `run.fail_under`.
+- `has_coverage_data` is true with coverage data and false without.
+- `digest()` returns `None` without data; with data, its output contains none of
+  the run's notes.
+
 Move patch targets:
 
 - `tests/test_server_params.py`, `tests/test_code_checker_pytest/test_output_budget.py`:

@@ -47,6 +47,7 @@ Modified, tests:
 - `tests/test_is_error/test_pytest_rows.py`
 - `tests/test_code_checker_pytest/test_output_budget.py`
 - `tests/test_code_checker_pytest/test_extra_args.py`
+- `tests/test_code_checker_pytest/test_coverage_store.py`
 - `tests/test_toolkit_test.py`
 - `tests/test_toolkit_test_errors.py`
 - `tests/test_toolkit_workers.py`
