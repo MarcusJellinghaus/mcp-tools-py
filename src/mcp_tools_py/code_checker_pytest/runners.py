@@ -389,7 +389,7 @@ def _interpret(
 
     try:
         report = parse_pytest_report(read_file(report_file))
-    except Exception as e:  # unreadable or malformed report
+    except Exception as e:  # noqa: BLE001  # unreadable or malformed report
         return failed(FailureKind.ERROR, str(e), "")
     report.error_context = error_context
 
@@ -496,7 +496,7 @@ def run_tests(
                 timeout_seconds=timeout_seconds,
                 env=env,
             )
-        except Exception as e:  # the reply and the records keep the command
+        except Exception as e:  # noqa: BLE001  # the reply and the records keep the command
             return _failed(
                 FailureKind.ERROR,
                 str(e),
@@ -519,7 +519,7 @@ def run_tests(
         if not keep_temp_files and os.path.exists(temp_dir):
             try:
                 shutil.rmtree(temp_dir)
-            except Exception as cleanup_error:
+            except OSError as cleanup_error:
                 logger.warning(
                     "Failed to clean up temporary directory: %s", cleanup_error
                 )
@@ -596,7 +596,7 @@ def check_code_with_pytest(
             timeout_seconds,
             skip_default_test_folder=skip_default_test_folder,
         )
-    except Exception as e:  # unforeseen only; expected failures are values
+    except Exception as e:  # noqa: BLE001  # unforeseen only; expected failures are values
         run = PytestRun(
             RunVerdict(RunStatus.ERROR, [str(e)], 0),
             None,

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import jedi
 import pytest
 
 from mcp_tools_py.refactoring.jedi_tools import find_references, list_symbols
@@ -57,8 +58,8 @@ def test_unusable_environment_is_reported_and_cached(tmp_path: Path) -> None:
     (tmp_path / "example.py").write_text("def foo(): ...\n")
 
     with patch("jedi.Project") as mock_project:
-        mock_project.return_value.get_environment.side_effect = RuntimeError(
-            "no interpreter there"
+        mock_project.return_value.get_environment.side_effect = (
+            jedi.InvalidPythonEnvironment("no interpreter there")
         )
 
         with pytest.raises(ToolFailure) as first:

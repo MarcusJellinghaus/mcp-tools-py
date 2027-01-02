@@ -35,7 +35,7 @@ def main() -> None:
     args = json.loads(sys.argv[2])
 
     # Import here to keep startup fast and isolated
-    from mcp_tools_py.refactoring.rope_tools import (  # pylint: disable=import-outside-toplevel
+    from mcp_tools_py.refactoring.rope_tools import (
         RopeOutcome,
         _move_module_impl,
         _move_symbol_impl,
@@ -68,7 +68,7 @@ def main() -> None:
                 args["dest_package"],
                 args["dry_run"],
             )
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001  # process boundary: every failure is reported as JSON
         print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
         sys.exit(1)
 

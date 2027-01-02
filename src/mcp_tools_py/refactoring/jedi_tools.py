@@ -52,14 +52,14 @@ def _get_project(project_dir: str, interpreter: str) -> tuple[Any | None, str | 
         `(project, None)`, or `(None, error_message)` when the environment
         cannot be used.
     """
-    import jedi  # pylint: disable=import-error,import-outside-toplevel
+    import jedi
 
     jedi.settings.cache_directory = _private_cache_directory()
 
     try:
         project = jedi.Project(path=project_dir, environment_path=interpreter)
         project.get_environment()
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except jedi.InvalidPythonEnvironment as exc:
         return None, (
             f"Error: cannot analyse against the Python environment at "
             f"'{interpreter}': {exc}"
@@ -83,7 +83,7 @@ def list_symbols(project_dir: Path, file_path: str, interpreter: str) -> str:
         ToolFailure: the file does not exist, the Python environment
             cannot be used, or jedi failed to analyse the file.
     """
-    import jedi  # pylint: disable=import-error,import-outside-toplevel
+    import jedi
 
     abs_path = project_dir / file_path
     if not abs_path.exists():
@@ -97,7 +97,7 @@ def list_symbols(project_dir: Path, file_path: str, interpreter: str) -> str:
 
     try:
         names = script.get_names(all_scopes=False, definitions=True)
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:
         raise ToolFailure(f"Error analyzing {file_path}: {exc}") from exc
 
     # Filter to top-level definitions only (exclude imports)
@@ -167,7 +167,7 @@ def find_references(
             cannot be used, the symbol is not a top-level name of the file,
             or jedi failed while finding references.
     """
-    import jedi  # pylint: disable=import-error,import-outside-toplevel
+    import jedi
 
     abs_path = project_dir / file_path
     if not abs_path.exists():
@@ -220,7 +220,7 @@ def find_references(
                 rel = Path(file_path)
             description = ref.description
             lines.append(f"  {rel}:{ref.line}: {description}")
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:
         raise ToolFailure(
             f"Error finding references for '{symbol_name}': {exc}"
         ) from exc

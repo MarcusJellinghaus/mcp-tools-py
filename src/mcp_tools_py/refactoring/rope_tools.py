@@ -88,7 +88,7 @@ def read_gitignore_rules(
         logger.debug("No .gitignore file found at %s", gitignore_path)
         return None
 
-    from igittigitt import (  # pylint: disable=import-error,import-outside-toplevel
+    from igittigitt import (
         IgnoreParser,
     )
 
@@ -102,7 +102,7 @@ def read_gitignore_rules(
 
         return matcher
 
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001  # third-party code; runs without a matcher
         logger.warning("Error reading/parsing gitignore: %s", str(exc))
         return None
 
@@ -151,7 +151,7 @@ def _with_rope_project(project_dir: Path) -> Iterator[Project]:
     Yields:
         A configured `rope.base.project.Project` for `project_dir`.
     """
-    from rope.base.project import (  # pylint: disable=import-error,import-outside-toplevel
+    from rope.base.project import (
         Project,
     )
 
@@ -349,7 +349,7 @@ def _move_symbol_impl(
         `refused` when validation stops the move, `failed` when rope
         raises, else `done` with the report or dry-run preview.
     """
-    import rope.refactor.move  # pylint: disable=import-error,import-outside-toplevel
+    import rope.refactor.move
 
     abs_source = project_dir / source_file
     abs_dest = project_dir / dest_file
@@ -471,7 +471,7 @@ def _move_symbol_impl(
         )
         return RopeOutcome("done", "\n".join(line for line in result_lines if line))
 
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001  # rope can raise anything
         msg = f"Error moving symbol: {exc}"
         if isinstance(exc, AttributeError):
             msg += (
@@ -765,7 +765,7 @@ def _rename_symbol_impl(
         `refused` when the symbol is not found, `failed` when rope raises,
         else `done` with the report or dry-run preview.
     """
-    import rope.refactor.rename  # pylint: disable=import-error,import-outside-toplevel
+    import rope.refactor.rename
 
     abs_path = project_dir / file_path
     source_text = abs_path.read_text(encoding="utf-8")
@@ -797,7 +797,7 @@ def _rename_symbol_impl(
                 f"{_format_changes(changes, dry_run=False, pre_existing=pre_existing)}",
             )
 
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001  # rope can raise anything
         return RopeOutcome("failed", f"Error renaming '{symbol_name}': {exc}")
 
 
@@ -908,7 +908,7 @@ def _move_module_impl(
         rope raises or leaves the file in place, else `done` with the
         report or dry-run preview.
     """
-    import rope.refactor.move  # pylint: disable=import-error,import-outside-toplevel
+    import rope.refactor.move
 
     abs_dest_pkg = project_dir / dest_package
     abs_source = project_dir / source_module
@@ -986,7 +986,7 @@ def _move_module_impl(
                 "done", f"move_module completed successfully.\n{change_lines}"
             )
 
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001  # rope can raise anything
         if created_pkg_for_dry_run:
             _cleanup_package(abs_dest_pkg, project_dir)
         msg = f"Error moving module '{source_module}': {exc}"

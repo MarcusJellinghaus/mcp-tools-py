@@ -134,6 +134,8 @@ select = [
     "PLW",
     "UP",
     "I",
+    "BLE001",
+    "RUF100",
 ]
 ignore = [
     "D107",  # missing docstring in __init__ method (redundant with class docstring)
@@ -222,7 +224,7 @@ disable = [
     "W0611",   # unused-import — owned by ruff F401 (pylint flags the X-as-X re-export convention)
     "W0603",   # global-statement — owned by ruff PLW0603
     "W0404",   # reimported — reimports across test functions
-    "W0718",   # broad-exception-caught — intentional catch-all in CLI/workflow error handling
+    "W0718",   # broad-exception-caught — owned by ruff BLE001
     "W0706",   # try-except-raise — explicit re-raise for clarity in error chains
     "W4903",   # deprecated-argument — tracked for future cleanup
 ]
