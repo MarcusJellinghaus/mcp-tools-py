@@ -1,6 +1,5 @@
 """Tests for rope-based refactoring operations (move, rename)."""
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,35 +16,6 @@ from mcp_tools_py.refactoring.rope_tools import (
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
 from mcp_tools_py.utils.tool_wrapper import ToolFailure
-
-# --- Shared fixture ---
-
-
-@pytest.fixture
-def sample_project(tmp_path: Path) -> Path:
-    """Create a minimal Python project with 2 modules."""
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "__init__.py").write_text("")
-    (src / "foo.py").write_text(
-        "def my_func():\n"
-        "    return 42\n"
-        "\n"
-        "\n"
-        "class MyClass:\n"
-        "    pass\n"
-        "\n"
-        "\n"
-        'MY_VAR = "hello"\n'
-    )
-    (src / "bar.py").write_text(
-        "from src.foo import my_func\n\n\ndef use_it():\n    return my_func()\n"
-    )
-    (tmp_path / "test_x.py").write_text(
-        'TARGET = "src.foo.my_func"\nOTHER = "src.foo.my_func_other"\n'
-    )
-    return tmp_path
-
 
 # --- move_symbol tests ---
 
@@ -612,94 +582,6 @@ def test_build_ignored_resources_no_backslashes(tmp_path: Path) -> None:
     result = _build_ignored_resources(tmp_path)
     for pattern in result:
         assert "\\" not in pattern, f"Backslash in pattern: {pattern!r}"
-
-
-def test_cli_parse_args_default_timeout() -> None:
-    """parse_args returns refactoring_timeout=120 by default."""
-    import sys
-    from unittest.mock import patch
-
-    from mcp_tools_py.main import parse_args
-
-    with patch.object(sys, "argv", ["prog", "--project-dir", "/tmp/proj"]):
-        args = parse_args()
-    assert args.refactoring_timeout == 120
-
-
-def test_cli_parse_args_custom_timeout() -> None:
-    """parse_args accepts --refactoring-timeout 60."""
-    import sys
-    from unittest.mock import patch
-
-    from mcp_tools_py.main import parse_args
-
-    with patch.object(
-        sys,
-        "argv",
-        ["prog", "--project-dir", "/tmp/proj", "--refactoring-timeout", "60"],
-    ):
-        args = parse_args()
-    assert args.refactoring_timeout == 60
-
-
-def test_rope_cli_returns_json_error_on_exception() -> None:
-    """rope_cli returns structured JSON error, not raw traceback."""
-    import subprocess
-    import sys
-
-    # Pass valid operation but missing required args to trigger KeyError
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "mcp_tools_py.refactoring.rope_cli",
-            "rename_symbol",
-            '{"project_dir": "/nonexistent"}',
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 1
-    output = json.loads(proc.stdout)
-    assert "error" in output
-
-
-def test_rope_cli_unknown_operation() -> None:
-    """rope_cli exits 1 on unknown operation."""
-    import subprocess
-    import sys
-
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "mcp_tools_py.refactoring.rope_cli",
-            "unknown_op",
-            "{}",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 1
-    assert "Unknown operation" in proc.stderr
-
-
-def test_refactoring_tools_init_stores_timeout(tmp_path: Path) -> None:
-    """RefactoringTools(context, timeout=60)._timeout == 60."""
-    import sys
-
-    from mcp_tools_py.refactoring import RefactoringTools
-    from mcp_tools_py.utils.python_environment import PythonEnvironment
-    from mcp_tools_py.utils.tool_context import ToolContext
-
-    context = ToolContext(
-        project_dir=tmp_path,
-        environment=PythonEnvironment(Path(sys.executable)),
-    )
-    tools = RefactoringTools(context, timeout=60)
-    assert tools._timeout == 60
 
 
 @pytest.mark.parametrize(

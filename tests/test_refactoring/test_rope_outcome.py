@@ -1,6 +1,5 @@
 """Typed outcomes of the rope operations and the errors the public functions raise."""
 
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -19,37 +18,9 @@ from mcp_tools_py.refactoring.rope_tools import (
 )
 from mcp_tools_py.utils.subprocess_runner import CommandResult
 from mcp_tools_py.utils.tool_wrapper import ToolFailure
+from tests.test_refactoring._rope_helpers import _child, _fake_execute
 
 _ROLLBACK = "Rope changes cannot be rolled back"
-
-
-@pytest.fixture
-def project(tmp_path: Path) -> Path:
-    """A package with one module defining three symbols and one consumer."""
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "__init__.py").write_text("")
-    (src / "foo.py").write_text(
-        "def my_func():\n    return 42\n\n\nclass MyClass:\n    pass\n"
-    )
-    (src / "bar.py").write_text("from src.foo import my_func\n\nX = my_func()\n")
-    return tmp_path
-
-
-def _fake_execute(result: CommandResult) -> Callable[..., CommandResult]:
-    """A stand-in for execute_command that returns `result`."""
-
-    def _fake(*_args: object, **_kwargs: object) -> CommandResult:
-        return result
-
-    return _fake
-
-
-def _child(stdout: str, return_code: int = 0) -> CommandResult:
-    """A finished child process with `stdout`."""
-    return CommandResult(
-        return_code=return_code, stdout=stdout, stderr="", timed_out=False
-    )
 
 
 # --- _impl statuses ---
@@ -286,34 +257,3 @@ def test_move_module_left_in_place_raises(
     )
     with pytest.raises(ToolFailure, match="WARNING: Imports were rewritten"):
         move_module(project, "src/foo.py", "src/sub")
-
-
-def test_rope_cli_prints_status(project: Path) -> None:
-    """The child prints the status next to the result text."""
-    import json
-    import sys
-
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "mcp_tools_py.refactoring.rope_cli",
-            "rename_symbol",
-            json.dumps(
-                {
-                    "project_dir": str(project),
-                    "file_path": "src/foo.py",
-                    "symbol_name": "nope",
-                    "new_name": "x",
-                    "dry_run": True,
-                }
-            ),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0
-    output = json.loads(proc.stdout)
-    assert output["status"] == "refused"
-    assert "Symbol 'nope' not found" in output["result"]

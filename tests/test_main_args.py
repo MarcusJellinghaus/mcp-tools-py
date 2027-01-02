@@ -9,6 +9,34 @@ import pytest
 from mcp_tools_py.main import _build_parser, main, parse_args
 
 
+def test_cli_parse_args_default_timeout() -> None:
+    """parse_args returns refactoring_timeout=120 by default."""
+    import sys
+    from unittest.mock import patch
+
+    from mcp_tools_py.main import parse_args
+
+    with patch.object(sys, "argv", ["prog", "--project-dir", "/tmp/proj"]):
+        args = parse_args()
+    assert args.refactoring_timeout == 120
+
+
+def test_cli_parse_args_custom_timeout() -> None:
+    """parse_args accepts --refactoring-timeout 60."""
+    import sys
+    from unittest.mock import patch
+
+    from mcp_tools_py.main import parse_args
+
+    with patch.object(
+        sys,
+        "argv",
+        ["prog", "--project-dir", "/tmp/proj", "--refactoring-timeout", "60"],
+    ):
+        args = parse_args()
+    assert args.refactoring_timeout == 60
+
+
 def _run_main(project_dir: Path, *extra_args: str) -> None:
     """Run main() with mocked logging setup and server creation."""
     argv = ["mcp-tools-py", "--project-dir", str(project_dir), "--console-only"]

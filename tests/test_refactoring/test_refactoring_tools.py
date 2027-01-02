@@ -11,6 +11,22 @@ from mcp_tools_py.utils.python_environment import PythonEnvironment
 from mcp_tools_py.utils.tool_context import ToolContext
 
 
+def test_refactoring_tools_init_stores_timeout(tmp_path: Path) -> None:
+    """RefactoringTools(context, timeout=60)._timeout == 60."""
+    import sys
+
+    from mcp_tools_py.refactoring import RefactoringTools
+    from mcp_tools_py.utils.python_environment import PythonEnvironment
+    from mcp_tools_py.utils.tool_context import ToolContext
+
+    context = ToolContext(
+        project_dir=tmp_path,
+        environment=PythonEnvironment(Path(sys.executable)),
+    )
+    tools = RefactoringTools(context, timeout=60)
+    assert tools._timeout == 60
+
+
 def _context(project_dir: Path) -> ToolContext:
     """Build a context over `project_dir` and the running interpreter.
 
