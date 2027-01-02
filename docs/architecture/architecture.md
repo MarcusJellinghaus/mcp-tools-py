@@ -214,6 +214,8 @@ MCP Client       pytest_tool.py            runners.py           subprocess_runne
     │                   │                      │                        │
     │  run_pytest_check │                      │                        │
     │──────────────────►│                      │                        │
+    │                   │ coverage_session()   │                        │
+    │                   │ (coverage runs only) │                        │
     │                   │  check_code_with_    │                        │
     │                   │  pytest()            │                        │
     │                   │─────────────────────►│                        │
@@ -225,6 +227,7 @@ MCP Client       pytest_tool.py            runners.py           subprocess_runne
     │                   │                      │ parse + format         │
     │                   │  PytestRun           │                        │
     │                   │◄─────────────────────│                        │
+    │                   │ build_pytest_reply() │                        │
     │                   │ CheckerTools._format_│                        │
     │                   │ pytest_result_with_  │                        │
     │                   │ details()            │                        │

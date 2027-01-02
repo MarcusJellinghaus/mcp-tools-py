@@ -21,6 +21,7 @@ from mcp_tools_py.code_checker_pytest.coverage_store import (
     format_last_run,
 )
 from mcp_tools_py.code_checker_pytest.marker_hint import marker_notes
+from mcp_tools_py.code_checker_pytest.models import SanitizedArgs
 from mcp_tools_py.code_checker_pytest.pytest_config import (
     EffectiveConfig,
     addopts_notes,
@@ -133,6 +134,98 @@ def _config_problem_in_paths_note(
         and config is not None
         and effective.not_read == config.not_read
     )
+
+
+def build_pytest_reply(
+    checker_tools: "CheckerTools",
+    run: PytestRun,
+    sanitized: SanitizedArgs,
+    effective: EffectiveConfig,
+    finished: FinishedRun | None,
+    max_modules: int,
+) -> str:
+    """Build the reply text of a pytest run.
+
+    Args:
+        checker_tools: Formats the main result of the run.
+        run: The result of check_code_with_pytest.
+        sanitized: The sanitized ``extra_args`` of the call.
+        effective: The effective config of the call, as the run used it.
+        finished: The finished coverage run; None without coverage.
+        max_modules: How many modules the coverage digest details.
+
+    Returns:
+        The notes, the result with its report sections and the coverage digest.
+    """
+    report = run.report
+
+    # The digest is built first so the failure section gets what is left
+    digest: str | None = None
+    if finished is not None:
+        digest = finished.digest(max_modules)
+        if digest is None:
+            digest = no_report_message(finished.outcome["failed_collectors"])
+        digest = "\n".join([digest, *finished.notes])
+
+    # Digest and failures share the per-tool budget, so the guard never cuts them
+    max_lines, max_chars = TOOL_LINES, TOOL_CHARS
+    if digest is not None:
+        digest = bound_text(digest, TOOL_LINES // 2, TOOL_CHARS // 2, hint=DIGEST_HINT)
+        max_lines -= digest.count("\n") + 1
+        max_chars -= len(digest)
+
+    # Always show detailed failure output
+    flags = report_flags(effective)
+    result = checker_tools._format_pytest_result_with_details(
+        run,
+        show_details=True,
+        show_output=sanitized.show_output,
+        collect_only=sanitized.collect_only,
+        max_lines=max_lines,
+        max_chars=max_chars,
+        capture=capture_kinds(flags.show_capture),
+    )
+
+    # The report sections and the hint get what the main reply left
+    with_tests = has_tests(report, sanitized.collect_only)
+    if with_tests and report is not None:
+        tail = report_tail(
+            report,
+            flags,
+            max_lines - result.count("\n") - 2,
+            max_chars - len(result) - 2,
+        )
+        if tail:
+            result = f"{result}\n\n{tail}"
+
+    # Prepend the workers, defaults, marker, test-paths and deduplication notes
+    # so LLM can self-correct
+    test_paths_note = run.test_paths_note
+    top = (
+        addopts_notes(effective)
+        if _defaults_may_explain(run, sanitized.collect_only, effective)
+        and not _config_problem_in_paths_note(effective, test_paths_note)
+        else []
+    )
+    top += marker_notes(
+        effective,
+        run.exit_code,
+        run.failure.marker_error if run.failure else None,
+    )
+    if with_tests:
+        top += flag_notes(flags)
+    notes = [
+        *([run.workers_note] if run.workers_note else []),
+        *top,
+        *([test_paths_note] if test_paths_note else []),
+        *sanitized.notes,
+    ]
+    if notes:
+        notes_text = "\n".join(notes)
+        result = f"{notes_text}\n\n{result}"
+    if digest is not None:
+        result = f"{result}\n\n{digest}"
+    return result
 
 
 def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
@@ -428,74 +521,9 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
                 if session is not None:
                     finished = session.finish(report, verdict)
 
-            # The digest is built first so the failure section gets what is left
-            digest: str | None = None
-            if finished is not None:
-                digest = finished.digest(max_modules)
-                if digest is None:
-                    digest = no_report_message(finished.outcome["failed_collectors"])
-                digest = "\n".join([digest, *finished.notes])
-
-            # Digest and failures share the per-tool budget, so the guard never cuts them
-            max_lines, max_chars = TOOL_LINES, TOOL_CHARS
-            if digest is not None:
-                digest = bound_text(
-                    digest, TOOL_LINES // 2, TOOL_CHARS // 2, hint=DIGEST_HINT
-                )
-                max_lines -= digest.count("\n") + 1
-                max_chars -= len(digest)
-
-            # Always show detailed failure output
-            flags = report_flags(effective)
-            result = checker_tools._format_pytest_result_with_details(
-                run,
-                show_details=True,
-                show_output=sanitized.show_output,
-                collect_only=sanitized.collect_only,
-                max_lines=max_lines,
-                max_chars=max_chars,
-                capture=capture_kinds(flags.show_capture),
+            result = build_pytest_reply(
+                checker_tools, run, sanitized, effective, finished, max_modules
             )
-
-            # The report sections and the hint get what the main reply left
-            with_tests = has_tests(report, sanitized.collect_only)
-            if with_tests and report is not None:
-                tail = report_tail(
-                    report,
-                    flags,
-                    max_lines - result.count("\n") - 2,
-                    max_chars - len(result) - 2,
-                )
-                if tail:
-                    result = f"{result}\n\n{tail}"
-
-            # Prepend the workers, defaults, marker, test-paths and deduplication notes
-            # so LLM can self-correct
-            test_paths_note = run.test_paths_note
-            top = (
-                addopts_notes(effective)
-                if _defaults_may_explain(run, sanitized.collect_only, effective)
-                and not _config_problem_in_paths_note(effective, test_paths_note)
-                else []
-            )
-            top += marker_notes(
-                effective,
-                run.exit_code,
-                run.failure.marker_error if run.failure else None,
-            )
-            if with_tests:
-                top += flag_notes(flags)
-            notes = [
-                *([workers_note] if workers_note else []),
-                *top,
-                *([test_paths_note] if test_paths_note else []),
-                *sanitized.notes,
-            ]
-            if notes:
-                notes_text = "\n".join(notes)
-                result = f"{notes_text}\n\n{result}"
-            if digest is not None:
-                result = f"{result}\n\n{digest}"
 
             if report is not None and verdict.status in (
                 RunStatus.PASSED,
