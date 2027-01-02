@@ -22,3 +22,17 @@ applied
 applied
 applied
 applied
+
+## Round 2 — 2027-01-02
+
+**Findings**:
+
+`pr_info/steps/step_4.md:16` — low — The step does not say what happens to the comment `# A just-killed child may still hold file handles on Windows.` in `rope_tools.py`. It describes the `_CLEANUP_*` constants and is likely to stay behind above `RopeStatus` when `move_symbol` moves them, so the step should say to move it with them into `move_symbol.py`.
+
+**Decisions**:
+
+dismiss
+
+**Changes**:
+
+dismiss
