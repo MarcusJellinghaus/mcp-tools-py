@@ -96,7 +96,7 @@ def _read_toml(path: Path) -> list[str] | None:
         if isinstance(scalar, str) and scalar.strip():
             return [scalar.strip()]
         return []
-    except (OSError, ValueError, configparser.Error) as exc:
+    except (OSError, ValueError) as exc:
         logger.debug("Could not read import-linter config %s: %s", path, exc)
         return None
 
