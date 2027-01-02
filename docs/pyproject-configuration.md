@@ -67,8 +67,11 @@ configuration before this setting existed.
 
 ### Per-call overrides
 
-`run_mypy_check` and `run_pytest_check` accept a `timeout_seconds` argument that
-outranks everything above. The other tools do not.
+- `run_mypy_check`, `run_pytest_check` and `run_deptry_check` accept
+  `timeout_seconds`, which outranks everything above.
+- `move_symbol` accepts it too; it only overrides the server's
+  `--refactoring-timeout`, and no `[tool.mcp-tools-py]` key applies.
+- The other tools do not accept it.
 
 ### Caveats
 
