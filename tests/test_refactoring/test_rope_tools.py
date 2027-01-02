@@ -699,7 +699,7 @@ def test_refactoring_tools_init_stores_timeout(tmp_path: Path) -> None:
         environment=PythonEnvironment(Path(sys.executable)),
     )
     tools = RefactoringTools(context, timeout=60)
-    assert tools._timeout == 60  # noqa: SLF001
+    assert tools._timeout == 60
 
 
 @pytest.mark.parametrize(

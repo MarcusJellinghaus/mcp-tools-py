@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from mcp_tools_py import __version__  # pylint: disable=no-name-in-module
+from mcp_tools_py import __version__
 from mcp_tools_py.log_utils import setup_logging
 from mcp_tools_py.server import create_server, log_environment
 

@@ -27,7 +27,7 @@ def run_pytest_check(tmp_path: Path, all_modules_importable: Any) -> Iterator[An
         mock_tool = MagicMock()
         mock_fastmcp.return_value.tool.return_value = mock_tool
 
-        from mcp_tools_py.server import (  # pylint: disable=import-outside-toplevel
+        from mcp_tools_py.server import (
             ToolServer,
         )
 

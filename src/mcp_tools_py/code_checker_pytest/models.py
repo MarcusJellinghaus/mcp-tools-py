@@ -45,15 +45,15 @@ class LogRecord:
     exc_text: str | None
     stack_info: str | None
     lineno: int
-    funcName: str  # pylint: disable=invalid-name
+    funcName: str
     created: float
     msecs: float
-    relativeCreated: float  # pylint: disable=invalid-name
+    relativeCreated: float
     thread: int
-    threadName: str  # pylint: disable=invalid-name
-    processName: str  # pylint: disable=invalid-name
+    threadName: str
+    processName: str
     process: int
-    taskName: str = ""  # pylint: disable=invalid-name
+    taskName: str = ""
     asctime: str = ""
     message: str = ""  # Formatted message (msg % args), included for completeness
     extra: dict[str, Any] = field(default_factory=dict)

@@ -1,11 +1,11 @@
 """Prove the target-scripts contract actually bites.
 
-The obvious spelling of this contract — naming an ancestor of the source
-module as forbidden — is a silent no-op in import-linter: it neither errors
-nor reports, so the contract passes while enforcing nothing.  Its presence in
-`.importlinter` is therefore not evidence.  These tests build a miniature
-package with the same shape and check that the contract breaks when a target
-script imports a project module.
+A contract's presence in `.importlinter` is not evidence that it enforces
+anything: whether overlapping source and forbidden modules are checked depends
+on the import-linter version.  From 2.18 on, naming an ancestor of the source
+module as forbidden reports an import of the project as broken.  These tests
+build a miniature package with the same shape and check that the shipped
+contract breaks when a target script imports a project module.
 """
 
 import configparser

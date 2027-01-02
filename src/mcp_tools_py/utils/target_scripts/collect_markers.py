@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
     # Running by path puts this script's directory first; `python -m pytest`
     # puts the project directory there instead, so imports resolve alike.
     sys.path[0] = os.getcwd()
-    import pytest  # pylint: disable=import-outside-toplevel
+    import pytest
 
     code = pytest.main(
         [*argv[2:], "--collect-only", "-q"], plugins=[sys.modules[__name__]]

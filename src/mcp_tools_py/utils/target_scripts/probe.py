@@ -42,7 +42,7 @@ def _importable(module_names: list[str]) -> dict[str, bool]:
     for name in module_names:
         try:
             result[name] = importlib.util.find_spec(name) is not None
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception:  # noqa: BLE001  # a parent package can raise anything on import
             # find_spec raises on a malformed name, and propagates whatever a
             # parent package raises on import. Either way the module is unusable.
             result[name] = False
@@ -122,11 +122,9 @@ def _site_dirs() -> list[str]:
         at the project root as a ``site-packages``.
     """
     candidates: list[str] = []
-    try:
+    with contextlib.suppress(Exception):
         paths = sysconfig.get_paths()
         candidates += [paths.get("purelib", ""), paths.get("platlib", "")]
-    except Exception:  # noqa: S110 -- a failing source contributes nothing  # pylint: disable=broad-exception-caught
-        pass
     with contextlib.suppress(Exception):
         candidates += list(site.getsitepackages())
     with contextlib.suppress(Exception):
@@ -163,7 +161,7 @@ def _locate(names: list[str]) -> dict[str, object]:
     for name in names:
         try:
             spec = importlib.util.find_spec(name)
-        except Exception:  # noqa: S112 -- nothing to locate  # pylint: disable=broad-exception-caught
+        except Exception:  # noqa: S112, BLE001  # nothing to locate
             # As in _importable: a malformed name, or a parent package that
             # raises on import, leaves nothing to locate.
             continue
@@ -336,7 +334,7 @@ def _scope(name: str) -> str:
         return sysconfig.get_paths()["stdlib"]
     try:
         spec = importlib.util.find_spec(name)
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:
         raise LookupError(f"module '{name}' not found") from exc
     if spec is None:
         raise LookupError(f"module '{name}' not found")

@@ -3,6 +3,6 @@
 All functionality is provided by mcp_coder_utils.tool_wrapper.
 """
 
-from mcp_coder_utils.tool_wrapper import ToolFailure, wrap_tool  # noqa: F401
+from mcp_coder_utils.tool_wrapper import ToolFailure, wrap_tool
 
 __all__ = ["ToolFailure", "wrap_tool"]

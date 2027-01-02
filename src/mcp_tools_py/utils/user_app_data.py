@@ -5,6 +5,6 @@ This module re-exports the public API so the rest of the package
 never imports mcp_coder_utils directly.
 """
 
-from mcp_coder_utils.user_app_data import get_user_app_data_dir  # noqa: F401
+from mcp_coder_utils.user_app_data import get_user_app_data_dir
 
 __all__ = ["get_user_app_data_dir"]

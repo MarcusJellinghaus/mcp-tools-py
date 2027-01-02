@@ -44,8 +44,8 @@ dependencies = [
     "rope>=1.13.0",
     "jedi>=0.19.0",
     "igittigitt>=2.1.0",
-    # >=2.12: first version allowing overlapping modules, which target-scripts-stdlib-only needs.
-    "import-linter>=2.12",
+    # >=2.18: first version reading `ignored_imports`, which .importlinter uses.
+    "import-linter>=2.18",
     "vulture>=2.13",
     "ruff>=0.16.8",
     "bandit>=1.7.5",
@@ -134,6 +134,8 @@ select = [
     "PLW",
     "UP",
     "I",
+    "BLE001",
+    "RUF100",
 ]
 ignore = [
     "D107",  # missing docstring in __init__ method (redundant with class docstring)
@@ -222,7 +224,7 @@ disable = [
     "W0611",   # unused-import — owned by ruff F401 (pylint flags the X-as-X re-export convention)
     "W0603",   # global-statement — owned by ruff PLW0603
     "W0404",   # reimported — reimports across test functions
-    "W0718",   # broad-exception-caught — intentional catch-all in CLI/workflow error handling
+    "W0718",   # broad-exception-caught — owned by ruff BLE001
     "W0706",   # try-except-raise — explicit re-raise for clarity in error chains
     "W4903",   # deprecated-argument — tracked for future cleanup
 ]
@@ -231,6 +233,8 @@ enable = ["R0401"]
 [tool.mcp-tools-py]
 # Formatter for run_format_code and mcp-coder workflows: ruff (import sorting + ruff format)
 formatter = "ruff"
+# Helper scripts: formatter, ruff, pylint and mypy include them in local runs.
+script-directories = ["tools"]
 
 [tool.mcp-coder]
 format_code = true

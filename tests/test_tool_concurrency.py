@@ -56,7 +56,7 @@ def _log_count(caplog: pytest.LogCaptureFixture, message: str) -> int:
 
 
 def _next_request_id(session: ClientSession) -> int:
-    return session._request_id  # pylint: disable=protected-access
+    return session._request_id
 
 
 async def _cancel(session: ClientSession, request_id: int) -> None:

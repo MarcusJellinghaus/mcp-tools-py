@@ -87,7 +87,7 @@ class FinishedRun:
     notes: list[str]
 
 
-def start_coverage_run(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def start_coverage_run(
     project_dir: str,
     temp_dir: str,
     test_folder: str | None,
@@ -599,7 +599,7 @@ def clear_saved(project_dir: str) -> None:
         shutil.rmtree(store)
 
 
-def merge_coverage_data(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def merge_coverage_data(
     interpreter: str,
     project_dir: str,
     inputs: list[str],

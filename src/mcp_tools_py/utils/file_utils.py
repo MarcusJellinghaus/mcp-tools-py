@@ -4,6 +4,6 @@ All functionality is provided by mcp_coder_utils.fs.
 This module re-exports the public API for backward compatibility.
 """
 
-from mcp_coder_utils.fs import read_file  # noqa: F401
+from mcp_coder_utils.fs import read_file
 
 __all__ = ["read_file"]

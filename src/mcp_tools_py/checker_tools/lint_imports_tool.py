@@ -29,7 +29,8 @@ def register(mcp: "FastMCPProtocol", checker_tools: "CheckerTools") -> None:
 
         Args:
             extra_args: Additional lint-imports arguments.
-                Examples: ["--contract", "layers"], ["--verbose"]
+                Examples: ["--contract", "layers"]. `--verbose` and `-v`
+                are removed.
 
         Returns:
             Structured report. Zero or more `[Info: ...]` lines come first,

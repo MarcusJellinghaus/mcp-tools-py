@@ -318,28 +318,24 @@ class TestDocumentationAccuracy:
         server = ToolServer(Path("/tmp"))
 
         # These should not raise TypeError due to missing/incorrect parameters
-        try:
-            # Standard CI run example
-            result = CheckerTools(server.context)._format_pytest_result_with_details(
-                make_pytest_results(
-                    summary={"failed": 0, "passed": 5, "collected": 5},
-                ),
-                show_details=False,
-            )
-            assert isinstance(result, str)
+        # Standard CI run example
+        result = CheckerTools(server.context)._format_pytest_result_with_details(
+            make_pytest_results(
+                summary={"failed": 0, "passed": 5, "collected": 5},
+            ),
+            show_details=False,
+        )
+        assert isinstance(result, str)
 
-            # Debug specific test example
-            result = CheckerTools(server.context)._format_pytest_result_with_details(
-                make_pytest_results(
-                    RunStatus.FAILED,
-                    summary={"failed": 1, "passed": 0, "collected": 1},
-                ),
-                show_details=True,
-            )
-            assert isinstance(result, str)
-
-        except Exception as e:
-            pytest.fail(f"Docstring examples failed to execute: {e}")
+        # Debug specific test example
+        result = CheckerTools(server.context)._format_pytest_result_with_details(
+            make_pytest_results(
+                RunStatus.FAILED,
+                summary={"failed": 1, "passed": 0, "collected": 1},
+            ),
+            show_details=True,
+        )
+        assert isinstance(result, str)
 
     def test_parameter_type_validation(self) -> None:
         """Test that parameters accept documented types."""

@@ -4,6 +4,14 @@ Behaviour changes to check when upgrading. Newest first.
 
 ---
 
+## import-linter 2.18 is the minimum (#369)
+
+- The runtime dependency is now `import-linter>=2.18`.
+- 2.18 checks overlapping packages in `forbidden` contracts more strictly, so
+  your project's contracts may report new findings.
+
+---
+
 ## `auto` workers are sized by CPU load on Linux too (#381)
 
 - On Linux, `auto` (the default) now sizes pytest's `-n auto` and pylint's

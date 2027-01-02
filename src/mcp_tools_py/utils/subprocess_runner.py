@@ -4,7 +4,7 @@ All functionality is provided by mcp_coder_utils.subprocess_runner.
 This module re-exports the public API for backward compatibility.
 """
 
-from mcp_coder_utils.subprocess_runner import (  # noqa: F401
+from mcp_coder_utils.subprocess_runner import (
     MAX_STDERR_IN_ERROR,
     CalledProcessError,
     CommandOptions,

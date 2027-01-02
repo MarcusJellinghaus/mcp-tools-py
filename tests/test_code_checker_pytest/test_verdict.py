@@ -273,7 +273,6 @@ def test_format_suspicious_text() -> None:
 
 
 def test_package_exports() -> None:
-    # pylint: disable=import-outside-toplevel
     from mcp_tools_py import code_checker_pytest
 
     assert code_checker_pytest.RunStatus is RunStatus

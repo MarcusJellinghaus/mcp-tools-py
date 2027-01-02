@@ -17,7 +17,7 @@ def _fake_venv(root: Path) -> Path:
     Returns:
         The interpreter path.
     """
-    if python_environment._IS_WINDOWS:  # pylint: disable=protected-access
+    if python_environment._IS_WINDOWS:
         interpreter = root / "Scripts" / "python.exe"
     else:
         interpreter = root / "bin" / "python"
